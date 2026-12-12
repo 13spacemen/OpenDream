@@ -222,20 +222,27 @@ public class DreamList : DreamObject, IDreamList {
             } else {
                 var oldValue = _elements[keyInteger - 1];
 
+                // BYOND drops the association of an element that is overwritten by index.
+                // It does so when the same value is written back, and when the list holds the value a second time.
+                if (_associativeValues?.Remove(oldValue, out var oldAssociation) is true)
+                    oldAssociation.DecRef();
+
                 value.IncRef();
                 oldValue.DecRef();
                 _elements[keyInteger - 1] = value;
             }
         } else {
-            if (!ContainsKey(key)) {
+            _associativeValues ??= new Dictionary<DreamValue, DreamValue>(1);
+            value.IncRef();
+
+            if (_associativeValues.TryGetValue(key, out var oldValue)) {
+                // A key with an association is always in the list, so there is no need to search for it.
+                // Everything that takes an element out of the list drops its association.
+                oldValue.DecRef();
+            } else if (FindLastElementIndex(key) == -1) {
                 _elements.Add(key);
                 key.IncRef();
             }
-
-            _associativeValues ??= new Dictionary<DreamValue, DreamValue>(1);
-            value.IncRef();
-            if (_associativeValues.TryGetValue(key, out var oldValue))
-                oldValue.DecRef();
 
             _associativeValues[key] = value;
         }
@@ -244,21 +251,7 @@ public class DreamList : DreamObject, IDreamList {
     }
 
     public virtual void Remove(DreamValue value) {
-        // A live object only equals itself, so compare references directly. DreamValue.Equals dereferences
-        // every element to check Deleted, which is slow on long lists. Everything else keeps the full comparison.
-        int valueIndex;
-        if (value.Type == DreamValue.DreamValueType.DreamObject && value.MustGetValueAsDreamObject() is { } needle) {
-            valueIndex = -1;
-            var span = CollectionsMarshal.AsSpan(_elements);
-            for (int i = span.Length - 1; i >= 0; i--) {
-                if (span[i].RefEqualsObject(needle)) {
-                    valueIndex = i;
-                    break;
-                }
-            }
-        } else {
-            valueIndex = _elements.LastIndexOf(value);
-        }
+        int valueIndex = FindLastElementIndex(value);
 
         if (valueIndex != -1) {
             if (_associativeValues?.TryGetValue(value, out var associatedValue) is true)  {
@@ -271,6 +264,27 @@ public class DreamList : DreamObject, IDreamList {
         }
 
         UpdateTracyContentsMemory();
+    }
+
+    /// <summary>
+    /// Searches <see cref="_elements"/> from the end, as BYOND does to remove a value or to look for a key
+    /// that has no association. "L += key; L[key] = value" depends on that to fill a list in linear time.
+    /// </summary>
+    /// <returns>The zero-based index of the last element equal to the value, or -1</returns>
+    private int FindLastElementIndex(DreamValue value) {
+        // A live object only equals itself, so compare references directly. DreamValue.Equals dereferences
+        // every element to check Deleted, which is slow on long lists. Everything else keeps the full comparison.
+        if (value.Type == DreamValue.DreamValueType.DreamObject && value.MustGetValueAsDreamObject() is { } needle) {
+            var span = CollectionsMarshal.AsSpan(_elements);
+            for (int i = span.Length - 1; i >= 0; i--) {
+                if (span[i].RefEqualsObject(needle))
+                    return i;
+            }
+
+            return -1;
+        }
+
+        return _elements.LastIndexOf(value);
     }
 
     public virtual void Add(DreamValue value) {
@@ -360,6 +374,13 @@ public class DreamList : DreamObject, IDreamList {
     }
 
     public void Swap(int index1, int index2) {
+        // Swap() keeps both elements' associations, which setting an element by index would drop.
+        // The lists that keep their elements elsewhere go through their own GetElement() and Set().
+        if (GetType() == typeof(DreamList)) {
+            (_elements[index1 - 1], _elements[index2 - 1]) = (_elements[index2 - 1], _elements[index1 - 1]);
+            return;
+        }
+
         using var first = GetElement(new DreamValue(index1));
         using var second = GetElement(new DreamValue(index2));
 
