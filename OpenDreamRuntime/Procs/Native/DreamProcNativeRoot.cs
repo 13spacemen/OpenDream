@@ -1083,7 +1083,8 @@ internal static class DreamProcNativeRoot {
     [DreamProc("islist")]
     [DreamProcParameter("Object")]
     public static DreamValue NativeProc_islist(NativeProc.Bundle bundle, DreamObject? src, DreamObject? usr) {
-        bool isList = bundle.GetArgument(0, "Object").IsDreamObject<DreamList>();
+        // An alist is a list to islist(), though not to istype(x, /list)
+        bool isList = bundle.GetArgument(0, "Object").TryGetValueAsIDreamList(out _);
         return new DreamValue(isList ? 1 : 0);
     }
 
