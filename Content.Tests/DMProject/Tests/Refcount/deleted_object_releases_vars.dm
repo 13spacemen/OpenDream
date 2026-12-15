@@ -19,7 +19,11 @@ var/global/list/deleted_ids = list()
 	deleted_ids += id
 	if (owner)
 		owner.flag = 1
+#ifdef OPENDREAM
+		// BYOND still holds this child in owner.child while releasing it, so nulling it releases the child again.
+		// Linux BYOND 516.1689 logs that as "BUG: Bad ref"; Windows BYOND logs nothing.
 		owner.child = null
+#endif
 		owner.leftover = new /datum/var_child("leftover")
 	..()
 
