@@ -224,7 +224,30 @@ internal sealed partial class ControlBrowser : InterfaceControl {
     }
 
     /// <summary>
-    /// Puts <see cref="_screenScript"/> at the top of a page.
+    /// Makes a page's mouse clicks say which of Shift, Ctrl and Alt are held, see <see cref="AddScreenScript"/>.
+    /// RT sends clicks to CEF without them, so a shift-click read as a plain click. Mouse moves, wheel turns
+    /// and key presses do carry them, so the page keeps track of them from those and gives them to its clicks.
+    /// </summary>
+    private const string ModifierKeysScript = "<script>(function () {" +
+        "var clicks = { mousedown: 1, mouseup: 1, click: 1, dblclick: 1, auxclick: 1, contextmenu: 1, pointerdown: 1, pointerup: 1 };" +
+        "var names = { shiftKey: 'Shift', ctrlKey: 'Control', altKey: 'Alt' }, held = {}, getters = {};" +
+        "Object.keys(names).forEach(function (flag) {" +
+            "var desc = Object.getOwnPropertyDescriptor(MouseEvent.prototype, flag);" +
+            "if (!desc || !desc.get) return;" +
+            "getters[flag] = desc.get; held[flag] = false;" +
+            "Object.defineProperty(MouseEvent.prototype, flag, { configurable: true, enumerable: desc.enumerable, get: function () {" +
+                "return desc.get.call(this) || (this.isTrusted && clicks[this.type] === 1 && held[flag]);" +
+            "} });" +
+        "});" +
+        "function fromKey(e) { for (var flag in getters) held[flag] = e.key === names[flag] ? e.type === 'keydown' : e[flag]; }" +
+        "function fromMouse(e) { if (clicks[e.type] === 1) return; for (var flag in getters) held[flag] = getters[flag].call(e); }" +
+        "window.addEventListener('keydown', fromKey, true); window.addEventListener('keyup', fromKey, true);" +
+        "window.addEventListener('mousemove', fromMouse, true); window.addEventListener('wheel', fromMouse, true);" +
+        "window.addEventListener('blur', function () { for (var flag in held) held[flag] = false; }, true);" +
+        "})();</script>";
+
+    /// <summary>
+    /// Puts <see cref="_screenScript"/> and <see cref="ModifierKeysScript"/> at the top of a page.
     /// CEF draws pages off-screen and only knows the size of this control, so without it a page takes that
     /// for the whole screen. tgui keeps its windows inside the screen, so every tgui window stayed as small
     /// as the window browse() first opened.
@@ -252,7 +275,7 @@ internal sealed partial class ControlBrowser : InterfaceControl {
             break;
         }
 
-        return new MemoryStream(Encoding.UTF8.GetBytes(html.Insert(insertAt, script)));
+        return new MemoryStream(Encoding.UTF8.GetBytes(html.Insert(insertAt, script + ModifierKeysScript)));
     }
 
     /// <summary>
