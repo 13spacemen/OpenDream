@@ -205,10 +205,11 @@ public class DreamObjectMovable : DreamObjectAtom {
         var oldLoc = Loc;
 
         loc?.IncRef();
-        Loc?.DecRef();
         Loc = loc;
-        if (TransformSystem == null)
+        if (TransformSystem == null) {
+            oldLoc?.DecRef();
             return;
+        }
 
         if (DreamMapManager.TryGetCellAt(Position, Z, out var oldMapCell))
             oldMapCell.Movables.Remove(this);
@@ -249,6 +250,9 @@ public class DreamObjectMovable : DreamObjectAtom {
             default:
                 throw new ArgumentException($"Invalid loc {loc}");
         }
+
+        // Release the old loc once this has moved: that can delete it, and its Del() may move this again
+        oldLoc?.DecRef();
     }
 
     // The area's first turf in world order: lowest z, then lowest y, then lowest x
