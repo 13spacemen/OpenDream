@@ -1,5 +1,6 @@
 using System.Linq;
 using System.Text.RegularExpressions;
+using OpenDreamClient.Rendering;
 
 namespace OpenDreamClient.Interface.Html;
 
@@ -59,8 +60,10 @@ public sealed class StyleSheet {
     }
 
     /// <summary>
-    /// The font shorthand: <c>[style] [variant] [weight] size[/line-height] family</c>, e.g. <c>italic bold 9px/1.2 Verdana, sans-serif</c>.
+    /// The font shorthand: <c>[style] [variant] [weight] [stretch] size[/line-height] family</c>, e.g. <c>italic bold 9px/1.2 Verdana, sans-serif</c>.
     /// The style, weight and line-height it leaves out go back to normal, as in CSS.
+    /// As in CSS, a shorthand without a valid size and a family is dropped and changes nothing,
+    /// e.g. vgstation13's status displays' <c>font-size:5pt;font:'Arial Black'</c> stays 5pt.
     /// </summary>
     public static void ExpandFontShorthand(string value, Dictionary<string, string> style) {
         var fontStyle = "normal";
@@ -75,7 +78,8 @@ public sealed class StyleSheet {
                 fontStyle = lower;
             } else if (lower is "bold" or "bolder" or "lighter" || (lower.Length == 3 && lower.EndsWith("00") && char.IsDigit(lower[0]))) {
                 fontWeight = lower;
-            } else if (lower is not ("normal" or "small-caps")) { // normal resets what's already the default; we don't draw small caps
+            } else if (!(lower is "normal" or "small-caps" || lower.EndsWith("condensed") || lower.EndsWith("expanded"))) {
+                // normal resets what's already the default; we don't draw small caps or stretched fonts
                 break;
             }
 
@@ -96,22 +100,41 @@ public sealed class StyleSheet {
             lineHeight = NextWord(rest, out rest);
         }
 
-        // Without a size and a family it isn't a valid font shorthand
-        if (size.Length == 0 || rest.Length == 0)
+        // Without a valid size, line-height and family it isn't a font shorthand, so CSS drops it: font:'Arial Black', font: Arial Black.
+        // The sizes are read against a made-up parent size, as only whether they read matters here.
+        if (!MapTextStyle.TryParseFontSize(size, 1, out _) || rest.Length == 0)
+            return;
+        if (lineHeight != null && !MapTextStyle.TryParseLineHeight(lineHeight, 1, out _))
             return;
 
         style["font-style"] = fontStyle;
         style["font-weight"] = fontWeight;
         style["font-size"] = size;
-        style["line-height"] = string.IsNullOrEmpty(lineHeight) ? "normal" : lineHeight;
+        style["line-height"] = lineHeight ?? "normal";
         style["font-family"] = rest;
     }
 
+    /// <summary>
+    /// The first word of the text, and the text after it. A quoted string is one word, spaces and all: <c>'Arial Black'</c>.
+    /// </summary>
     private static string NextWord(string text, out string rest) {
-        var space = text.IndexOf(' ');
-        var word = space == -1 ? text : text[..space];
-        rest = space == -1 ? "" : text[(space + 1)..].TrimStart();
-        return word;
+        char? quote = null;
+        var end = 0;
+
+        for (; end < text.Length; end++) {
+            var c = text[end];
+            if (quote != null) {
+                if (c == quote)
+                    quote = null;
+            } else if (c is '\'' or '"') {
+                quote = c;
+            } else if (char.IsWhiteSpace(c)) {
+                break;
+            }
+        }
+
+        rest = text[end..].TrimStart();
+        return text[..end];
     }
 
     /// <summary>
