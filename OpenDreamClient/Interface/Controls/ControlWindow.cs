@@ -30,6 +30,11 @@ public sealed partial class ControlWindow : InterfaceControl {
 
     private (OSWindow? osWindow, IClydeWindow? clydeWindow) _myWindow;
 
+    /// <summary>
+    /// Whether the game is closing the window, as browse(null) does, rather than the player
+    /// </summary>
+    private bool _closingForGame;
+
     private string _currentStatus = string.Empty;
 
     public ControlWindow(WindowDescriptor windowDescriptor) : base(windowDescriptor, null) {
@@ -94,9 +99,21 @@ public sealed partial class ControlWindow : InterfaceControl {
     /// <summary>
     /// Closes the window if it is a child window. No effect if it is either a default window or a pane
     /// </summary>
+    /// <remarks>
+    /// The game is closing it, so its on-close command doesn't run: BYOND runs that only when the player closes the window.
+    /// tgui's on-close tells the server that its pooled window was closed, and the server closes whatever UI is in it.
+    /// Sent back after browse(null), it closed the next UI the server had opened in that window meanwhile.
+    /// </remarks>
     public void CloseChildWindow() {
-        if(_myWindow.osWindow is not null)
-            _myWindow.osWindow.Close();
+        if (_myWindow.osWindow is not { } osWindow)
+            return;
+
+        _closingForGame = true;
+        try {
+            osWindow.Close();
+        } finally {
+            _closingForGame = false;
+        }
     }
 
     public OSWindow CreateWindow() {
@@ -118,8 +135,8 @@ public sealed partial class ControlWindow : InterfaceControl {
             window.SetHeight = ControlDescriptor.Size.Y;
 
         window.Closing += _ => {
-            // A window can have a command set to be run when it's closed
-            if (!string.IsNullOrWhiteSpace(WindowDescriptor.OnClose.Value)) {
+            // A window can have a command set to be run when the player closes it
+            if (!_closingForGame && !string.IsNullOrWhiteSpace(WindowDescriptor.OnClose.Value)) {
                 InterfaceManager.RunCommand(WindowDescriptor.OnClose.Value);
             }
 

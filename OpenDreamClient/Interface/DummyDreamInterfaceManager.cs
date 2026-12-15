@@ -64,7 +64,13 @@ public sealed partial class DummyDreamInterfaceManager : IDreamInterfaceManager 
     public void Prompt(DreamValueType types, string title, string message, string defaultValue, Action<DreamValueType, object?>? onClose) {
     }
 
+    /// <summary>
+    /// Raised with each command run, so tests can see what the interface ran
+    /// </summary>
+    public event Action<string>? CommandRun;
+
     public void RunCommand(string fullCommand, bool repeating = false) {
+        CommandRun?.Invoke(fullCommand);
     }
 
     public void SaveParams(InterfaceElement element) {
