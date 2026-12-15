@@ -8,11 +8,11 @@ namespace OpenDreamClient.Rendering;
 /// A map control other than the default one, such as the one tgui's ByondUi puts in a camera console.
 /// As in BYOND, it shows only the screen objects whose screen_loc names it ("mapname:1,1"), in a view that fits them.
 /// </summary>
-public sealed class SecondaryMapView {
+public sealed class SecondaryMapView(ControlMap control) {
     /// <summary>The map control's id, which screen_locs name</summary>
     public string MapId => Control.Id.Value;
 
-    public readonly ControlMap Control;
+    public readonly ControlMap Control = control;
 
     /// <summary>
     /// The eye of the map's viewport. Only its viewport has it, which is how the renderer knows what it's drawing.
@@ -25,10 +25,6 @@ public sealed class SecondaryMapView {
 
     /// <summary>The view's size in tiles</summary>
     public Vector2i Size = Vector2i.One;
-
-    public SecondaryMapView(ControlMap control) {
-        Control = control;
-    }
 
     /// <summary>
     /// The tiles the screen objects on a secondary map cover, which BYOND sizes the map's view to.

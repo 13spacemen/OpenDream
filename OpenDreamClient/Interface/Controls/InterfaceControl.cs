@@ -23,6 +23,7 @@ public abstract class InterfaceControl : InterfaceElement {
     public Vector2i AnchorPosition = Vector2i.Zero;
 
     protected ControlDescriptor ControlDescriptor => (ControlDescriptor) ElementDescriptor;
+
     /// <summary>The window this control is in</summary>
     public readonly ControlWindow? Window;
 

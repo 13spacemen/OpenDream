@@ -182,7 +182,7 @@ public sealed partial class DreamMapManager : IDreamMapManager {
         if (keepsVisContents) {
             using var withVisContents = appearance.ToMutable();
 
-            withVisContents.VisContents.AddRange(oldAppearance!.VisContents);
+            withVisContents.VisContents.AddRange(oldAppearance.VisContents);
             withVisContents.VisTurfs.AddRange(oldAppearance.VisTurfs);
             SetTurfAppearance(cell.Turf, withVisContents);
         } else {

@@ -51,6 +51,7 @@ public sealed class MutableAppearance : IEquatable<MutableAppearance>, IDisposab
     [ViewVariables] public List<ImmutableAppearance> Overlays;
     [ViewVariables] public List<ImmutableAppearance> Underlays;
     [ViewVariables] public List<Robust.Shared.GameObjects.NetEntity> VisContents;
+
     /// <summary>The turfs in vis_contents. Turfs have no entity, so they're kept apart from <see cref="VisContents"/></summary>
     [ViewVariables] public List<VisTurf> VisTurfs;
     [ViewVariables] public List<DreamFilter> Filters;

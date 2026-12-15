@@ -99,7 +99,7 @@ internal sealed partial class DreamViewOverlay {
         _spriteContainer.Clear();
 
         // Screen positions are from the bottom-left of what the map shows
-        var viewOffset = worldAABB.BottomLeft - (Vector2)view.Origin;
+        var viewOffset = worldAABB.BottomLeft - view.Origin;
         var viewRange = new ViewRange(view.Size.X, view.Size.Y);
 
         foreach (EntityUid uid in _screenOverlaySystem.ScreenObjects) {
@@ -215,7 +215,6 @@ internal sealed partial class DreamViewOverlay {
 
     private void ProcessVisTurfs(VisTurf[] visTurfs, int z, Vector2i lowestTile, Vector2i highestTile, MapId mapId, EntityUid gridUid,
         MapGridComponent grid, RendererMetaData parent, ref int tieBreaker, List<RendererMetaData> result, sbyte seeVis) {
-
         // Where the lowest turf is drawn in the client's view, see CollectVisibleSprites()
         var origin = _mapSystem.GridTileToWorld(gridUid, grid, lowestTile).Position - Vector2.One;
 
@@ -239,7 +238,7 @@ internal sealed partial class DreamViewOverlay {
         }
 
         // What's on the turfs
-        var lookupBox = Box2.FromTwoPoints(origin, origin + (Vector2)(highestTile - lowestTile + Vector2i.One));
+        var lookupBox = Box2.FromTwoPoints(origin, origin + (highestTile - lowestTile + Vector2i.One));
         _visTurfEntities.Clear();
         _lookupSystem.GetEntitiesIntersecting(mapId, lookupBox, _visTurfEntities, MapLookupFlags);
         foreach (var entity in _visTurfEntities) {
