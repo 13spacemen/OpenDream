@@ -118,17 +118,17 @@ public sealed partial class DMTests : ContentUnitTest {
         }
     }
 
-    private (bool Success, DreamValue? Returned, Exception? except) RunTest() {
+    private (bool Success, DreamValue? Returned, Exception? except) RunTest(string procName = "RunTest", params DreamValue[] arguments) {
         DreamValue? retValue = null;
         Task<DreamValue> callTask = null!;
 
-        DreamThread.Run("RunTest", async (state) => {
-            if (_objectTree.TryGetGlobalProc("RunTest", out DreamProc? proc)) {
-                callTask = state.Call(proc, null, null);
+        DreamThread.Run(procName, async (state) => {
+            if (_objectTree.TryGetGlobalProc(procName, out DreamProc? proc)) {
+                callTask = state.Call(proc, null, null, arguments);
                 retValue = await callTask;
                 return DreamValue.Null;
             } else {
-                Assert.Fail("No global proc named RunTest");
+                Assert.Fail($"No global proc named {procName}");
                 return DreamValue.Null;
             }
         }).Dispose();

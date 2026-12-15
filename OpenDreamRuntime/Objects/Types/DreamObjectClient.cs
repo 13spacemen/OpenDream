@@ -127,9 +127,7 @@ public sealed class DreamObjectClient : DreamObject {
                 break;
             }
             case "statobj":
-                value.IncRef();
-                Connection.StatObj.DecRef();
-                Connection.StatObj = value;
+                Connection.StatObj = value; // The connection holds the reference
                 break;
             case "eye": {
                 value.TryGetValueAsDreamObject<DreamObjectAtom>(out var newEye);
@@ -137,9 +135,7 @@ public sealed class DreamObjectClient : DreamObject {
                     throw new DMException($"Cannot set eye to non-movable {value}"); // TODO: You can set it to a turf
                 }
 
-                newEye?.IncRef();
-                Connection.Eye?.DecRef();
-                Connection.Eye = newEye as DreamObjectMovable;
+                Connection.Eye = newEye as DreamObjectMovable; // The connection holds the reference
                 break;
             }
             case "view": {
