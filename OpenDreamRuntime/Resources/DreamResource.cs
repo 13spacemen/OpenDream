@@ -49,6 +49,15 @@ public class DreamResource(int id, string? filePath, string? resourcePath) {
     }
 
     /// <summary>
+    /// A resource holding this data, named after the file it was copied from but never reading it again
+    /// </summary>
+    public static DreamResource CopyOf(int id, byte[] data, string resourcePath) {
+        return new DreamResource(id, null, resourcePath) {
+            ResourceData = data
+        };
+    }
+
+    /// <summary>
     /// Invalidates any caching this resource may have, causing it to be re-read from disk.
     /// Calling this alone will not update what clients are holding.
     /// </summary>

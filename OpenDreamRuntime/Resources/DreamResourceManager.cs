@@ -34,6 +34,7 @@ public sealed partial class DreamResourceManager {
     private DreamAczProvider _aczProvider = default!;
     private readonly List<DreamResource> _resourceCache = new();
     private readonly Dictionary<string, int> _resourcePathToId = new();
+    private readonly Dictionary<string, DreamResource> _fileCopies = new(); // The latest fcopy_rsc() copy of each file
     private readonly Dictionary<string, IconResource> _md5ToGeneratedIcon = new();
     private readonly List<string> _queuedResourceLoads = new();
 
@@ -51,6 +52,7 @@ public sealed partial class DreamResourceManager {
     public void Initialize(string rootPath, string[] resources, string? interfaceFile) {
         _resourceCache.Clear();
         _resourcePathToId.Clear();
+        _fileCopies.Clear();
 
         // Resource IDs start over, so forget the icons generated with the old ones
         _md5ToGeneratedIcon.Clear();
@@ -199,6 +201,30 @@ public sealed partial class DreamResourceManager {
         _resourceCache.Add(resource);
         _aczProvider.AddResource(resourceId, data);
         return resource;
+    }
+
+    /// <summary>
+    /// Copy a file into the resource cache as it is now, as fcopy_rsc() does:
+    /// changing or deleting the file afterwards leaves the copy as it was
+    /// </summary>
+    /// <param name="resourcePath">The file's path</param>
+    /// <returns>The copy, or null if there's no such file</returns>
+    public DreamResource? CopyFileResource(string resourcePath) {
+        if (!File.Exists(resourcePath))
+            return null;
+
+        var data = File.ReadAllBytes(resourcePath);
+
+        // Copying the same file again while it's unchanged gives the same resource
+        if (_fileCopies.TryGetValue(resourcePath, out var copy) && copy.ResourceData is { } copyData && copyData.AsSpan().SequenceEqual(data))
+            return copy;
+
+        int resourceId = _resourceCache.Count;
+        copy = DreamResource.CopyOf(resourceId, data, resourcePath);
+        _resourceCache.Add(copy);
+        _aczProvider.AddResource(resourceId, data);
+        _fileCopies[resourcePath] = copy;
+        return copy;
     }
 
     /// <summary>
