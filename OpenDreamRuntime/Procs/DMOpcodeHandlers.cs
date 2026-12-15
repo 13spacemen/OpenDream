@@ -3298,7 +3298,7 @@ namespace OpenDreamRuntime.Procs {
             }
 
             iconObj.Icon.InsertStates(from, DreamValue.Null, DreamValue.Null, DreamValue.Null);
-            DreamProcNativeIcon.Blend(iconObj.Icon, blend, blendType, 0, 0);
+            DreamProcNativeIcon.Blend(iconObj.Icon, blend, blendType, 1, 1); // Lined up, as Blend() is by default
             return new DreamValue(iconObj);
         }
 

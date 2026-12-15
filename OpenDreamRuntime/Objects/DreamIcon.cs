@@ -490,12 +490,12 @@ public abstract class DreamIconOperationBlend : IDreamIconOperation {
     }
 
     private readonly BlendType _type;
-    private readonly int _xOffset, _yOffset;
+    protected readonly int XOffset, YOffset;
 
     protected DreamIconOperationBlend(BlendType type, int xOffset, int yOffset) {
         _type = type;
-        _xOffset = xOffset;
-        _yOffset = yOffset;
+        XOffset = xOffset;
+        YOffset = yOffset;
     }
 
     public abstract object? CacheKey { get; }
@@ -503,7 +503,7 @@ public abstract class DreamIconOperationBlend : IDreamIconOperation {
     /// <summary>
     /// A cache key made of this blend's type and offsets, and what is blended
     /// </summary>
-    protected object BlendCacheKey<T>(T blending) => (GetType(), _type, _xOffset, _yOffset, blending);
+    protected object BlendCacheKey<T>(T blending) => (GetType(), _type, XOffset, YOffset, blending);
 
     public virtual void OnApply(DreamIcon icon) { }
 
@@ -580,6 +580,7 @@ public abstract class DreamIconOperationBlend : IDreamIconOperation {
 
 public sealed class DreamIconOperationBlendImage : DreamIconOperationBlend {
     private readonly Image<Rgba32> _blending;
+    private readonly int _blendingWidth, _blendingHeight; // Of one frame
     private readonly ParsedDMIState? _blendingState;
     private readonly int _blendingResourceId;
 
@@ -592,6 +593,8 @@ public sealed class DreamIconOperationBlendImage : DreamIconOperationBlend {
         }
 
         _blending = blendingIcon.Texture;
+        _blendingWidth = blendingIcon.DMI.Width;
+        _blendingHeight = blendingIcon.DMI.Height;
         _blendingState = blendingIcon.DMI.States.Values.FirstOrDefault();
         _blendingResourceId = blendingIcon.Id; // An /icon was turned into a resource, so later changes to it don't matter
     }
@@ -630,22 +633,24 @@ public sealed class DreamIconOperationBlendImage : DreamIconOperationBlend {
 
         var blendingFrame = blendingDirFrames[frame];
 
-        // Use the smaller of the two sizes if they're different
-        // TODO: 1,1 should be bottom left, not top left
-        bounds = UIBox2i.FromDimensions(bounds.Left, bounds.Top, Math.Min(_blending.Width, bounds.Width),
-            Math.Min(_blending.Height, bounds.Height));
+        // As in BYOND, the blended icon's bottom left pixel goes on pixel (x, y) counted from the bottom left,
+        // and whatever falls outside this icon is cut off
+        int left = XOffset - 1, bottom = YOffset - 1;
+        int startX = Math.Max(left, 0), endX = Math.Min(left + _blendingWidth, bounds.Width);
+        int startY = Math.Max(bottom, 0), endY = Math.Min(bottom + _blendingHeight, bounds.Height);
+        if (startX >= endX || startY >= endY)
+            return;
 
         _blending.ProcessPixelRows(accessor => {
-            // TODO: x & y offsets
+            // Pixel rows run top to bottom, so y counts up from the bottom of each frame
+            for (int y = startY; y < endY; y++) {
+                var row = accessor.GetRowSpan(blendingFrame.Y + _blendingHeight - 1 - (y - bottom));
+                int dstRow = (bounds.Top + bounds.Height - 1 - y) * imageSpan;
 
-            for (int y = bounds.Top; y < bounds.Bottom; y++) {
-                var row = accessor.GetRowSpan(blendingFrame.Y + y - bounds.Top);
+                for (int x = startX; x < endX; x++) {
+                    Rgba32 src = row[blendingFrame.X + x - left];
 
-                for (int x = bounds.Left; x < bounds.Right; x++) {
-                    int dstPixelPosition = (y * imageSpan) + x;
-                    Rgba32 src = row[blendingFrame.X + x - bounds.Left];
-
-                    BlendPixel(pixels, dstPixelPosition, src);
+                    BlendPixel(pixels, dstRow + bounds.Left + x, src);
                 }
             }
         });
@@ -658,7 +663,7 @@ public sealed class DreamIconOperationBlendColor(DreamIconOperationBlend.BlendTy
     public override object CacheKey => BlendCacheKey(_color);
 
     public override void ApplyToFrame(Rgba32[] pixels, int imageSpan, int frame, AtomDirection dir, UIBox2i bounds) {
-        // TODO: x & y offsets
+        // BYOND blends a color into every pixel, whatever x and y are
 
         for (int y = bounds.Top; y < bounds.Bottom; y++) {
             for (int x = bounds.Left; x < bounds.Right; x++) {
