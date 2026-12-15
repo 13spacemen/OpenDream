@@ -57,6 +57,7 @@ internal sealed partial class ClientAppearanceSystem : SharedAppearanceSystem {
     private readonly Dictionary<uint, List<Action<ImmutableAppearance>>> _appearanceLoadCallbacks = new();
     private readonly Dictionary<uint, DreamIcon> _turfIcons = new();
     private readonly Dictionary<DreamFilter, ShaderInstance> _filterShaders = new();
+    private readonly HashSet<DreamFilter> _usedFilters = new();
     private readonly Dictionary<(int X, int Y, int Z), Flick> _turfFlicks = new();
     private readonly Dictionary<EntityUid, Flick> _movableFlicks = new();
     private bool _receivedAllAppearancesMsg;
@@ -92,7 +93,10 @@ internal sealed partial class ClientAppearanceSystem : SharedAppearanceSystem {
         _appearances.Clear();
         _appearanceLoadCallbacks.Clear();
         _turfIcons.Clear();
+        foreach (var instance in _filterShaders.Values)
+            instance.Dispose();
         _filterShaders.Clear();
+        _usedFilters.Clear();
         _turfFlicks.Clear();
         _movableFlicks.Clear();
     }
@@ -273,21 +277,23 @@ internal sealed partial class ClientAppearanceSystem : SharedAppearanceSystem {
     }
 
     public void ResetFilterUsageFlags() {
-        foreach (DreamFilter key in _filterShaders.Keys) {
-            key.Used = false;
-        }
+        _usedFilters.Clear();
     }
 
     public void CleanUpUnusedFilters() {
-        foreach (DreamFilter key in _filterShaders.Keys) {
-            if (!key.Used)
-                _filterShaders.Remove(key);
+        foreach (var (filter, instance) in _filterShaders) {
+            if (_usedFilters.Contains(filter))
+                continue;
+
+            _filterShaders.Remove(filter);
+            instance.Dispose();
         }
     }
 
     public ShaderInstance GetFilterShader(DreamFilter filter, Dictionary<string, IRenderTexture> renderSourceLookup) {
         if (!_filterShaders.TryGetValue(filter, out var instance)) {
             instance = _protoManager.Index<ShaderPrototype>(filter.FilterType).InstanceUnique();
+            _filterShaders.Add(filter, instance);
 
             switch (filter) {
                 case DreamFilterAlpha alpha:
@@ -371,8 +377,7 @@ internal sealed partial class ClientAppearanceSystem : SharedAppearanceSystem {
                 break;
         }
 
-        filter.Used = true;
-        _filterShaders[filter] = instance;
+        _usedFilters.Add(filter);
         return instance;
     }
 
