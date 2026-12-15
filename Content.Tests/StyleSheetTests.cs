@@ -53,4 +53,52 @@ public sealed class StyleSheetTests {
             ("text-align", "right")
         }));
     }
+
+    [Test]
+    public void FontShorthandWithOnlyAFamilyIsDropped() {
+        // vgstation13's status displays. font:'Arial Black' has no size, so it isn't a valid font shorthand,
+        // and CSS drops it: the 5pt before it stands.
+        var style = new Dictionary<string, string>();
+        foreach (var (property, value) in StyleSheet.ParseDeclarations("font-size:5pt;color:#09f;font:'Arial Black';text-align:center;"))
+            StyleSheet.SetDeclaration(style, property, value);
+
+        Assert.That(style, Is.EqualTo(new Dictionary<string, string> {
+            ["font-size"] = "5pt",
+            ["color"] = "#09f",
+            ["text-align"] = "center"
+        }));
+    }
+
+    [Test]
+    public void FontShorthandReadsQuotedFamilies() {
+        // A quoted family is one word, spaces and all
+        var style = new Dictionary<string, string>();
+        StyleSheet.SetDeclaration(style, "font", "bold 6pt 'Arial Black'");
+        Assert.That(style["font-weight"], Is.EqualTo("bold"));
+        Assert.That(style["font-size"], Is.EqualTo("6pt"));
+        Assert.That(style["font-family"], Is.EqualTo("'Arial Black'"));
+
+        var list = new Dictionary<string, string>();
+        StyleSheet.SetDeclaration(list, "font", "condensed italic 7px/1.1 \"Small Fonts\", 'Arial Black', sans-serif");
+        Assert.That(list["font-style"], Is.EqualTo("italic"));
+        Assert.That(list["font-size"], Is.EqualTo("7px"));
+        Assert.That(list["line-height"], Is.EqualTo("1.1"));
+        Assert.That(list["font-family"], Is.EqualTo("\"Small Fonts\", 'Arial Black', sans-serif"));
+    }
+
+    [Test]
+    public void InvalidFontShorthandIsDropped() {
+        // As in CSS, a font shorthand without a valid size, line-height or family changes nothing
+        string[] invalid = [
+            "'Arial Black'", "\"Arial Black\"", "Arial Black", "bold Arial", "bold 'Arial Black'", "'Arial Black' 6pt",
+            "6pt", "bold 6pt", "6pt/", "6pt/ Arial", "6pt/big Arial", "-6pt Arial", "big Arial"
+        ];
+
+        foreach (var value in invalid) {
+            var style = new Dictionary<string, string> { ["font-size"] = "5pt", ["font-weight"] = "bold" };
+            StyleSheet.SetDeclaration(style, "font", value);
+
+            Assert.That(style, Is.EqualTo(new Dictionary<string, string> { ["font-size"] = "5pt", ["font-weight"] = "bold" }), value);
+        }
+    }
 }
