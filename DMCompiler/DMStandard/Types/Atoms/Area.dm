@@ -4,6 +4,8 @@
 	layer = 1.0
 	luminosity = 1
 
+	var/opendream_outdoors = 0 // Not in BYOND: the sky over this area's turfs lights them, see opendream_sky()
+
 	Enter(atom/movable/O, atom/oldloc)
 		if(!..())
 			return FALSE

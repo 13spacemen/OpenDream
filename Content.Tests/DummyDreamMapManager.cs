@@ -32,6 +32,8 @@ public sealed class DummyDreamMapManager : IDreamMapManager {
 
     public void UpdateTileFlags(DreamObjectTurf turf) { }
 
+    public bool IsLit(IDreamMapManager.Cell cell) => cell.Area.IsLit;
+
     public void SetAreaAppearance(DreamObjectArea area, MutableAppearance appearance) { }
 
     public bool TryGetCellAt(Vector2i pos, int z, [NotNullWhen(true)] out IDreamMapManager.Cell? cell) {

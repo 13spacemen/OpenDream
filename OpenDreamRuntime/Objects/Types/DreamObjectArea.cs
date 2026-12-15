@@ -38,6 +38,11 @@ public sealed class DreamObjectArea : DreamObjectAtom {
 
     public bool IsLit => Luminosity != 0;
 
+    /// <summary>
+    /// Not BYOND behaviour: the area's opendream_outdoors var. Its turfs are lit by the sky over them (opendream_sky()).
+    /// </summary>
+    public bool Outdoors { get; private set; }
+
     private readonly AreaContentsList _contents;
 
     // Iterating all our turfs to find the one with the lowest coordinates is slow business
@@ -51,6 +56,7 @@ public sealed class DreamObjectArea : DreamObjectAtom {
 
         objectDefinition.TryGetVariable("luminosity", out var luminosity);
         Luminosity = AtomManager.GetLuminosityValue(luminosity);
+        Outdoors = objectDefinition.TryGetVariable("opendream_outdoors", out var outdoors) && outdoors.IsTruthy();
     }
 
     protected override void HandleDeletion() {
@@ -84,6 +90,9 @@ public sealed class DreamObjectArea : DreamObjectAtom {
             case "luminosity":
                 value = new(Luminosity);
                 return true;
+            case "opendream_outdoors":
+                value = new(Outdoors ? 1 : 0);
+                return true;
             default:
                 return base.TryGetVar(varName, out value);
         }
@@ -106,6 +115,18 @@ public sealed class DreamObjectArea : DreamObjectAtom {
                 Luminosity = AtomManager.GetLuminosityValue(value);
                 if (IsLit != wasLit) {
                     // Send the turfs' new lit flag to clients
+                    foreach (var turf in Turfs)
+                        DreamMapManager.UpdateTileFlags(turf);
+                }
+
+                break;
+            }
+            case "opendream_outdoors": {
+                var wasOutdoors = Outdoors;
+
+                Outdoors = value.IsTruthy();
+                if (Outdoors != wasOutdoors) {
+                    // Send the turfs' new outdoors flag to clients, and work their light out again
                     foreach (var turf in Turfs)
                         DreamMapManager.UpdateTileFlags(turf);
                 }

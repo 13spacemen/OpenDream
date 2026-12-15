@@ -8,4 +8,10 @@ public static class DreamTileFlags {
     /// The turf's area has a non-zero luminosity, so the tile is lit whatever the lights around it
     /// </summary>
     public const byte AreaLit = 1;
+
+    /// <summary>
+    /// Not BYOND behaviour: the turf's area has opendream_outdoors set, so the sky over the tile lights it
+    /// (<see cref="Rendering.DreamSkiesComponent"/>)
+    /// </summary>
+    public const byte Outdoors = 2;
 }

@@ -307,6 +307,18 @@ public sealed class LightGrid {
     }
 
     /// <summary>
+    /// The light all around on a tile, which is drawn smoothed into the tiles around it: the light bounced onto it, or the
+    /// sky's light if that's brighter. Sky light is light from all around already, so the ground under the sky shows the
+    /// sky's color evenly, not the color of the ground it bounces off. Its light bouncing in through doors and windows is
+    /// what lights the tiles out of the sky.
+    /// </summary>
+    /// <param name="bounced">From <see cref="Bounce"/></param>
+    /// <param name="sky">The sky's light on the tile, if it's under the sky (opendream_sky())</param>
+    public static Vector3 Ambient(Vector3 bounced, Vector3 sky) {
+        return Vector3.Max(bounced, sky);
+    }
+
+    /// <summary>
     /// Spreads the light on each tile over the tiles around it. Light doesn't go through walls, or between two that touch at
     /// a corner.
     /// </summary>

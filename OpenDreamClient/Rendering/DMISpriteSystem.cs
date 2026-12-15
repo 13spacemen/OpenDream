@@ -40,6 +40,8 @@ internal sealed partial class DMISpriteSystem : EntitySystem {
         SubscribeLocalEvent<DMISpriteComponent, ComponentRemove>(HandleComponentRemove);
         SubscribeLocalEvent<TransformComponent, MoveEvent>(HandleTransformMove);
         SubscribeLocalEvent<TileChangedEvent>(HandleTileChanged);
+        SubscribeLocalEvent<DreamSkiesComponent, AfterAutoHandleStateEvent>(HandleSkiesChanged);
+        SubscribeLocalEvent<DreamSkiesComponent, ComponentRemove>(HandleSkiesRemoved);
 
         RenderTargetPool = new(_clyde);
         _spriteQuery = _entityManager.GetEntityQuery<DMISpriteComponent>();
@@ -184,6 +186,15 @@ internal sealed partial class DMISpriteSystem : EntitySystem {
     /// </summary>
     public void OnTurfAppearanceLoaded() {
         _mapOverlay.DirtyTileVisibility();
+    }
+
+    // Skies make the tiles under them visible in the dark
+    private void HandleSkiesChanged(Entity<DreamSkiesComponent> ent, ref AfterAutoHandleStateEvent args) {
+        _mapOverlay.DirtyTileVisibility(false);
+    }
+
+    private void HandleSkiesRemoved(Entity<DreamSkiesComponent> ent, ref ComponentRemove args) {
+        _mapOverlay.DirtyTileVisibility(false);
     }
 
     private void HandleComponentRemove(EntityUid uid, DMISpriteComponent component, ref ComponentRemove args) {

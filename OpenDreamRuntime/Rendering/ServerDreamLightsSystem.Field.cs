@@ -11,8 +11,9 @@ using Image = SixLabors.ImageSharp.Image;
 
 namespace OpenDreamRuntime.Rendering;
 
-// How bright tiles are from the lights made with opendream_light(), for DM code (opendream_lumcount()): where each light is,
-// what stops light, and a LightField for each z-level that works the light out the way clients draw it
+// How bright tiles are from the lights made with opendream_light() and the skies made with opendream_sky(), for DM code
+// (opendream_lumcount()): where each light is, what stops light, and a LightField for each z-level that works the light out
+// the way clients draw it
 public sealed partial class ServerDreamLightsSystem {
     [Dependency] private IConfigurationManager _cfg = default!;
     [Dependency] private DreamResourceManager _resourceManager = default!;
@@ -65,7 +66,8 @@ public sealed partial class ServerDreamLightsSystem {
     }
 
     /// <summary>
-    /// A turf's appearance changed. That can change whether it stops light, or the color of its floor.
+    /// A turf's appearance changed, or it's in another area now. That can change whether it stops light, the color of its
+    /// floor, or whether it's outdoors.
     /// </summary>
     public void TurfChanged(int x, int y, int z, ImmutableAppearance? oldAppearance, ImmutableAppearance newAppearance) {
         if (!_fields.TryGetValue(z, out var field))
@@ -74,8 +76,7 @@ public sealed partial class ServerDreamLightsSystem {
         var tintChanged = oldAppearance == null || oldAppearance.Icon != newAppearance.Icon ||
                           oldAppearance.IconState != newAppearance.IconState ||
                           oldAppearance.Direction != newAppearance.Direction;
-        if (tintChanged || oldAppearance!.Opacity != newAppearance.Opacity)
-            field.TileChanged(new(x - 1, y - 1), tintChanged);
+        field.TileChanged(new(x - 1, y - 1), tintChanged);
     }
 
     /// <summary>
@@ -84,6 +85,13 @@ public sealed partial class ServerDreamLightsSystem {
     public void TurfContentsChanged(int x, int y, int z) {
         if (_fields.TryGetValue(z, out var field))
             field.TileChanged(new(x - 1, y - 1), false);
+    }
+
+    /// <summary>
+    /// A turf's area went outdoors or indoors (opendream_outdoors)
+    /// </summary>
+    public void TurfOutdoorsChanged(int x, int y, int z) {
+        TurfContentsChanged(x, y, z);
     }
 
     /// <summary>
@@ -309,9 +317,17 @@ public sealed partial class ServerDreamLightsSystem {
         return tints;
     }
 
+    private bool IsTileOutdoors(int x, int y, int z) {
+        return _mapManager.TryGetCellAt((x, y), z, out var cell) && cell.Area.Outdoors;
+    }
+
     private sealed class MapTiles(ServerDreamLightsSystem system, int z) : ILightTiles {
         public bool IsOpaque(Vector2i tile) => system.IsTileOpaque(tile.X + 1, tile.Y + 1, z);
 
         public Vector3 TintOf(Vector2i tile) => system.FloorTintOf(tile.X + 1, tile.Y + 1, z);
+
+        public bool IsOutdoors(Vector2i tile) => system.IsTileOutdoors(tile.X + 1, tile.Y + 1, z);
+
+        public Vector3 SkyOver(Vector2i tile) => system.SkyLightOver(tile.X + 1, tile.Y + 1, z);
     }
 }

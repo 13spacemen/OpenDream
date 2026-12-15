@@ -179,7 +179,7 @@ internal static partial class DreamProcNativeHelpers {
                 var tile = tiles[viewX, viewY] ??= new ViewAlgorithm.Tile();
                 tile.Opaque = opaque;
                 tile.Luminosity = luminosity;
-                tile.Lit = cell.Area.IsLit;
+                tile.Lit = mapManager.IsLit(cell);
                 tile.InfraredLuminosity = 0;
                 tile.DeltaX = deltaX;
                 tile.DeltaY = deltaY;
@@ -227,7 +227,7 @@ internal static partial class DreamProcNativeHelpers {
             }
 
             ReadCell(AtomManager, cell, out opaque, out luminosity);
-            lit = cell.Area.IsLit;
+            lit = MapManager.IsLit(cell);
             return true;
         }
     }

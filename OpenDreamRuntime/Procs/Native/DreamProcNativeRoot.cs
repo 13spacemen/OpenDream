@@ -1915,8 +1915,61 @@ internal static class DreamProcNativeRoot {
     }
 
     /// <summary>
-    /// Not a BYOND proc: how bright the lights made with opendream_light() make a turf, from 0 to 1, the same as clients draw
-    /// it. For a movable, the turf it's on. Null for anything not on a turf.
+    /// Not a BYOND proc: makes a sky over the block of turfs from Start to End, or changes the sky with a number this has
+    /// returned. It lights the turfs under it whose area has opendream_outdoors set, which clients draw themselves. Its
+    /// light fades from what it was over Time. Without a Start, the sky is removed and this returns null.
+    /// </summary>
+    [DreamProc("opendream_sky")]
+    [DreamProcParameter("Sky", Type = DreamValueTypeFlag.Float)]
+    [DreamProcParameter("Start", Type = DreamValueTypeFlag.DreamObject)]
+    [DreamProcParameter("End", Type = DreamValueTypeFlag.DreamObject)]
+    [DreamProcParameter("Color", Type = DreamValueTypeFlag.String)]
+    [DreamProcParameter("Power", Type = DreamValueTypeFlag.Float, DefaultValue = 1)]
+    [DreamProcParameter("Time", Type = DreamValueTypeFlag.Float, DefaultValue = 0)]
+    public static DreamValue NativeProc_opendream_sky(NativeProc.Bundle bundle, DreamObject? src, DreamObject? usr) {
+        bundle.GetArgument(0, "Sky").TryGetValueAsInteger(out var number);
+        var startValue = bundle.GetArgument(1, "Start");
+        var endValue = bundle.GetArgument(2, "End");
+        bundle.GetArgument(4, "Power").TryGetValueAsFloat(out var power);
+        bundle.GetArgument(5, "Time").TryGetValueAsFloat(out var time);
+
+        if (!IoCManager.Resolve<IEntitySystemManager>().TryGetEntitySystem(out ServerDreamLightsSystem? lightsSystem))
+            return DreamValue.Null;
+
+        if (startValue.IsNull) {
+            lightsSystem.RemoveSky(number);
+            return DreamValue.Null;
+        }
+
+        if (!startValue.TryGetValueAsDreamObject<DreamObjectTurf>(out var start))
+            throw new Exception($"Bad sky corner {startValue}, it has to be a turf");
+
+        var end = start;
+        if (!endValue.IsNull) {
+            if (!endValue.TryGetValueAsDreamObject<DreamObjectTurf>(out var endTurf))
+                throw new Exception($"Bad sky corner {endValue}, it has to be a turf");
+
+            end = endTurf;
+        }
+
+        if (end.Z != start.Z)
+            throw new Exception("A sky's corners have to be on the same z-level");
+        if (!float.IsFinite(power))
+            throw new Exception($"Bad sky power {power}");
+
+        var color = Color.White;
+        if (bundle.GetArgument(3, "Color").TryGetValueAsString(out var colorText) &&
+            !ColorHelpers.TryParseColor(colorText, out color, defaultAlpha: string.Empty))
+            throw new Exception($"Bad sky color \"{colorText}\"");
+
+        var fade = float.IsFinite(time) && time > 0 ? TimeSpan.FromSeconds(time / 10) : TimeSpan.Zero;
+        number = lightsSystem.SetSky(number, start, end, new Vector3(color.R, color.G, color.B) * power, fade);
+        return new DreamValue(number);
+    }
+
+    /// <summary>
+    /// Not a BYOND proc: how bright the lights made with opendream_light() and the skies made with opendream_sky() make a
+    /// turf, from 0 to 1, the same as clients draw it. For a movable, the turf it's on. Null for anything not on a turf.
     /// </summary>
     [DreamProc("opendream_lumcount")]
     [DreamProcParameter("Loc", Type = DreamValueTypeFlag.DreamObject)]
