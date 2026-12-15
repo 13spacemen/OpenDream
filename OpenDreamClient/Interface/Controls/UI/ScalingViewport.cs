@@ -216,6 +216,13 @@ public sealed partial class ScalingViewport : Control, IViewportControl {
         InvalidateViewport();
     }
 
+    protected override void ExitedTree() {
+        base.ExitedTree();
+
+        // A map taken out (winset parent=) or in a closed window would keep its render target. Draw() makes another.
+        InvalidateViewport();
+    }
+
     private void InvalidateViewport() {
         _viewport?.Dispose();
         _viewport = null;

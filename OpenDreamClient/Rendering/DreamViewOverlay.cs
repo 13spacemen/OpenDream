@@ -158,6 +158,9 @@ internal sealed partial class DreamViewOverlay : Overlay {
     }
 
     protected override void Draw(in OverlayDrawArgs args) {
+        if (TryDrawSecondaryMap(args))
+            return;
+
         using var _ = _prof.Group("Dream View Overlay");
 
         EntityUid? eye = _playerManager.LocalSession?.AttachedEntity;
@@ -501,6 +504,10 @@ internal sealed partial class DreamViewOverlay : Overlay {
             foreach(var visContentEntity in overContents)
                 ProcessVisContent(visContentEntity, ref tieBreaker);
         }
+
+        // and turfs in vis_contents, which have no entity
+        if (icon.Appearance.VisTurfs.Length > 0)
+            ProcessVisTurfs(icon.Appearance.VisTurfs, current, ref tieBreaker, result, seeVis);
 
         //maptext is basically just an image of rendered text added as an overlay
         if(icon.Appearance.Maptext != null){ //if has maptext

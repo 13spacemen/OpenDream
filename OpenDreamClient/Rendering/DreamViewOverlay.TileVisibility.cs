@@ -15,6 +15,8 @@ internal partial class DreamViewOverlay {
     public void DirtyTileVisibility(bool opacityChanged = true) {
         _tileInfoDirty = true;
         _lightWallsDirty |= opacityChanged;
+        foreach (var renderer in _secondaryMapRenderers.Values) // Their lightmaps see the same walls
+            renderer.DirtyTileVisibility(opacityChanged);
     }
 
     /// <param name="seeInDark">The eye's see_in_dark, or null to ignore lighting (an eye that isn't a mob)</param>

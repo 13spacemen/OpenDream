@@ -57,6 +57,40 @@ public sealed class DMFParser(DMFLexer lexer, ISerializationManager serializatio
             : value;
     }
 
+    /// <summary>
+    /// A global winset that gives an element its parent, which makes the element if it isn't there yet. tgui's ByondUi
+    /// puts a camera console's map in its window this way, winset(id, list(type="map", parent=window, pos=..., size=...)),
+    /// and takes it out again with parent="".
+    /// </summary>
+    /// <param name="parsedWinsets">The global winset's parameters, as <see cref="GlobalWinSet"/> reads them</param>
+    /// <param name="elementId">The element, from id=</param>
+    /// <param name="attributes">Its other attributes, parent included</param>
+    /// <returns>False for a winset that only sets attributes, or names an element in one</returns>
+    public static bool TryGetParentedWinSet(IReadOnlyDictionary<string, DMFWinSet?> parsedWinsets,
+        [NotNullWhen(true)] out string? elementId, [NotNullWhen(true)] out Dictionary<string, string>? attributes) {
+        elementId = null;
+        attributes = null;
+        if (!parsedWinsets.ContainsKey("parent") || parsedWinsets.GetValueOrDefault("id")?.Value is not { Length: > 0 } id)
+            return false;
+
+        attributes = new();
+        foreach (var (key, parsed) in parsedWinsets) {
+            if (key == "id")
+                continue;
+
+            // "element.attribute=value", a ternary or a command does more than set this element's attributes
+            if (parsed is { Element: not null } or { TrueStatements: not null } || key == "command") {
+                attributes = null;
+                return false;
+            }
+
+            attributes[key] = parsed?.Value ?? string.Empty; // parent= reads as nothing
+        }
+
+        elementId = id;
+        return true;
+    }
+
     public InterfaceDescriptor Interface() {
         List<WindowDescriptor> windowDescriptors = new();
         List<MacroSetDescriptor> macroSetDescriptors = new();

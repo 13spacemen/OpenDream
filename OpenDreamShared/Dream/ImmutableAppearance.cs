@@ -53,6 +53,7 @@ public sealed class ImmutableAppearance : IEquatable<ImmutableAppearance> {
     [ViewVariables] public readonly ImmutableAppearance[] Overlays;
     [ViewVariables] public readonly ImmutableAppearance[] Underlays;
     [ViewVariables] public readonly NetEntity[] VisContents;
+    [ViewVariables] public readonly VisTurf[] VisTurfs;
     [ViewVariables] public readonly DreamFilter[] Filters;
     [ViewVariables] public readonly int[] Verbs;
     [ViewVariables] public readonly ColorMatrix ColorMatrix = ColorMatrix.Identity;
@@ -116,6 +117,7 @@ public sealed class ImmutableAppearance : IEquatable<ImmutableAppearance> {
         Underlays = appearance.Underlays.ToArray();
 
         VisContents = appearance.VisContents.ToArray();
+        VisTurfs = appearance.VisTurfs.ToArray();
         Filters = appearance.Filters.ToArray();
         Verbs = appearance.Verbs.ToArray();
         Override = appearance.Override;
@@ -181,6 +183,7 @@ public sealed class ImmutableAppearance : IEquatable<ImmutableAppearance> {
         if (immutableAppearance.Overlays.Length != Overlays.Length) return false;
         if (immutableAppearance.Underlays.Length != Underlays.Length) return false;
         if (immutableAppearance.VisContents.Length != VisContents.Length) return false;
+        if (immutableAppearance.VisTurfs.Length != VisTurfs.Length) return false;
         if (immutableAppearance.Filters.Length != Filters.Length) return false;
         if (immutableAppearance.Verbs.Length != Verbs.Length) return false;
         if (immutableAppearance.Override != Override) return false;
@@ -206,6 +209,10 @@ public sealed class ImmutableAppearance : IEquatable<ImmutableAppearance> {
 
         for (int i = 0; i < VisContents.Length; i++) {
             if (immutableAppearance.VisContents[i] != VisContents[i]) return false;
+        }
+
+        for (int i = 0; i < VisTurfs.Length; i++) {
+            if (immutableAppearance.VisTurfs[i] != VisTurfs[i]) return false;
         }
 
         for (int i = 0; i < Verbs.Length; i++) {
@@ -249,6 +256,7 @@ public sealed class ImmutableAppearance : IEquatable<ImmutableAppearance> {
         if (appearance.Overlays.Count != Overlays.Length) return false;
         if (appearance.Underlays.Count != Underlays.Length) return false;
         if (appearance.VisContents.Count != VisContents.Length) return false;
+        if (appearance.VisTurfs.Count != VisTurfs.Length) return false;
         if (appearance.Filters.Count != Filters.Length) return false;
         if (appearance.Verbs.Count != Verbs.Length) return false;
         if (appearance.Override != Override) return false;
@@ -274,6 +282,10 @@ public sealed class ImmutableAppearance : IEquatable<ImmutableAppearance> {
 
         for (int i = 0; i < VisContents.Length; i++) {
             if (appearance.VisContents[i] != VisContents[i]) return false;
+        }
+
+        for (int i = 0; i < VisTurfs.Length; i++) {
+            if (appearance.VisTurfs[i] != VisTurfs[i]) return false;
         }
 
         for (int i = 0; i < Verbs.Length; i++) {
@@ -349,6 +361,10 @@ public sealed class ImmutableAppearance : IEquatable<ImmutableAppearance> {
             hashCode.Add(visContent);
         }
 
+        foreach (var visTurf in VisTurfs) {
+            hashCode.Add(visTurf);
+        }
+
         foreach (DreamFilter filter in Filters) {
             hashCode.Add(filter);
         }
@@ -369,6 +385,7 @@ public sealed class ImmutableAppearance : IEquatable<ImmutableAppearance> {
         Overlays = [];
         Underlays = [];
         VisContents = [];
+        VisTurfs = [];
         Filters = [];
         Verbs =[];
 
@@ -504,6 +521,16 @@ public sealed class ImmutableAppearance : IEquatable<ImmutableAppearance> {
 
                     break;
                 }
+                case IconAppearanceProperty.VisTurfs: {
+                    var visTurfsCount = buffer.ReadVariableInt32();
+
+                    VisTurfs = new VisTurf[visTurfsCount];
+                    for (int visTurfsI = 0; visTurfsI < visTurfsCount; visTurfsI++) {
+                        VisTurfs[visTurfsI] = new VisTurf(buffer.ReadVariableInt32(), buffer.ReadVariableInt32(), buffer.ReadVariableInt32());
+                    }
+
+                    break;
+                }
                 case IconAppearanceProperty.Verbs: {
                     var verbsCount = buffer.ReadVariableInt32();
 
@@ -607,11 +634,13 @@ public sealed class ImmutableAppearance : IEquatable<ImmutableAppearance> {
         result.Overlays.EnsureCapacity(Overlays.Length);
         result.Underlays.EnsureCapacity(Underlays.Length);
         result.VisContents.EnsureCapacity(VisContents.Length);
+        result.VisTurfs.EnsureCapacity(VisTurfs.Length);
         result.Filters.EnsureCapacity(Filters.Length);
         result.Verbs.EnsureCapacity(Verbs.Length);
         result.Overlays.AddRange(Overlays);
         result.Underlays.AddRange(Underlays);
         result.VisContents.AddRange(VisContents);
+        result.VisTurfs.AddRange(VisTurfs);
         result.Filters.AddRange(Filters);
         result.Verbs.AddRange(Verbs);
 
@@ -791,6 +820,17 @@ public sealed class ImmutableAppearance : IEquatable<ImmutableAppearance> {
                 buffer.WriteVariableInt32((int)filterStream.Length);
                 filterStream.TryGetBuffer(out var filterBuffer);
                 buffer.Write(filterBuffer);
+            }
+        }
+
+        if (VisTurfs.Length != 0) {
+            buffer.Write((byte)IconAppearanceProperty.VisTurfs);
+
+            buffer.WriteVariableInt32(VisTurfs.Length);
+            foreach (var turf in VisTurfs) {
+                buffer.WriteVariableInt32(turf.X);
+                buffer.WriteVariableInt32(turf.Y);
+                buffer.WriteVariableInt32(turf.Z);
             }
         }
 

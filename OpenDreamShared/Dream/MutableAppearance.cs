@@ -51,6 +51,8 @@ public sealed class MutableAppearance : IEquatable<MutableAppearance>, IDisposab
     [ViewVariables] public List<ImmutableAppearance> Overlays;
     [ViewVariables] public List<ImmutableAppearance> Underlays;
     [ViewVariables] public List<Robust.Shared.GameObjects.NetEntity> VisContents;
+    /// <summary>The turfs in vis_contents. Turfs have no entity, so they're kept apart from <see cref="VisContents"/></summary>
+    [ViewVariables] public List<VisTurf> VisTurfs;
     [ViewVariables] public List<DreamFilter> Filters;
     [ViewVariables] public List<int> Verbs;
     [ViewVariables] public Vector2i MaptextSize = new(32,32);
@@ -94,6 +96,7 @@ public sealed class MutableAppearance : IEquatable<MutableAppearance>, IDisposab
         Overlays = [];
         Underlays = [];
         VisContents = [];
+        VisTurfs = [];
         Filters = [];
         Verbs = [];
     }
@@ -154,11 +157,13 @@ public sealed class MutableAppearance : IEquatable<MutableAppearance>, IDisposab
         Overlays.Clear();
         Underlays.Clear();
         VisContents.Clear();
+        VisTurfs.Clear();
         Filters.Clear();
         Verbs.Clear();
         Overlays.AddRange(appearance.Overlays);
         Underlays.AddRange(appearance.Underlays);
         VisContents.AddRange(appearance.VisContents);
+        VisTurfs.AddRange(appearance.VisTurfs);
         Filters.AddRange(appearance.Filters);
         Verbs.AddRange(appearance.Verbs);
 
@@ -201,6 +206,7 @@ public sealed class MutableAppearance : IEquatable<MutableAppearance>, IDisposab
         if (appearance.Overlays.Count != Overlays.Count) return false;
         if (appearance.Underlays.Count != Underlays.Count) return false;
         if (appearance.VisContents.Count != VisContents.Count) return false;
+        if (appearance.VisTurfs.Count != VisTurfs.Count) return false;
         if (appearance.Filters.Count != Filters.Count) return false;
         if (appearance.Verbs.Count != Verbs.Count) return false;
         if (appearance.Override != Override) return false;
@@ -226,6 +232,10 @@ public sealed class MutableAppearance : IEquatable<MutableAppearance>, IDisposab
 
         for (int i = 0; i < VisContents.Count; i++) {
             if (appearance.VisContents[i] != VisContents[i]) return false;
+        }
+
+        for (int i = 0; i < VisTurfs.Count; i++) {
+            if (appearance.VisTurfs[i] != VisTurfs[i]) return false;
         }
 
         for (int i = 0; i < Verbs.Count; i++) {
@@ -317,6 +327,10 @@ public sealed class MutableAppearance : IEquatable<MutableAppearance>, IDisposab
 
         foreach (int visContent in VisContents) {
             hashCode.Add(visContent);
+        }
+
+        foreach (var visTurf in VisTurfs) {
+            hashCode.Add(visTurf);
         }
 
         foreach (DreamFilter filter in Filters) {
@@ -493,5 +507,8 @@ public enum IconAppearanceProperty : byte {
         MouseDropPointer,
         Luminosity,
         Id,
-        End
+        End,
+
+        // After End, so the properties before it keep their values in recorded replays
+        VisTurfs
     }

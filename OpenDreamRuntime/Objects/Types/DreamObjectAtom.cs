@@ -33,6 +33,7 @@ public class DreamObjectAtom(DreamObjectDefinition objectDefinition) : DreamObje
     protected override void HandleDeletion() {
         _overlays?.DecRef();
         _underlays?.DecRef();
+        _visContents?.HandleOwnerDeletion();
         _visContents?.DecRef();
         _filters?.DecRef();
         _visLocs?.DecRef();
@@ -137,15 +138,10 @@ public class DreamObjectAtom(DreamObjectDefinition objectDefinition) : DreamObje
                 break;
             }
             case "vis_contents": {
-                VisContents.Cut();
-
                 if (value.TryGetValueAsDreamList(out var valueList)) {
-                    // TODO: This should postpone UpdateAppearance until after everything is added
-                    foreach (DreamValue visContentsValue in valueList.Enumerate()) {
-                        VisContents.Add(visContentsValue);
-                    }
-                } else if (!value.IsNull) {
-                    VisContents.Add(value);
+                    VisContents.SetValues(valueList.Enumerate());
+                } else {
+                    VisContents.SetValues(value.IsNull ? [] : [value]);
                 }
 
                 break;

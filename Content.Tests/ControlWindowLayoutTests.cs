@@ -1,3 +1,4 @@
+using System.Collections.Generic;
 using System.Linq;
 using System.Numerics;
 using NUnit.Framework;
@@ -106,5 +107,35 @@ public sealed class ControlWindowLayoutTests : ContentUnitTest {
         Assert.That(bar.Size, Is.EqualTo(new DMFPropertySize(0, 0)));
         Assert.That(bar.TryGetProperty("size", out var size), Is.True);
         Assert.That(size, Is.EqualTo(new DMFPropertySize(400, 470)));
+    }
+
+    [Test]
+    public void RemovedControlLeavesThePane() {
+        var window = CreatePane();
+        var serializationManager = IoCManager.Resolve<ISerializationManager>();
+
+        // As winset(usr, "label1", "parent=pane;type=label;pos=10.5,20.25;size=100.75x50.5") makes it
+        var descriptor = window.WindowDescriptor.CreateChildDescriptor(serializationManager, new Dictionary<string, string> {
+            ["id"] = "label1",
+            ["type"] = "label",
+            ["pos"] = "10.5,20.25",
+            ["size"] = "100.75x50.5"
+        });
+        window.AddChild(descriptor!);
+
+        var label = window.ChildControls.Single(control => control.Id.Value == "label1");
+        Assert.That(label.Pos, Is.EqualTo(new DMFPropertyPos(10, 20)));
+        Assert.That(label.Size, Is.EqualTo(new DMFPropertySize(100, 50)));
+        Assert.That(label.UIElement.Parent, Is.Not.Null);
+        Assert.That(label.Window, Is.SameAs(window));
+
+        // As winset(usr, "label1", "parent=") takes it out
+        window.RemoveChild(label);
+
+        Assert.That(window.ChildControls.Select(control => control.Id.Value), Is.EqualTo(new[] { "bar" }));
+        Assert.That(label.UIElement.Parent, Is.Null);
+
+        // Reopening the window doesn't make it again
+        Assert.That(window.WindowDescriptor.ControlDescriptors.Select(control => control.Id.Value), Is.EqualTo(new[] { "bar" }));
     }
 }

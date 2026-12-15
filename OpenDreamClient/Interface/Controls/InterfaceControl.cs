@@ -23,7 +23,8 @@ public abstract class InterfaceControl : InterfaceElement {
     public Vector2i AnchorPosition = Vector2i.Zero;
 
     protected ControlDescriptor ControlDescriptor => (ControlDescriptor) ElementDescriptor;
-    protected readonly ControlWindow? Window;
+    /// <summary>The window this control is in</summary>
+    public readonly ControlWindow? Window;
 
     [SuppressMessage("ReSharper", "VirtualMemberCallInConstructor")]
     protected InterfaceControl(ControlDescriptor controlDescriptor, ControlWindow? window) : base(controlDescriptor) {
@@ -102,6 +103,9 @@ public abstract class InterfaceControl : InterfaceElement {
                 return true;
             case "pos":
                 value = new DMFPropertyPos(UIElement.Position);
+                return true;
+            case "parent" when Window != null:
+                value = new DMFPropertyString(Window.Id.Value);
                 return true;
             default:
                 return base.TryGetProperty(property, out value);

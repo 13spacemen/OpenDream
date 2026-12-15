@@ -215,10 +215,13 @@ internal sealed partial class DreamViewOverlay {
     /// Has the sprites added to the sprite container since <paramref name="firstSprite"/> show their tile's light, if they're
     /// the game's lighting
     /// </summary>
-    private void ShowLightmap(int firstSprite, Vector2i tile) {
+    private void ShowLightmap(int firstSprite, Vector2i tile) => ShowLightmap(_spriteContainer, firstSprite, tile);
+
+    /// <inheritdoc cref="ShowLightmap(int, Vector2i)"/>
+    private void ShowLightmap(List<RendererMetaData> sprites, int firstSprite, Vector2i tile) {
         if (!_lightmapActive) {
-            for (var i = firstSprite; i < _spriteContainer.Count; i++)
-                _lightmapSpritesSeen |= (_spriteContainer[i].AppearanceFlags & AppearanceFlags.Lightmap) != 0;
+            for (var i = firstSprite; i < sprites.Count; i++)
+                _lightmapSpritesSeen |= (sprites[i].AppearanceFlags & AppearanceFlags.Lightmap) != 0;
 
             return;
         }
@@ -228,8 +231,8 @@ internal sealed partial class DreamViewOverlay {
         if (position.X < 0 || position.Y < 0 || position.X >= _lightmapTiles.X || position.Y >= _lightmapTiles.Y)
             return;
 
-        for (var i = firstSprite; i < _spriteContainer.Count; i++) {
-            var sprite = _spriteContainer[i];
+        for (var i = firstSprite; i < sprites.Count; i++) {
+            var sprite = sprites[i];
             if ((sprite.AppearanceFlags & AppearanceFlags.Lightmap) == 0)
                 continue;
 

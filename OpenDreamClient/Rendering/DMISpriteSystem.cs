@@ -1,4 +1,6 @@
 ﻿using OpenDreamClient.Interface;
+using OpenDreamClient.Interface.Controls;
+using OpenDreamShared.Dream;
 using OpenDreamShared.Rendering;
 using Robust.Client.GameObjects;
 using Robust.Client.Graphics;
@@ -18,6 +20,8 @@ internal sealed partial class DMISpriteSystem : EntitySystem {
     [Dependency] private IPlayerManager _playerManager = default!;
     [Dependency] private EntityLookupSystem _lookupSystem = default!;
     [Dependency] private TransformSystem _transformSystem = default!;
+    [Dependency] private IEyeManager _eyeManager = default!;
+    [Dependency] private ClientScreenOverlaySystem _screenOverlaySystem = default!;
 
     public RenderTargetPool RenderTargetPool = default!;
 
@@ -28,6 +32,7 @@ internal sealed partial class DMISpriteSystem : EntitySystem {
 
     private EntityQuery<DMISpriteComponent> _spriteQuery;
     private DreamViewOverlay _mapOverlay = default!;
+    private readonly List<SecondaryMapView> _secondaryMaps = new();
 
     public override void Initialize() {
         SubscribeLocalEvent<DMISpriteComponent, ComponentAdd>(HandleComponentAdd);
@@ -40,6 +45,57 @@ internal sealed partial class DMISpriteSystem : EntitySystem {
         _spriteQuery = _entityManager.GetEntityQuery<DMISpriteComponent>();
         _mapOverlay = new DreamViewOverlay(RenderTargetPool);
         _overlayManager.AddOverlay(_mapOverlay);
+    }
+
+    /// <summary>
+    /// Starts drawing a map control other than the default one, see <see cref="SecondaryMapView"/>
+    /// </summary>
+    public SecondaryMapView AddSecondaryMap(ControlMap control) {
+        var view = new SecondaryMapView(control);
+
+        control.Viewport.Eye = view.Eye;
+        _secondaryMaps.Add(view);
+        _mapOverlay.AddSecondaryMap(view);
+        return view;
+    }
+
+    public void RemoveSecondaryMap(SecondaryMapView view) {
+        if (!_secondaryMaps.Remove(view))
+            return;
+
+        _mapOverlay.RemoveSecondaryMap(view);
+    }
+
+    public override void FrameUpdate(float frameTime) {
+        // Size each secondary map's view to its screen objects, as they come and go
+        foreach (var view in _secondaryMaps) {
+            if (!view.Control.Viewport.VisibleInTree)
+                continue;
+
+            view.Eye.Position = _eyeManager.CurrentEye.Position;
+
+            var (origin, size) = SecondaryMapView.GetExtent(GetSecondaryMapObjects(view.MapId));
+            view.Origin = origin;
+            view.Size = size;
+            view.Control.SetSecondaryViewSize(size);
+        }
+    }
+
+    /// <summary>
+    /// The screen_locs of the screen objects on a secondary map, and their icons' sizes in tiles
+    /// </summary>
+    private IEnumerable<(ScreenLocation, Vector2i)> GetSecondaryMapObjects(string mapId) {
+        var iconSize = _interfaceManager.IconSize;
+
+        foreach (var uid in _screenOverlaySystem.ScreenObjects) {
+            if (!_spriteQuery.TryGetComponent(uid, out var sprite) || sprite.ScreenLocation is not { MapControl: { } mapControl } location)
+                continue;
+            if (!mapControl.Equals(mapId, StringComparison.OrdinalIgnoreCase)) // screen_locs are read upper-cased
+                continue;
+
+            var dmiSize = sprite.Icon.DMI?.IconSize ?? new Vector2i(iconSize, iconSize);
+            yield return (location, new Vector2i((dmiSize.X + iconSize - 1) / iconSize, (dmiSize.Y + iconSize - 1) / iconSize));
+        }
     }
 
     public override void Shutdown() {

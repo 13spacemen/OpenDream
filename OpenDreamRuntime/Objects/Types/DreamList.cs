@@ -1154,6 +1154,7 @@ public sealed class DreamOverlaysList(DreamObjectDefinition listDef, DreamObject
 // Operates on an object's appearance
 public sealed class DreamVisContentsList : DreamList {
     private readonly PvsOverrideSystem? _pvsOverrideSystem;
+    private readonly ServerScreenOverlaySystem? _screenOverlaySystem;
 
     private readonly List<DreamObjectAtom> _visContents = new();
     private readonly DreamObject _owner; // atom or image
@@ -1163,6 +1164,7 @@ public sealed class DreamVisContentsList : DreamList {
 
         _pvsOverrideSystem = pvsOverrideSystem;
         _owner = atom;
+        EntityManager.EntitySysManager.TryGetEntitySystem(out _screenOverlaySystem);
     }
 
     public override List<DreamValue> GetKeys() {
@@ -1179,9 +1181,24 @@ public sealed class DreamVisContentsList : DreamList {
         if (end == 0 || end > count) end = count;
 
         _visContents.RemoveRange(start - 1, end - start);
-        AtomManager.UpdateAppearance(_owner, appearance => {
-            appearance.VisContents.RemoveRange(start - 1, end - start);
-        });
+        UpdateAppearance();
+    }
+
+    /// <summary>
+    /// Replaces everything in this list, as <c>vis_contents = list(...)</c> does, with one appearance update.
+    /// </summary>
+    /// <remarks>
+    /// An update for each value would make and send every client an appearance for each, a camera console's 200 turfs
+    /// growing one at a time.
+    /// </remarks>
+    public void SetValues(IEnumerable<DreamValue> values) {
+        var newValues = values.ToList(); // The values may be this list's own, as in vis_contents = vis_contents
+
+        _visContents.Clear();
+        foreach (var value in newValues)
+            TryAddValue(value);
+
+        UpdateAppearance();
     }
 
     public override DreamValue GetElement(DreamValue key) {
@@ -1200,41 +1217,76 @@ public sealed class DreamVisContentsList : DreamList {
     }
 
     public override void Add(DreamValue value) {
-        EntityUid entity;
-        if (value.TryGetValueAsDreamObject<DreamObjectMovable>(out var movable)) {
-            if (_visContents.Contains(movable))
-                return; // vis_contents cannot contain duplicates
-            _visContents.Add(movable);
-            entity = movable.Entity;
-        } else if (value.TryGetValueAsDreamObject<DreamObjectTurf>(out var turf)) {
-            if (_visContents.Contains(turf))
-                return; // vis_contents cannot contain duplicates
-            _visContents.Add(turf);
-            entity = EntityUid.Invalid; // TODO: Support turfs in vis_contents
-        } else if (value == DreamValue.Null) {
-            return; // vis_contents cannot contain nulls
-        } else {
-            throw new DMException($"Cannot add {value} to a vis_contents list");
-        }
-
-        // TODO: Only override the entity's visibility if its parent atom is visible
-        if (entity != EntityUid.Invalid)
-            _pvsOverrideSystem?.AddGlobalOverride(entity);
-
-        AtomManager.UpdateAppearance(_owner, appearance => {
-            // Add even an invalid UID to keep this and _visContents in sync
-            appearance.VisContents.Add(EntityManager.GetNetEntity(entity));
-        });
+        if (TryAddValue(value))
+            UpdateAppearance();
     }
 
     public override void Remove(DreamValue value) {
-        if (!value.TryGetValueAsDreamObject<DreamObjectMovable>(out var movable))
+        if (!value.TryGetValueAsDreamObject<DreamObjectAtom>(out var atom) || !_visContents.Remove(atom))
             return;
 
-        _visContents.Remove(movable);
+        UpdateAppearance();
+    }
+
+    /// <returns>Whether the value was added</returns>
+    private bool TryAddValue(DreamValue value) {
+        if (value.TryGetValueAsDreamObject<DreamObjectMovable>(out var movable)) {
+            if (_visContents.Contains(movable))
+                return false; // vis_contents cannot contain duplicates
+            _visContents.Add(movable);
+
+            // TODO: Only override the entity's visibility if its parent atom is visible
+            _pvsOverrideSystem?.AddGlobalOverride(movable.Entity);
+            return true;
+        } else if (value.TryGetValueAsDreamObject<DreamObjectTurf>(out var turf)) {
+            if (_visContents.Contains(turf))
+                return false; // vis_contents cannot contain duplicates
+
+            // Clients draw it from the map's tiles, and get what's on it from the view of the screen object holding it
+            // (ServerScreenOverlaySystem)
+            _visContents.Add(turf);
+            return true;
+        } else if (value == DreamValue.Null) {
+            return false; // vis_contents cannot contain nulls
+        } else {
+            throw new DMException($"Cannot add {value} to a vis_contents list");
+        }
+    }
+
+    /// <summary>
+    /// For an owner being deleted: clients stop being sent what's on its turfs, though it may still be in their screen
+    /// </summary>
+    public void HandleOwnerDeletion() {
+        if (_owner is DreamObjectMovable owner)
+            _screenOverlaySystem?.UpdateVisTurfs(owner, []);
+    }
+
+    /// <summary>
+    /// Puts what's in this list in the owner's appearance: movables by their entity, turfs by their coordinates
+    /// </summary>
+    private void UpdateAppearance() {
+        var visTurfs = new List<VisTurf>();
+
         AtomManager.UpdateAppearance(_owner, appearance => {
-            appearance.VisContents.Remove(EntityManager.GetNetEntity(movable.Entity));
+            appearance.VisContents.Clear();
+            appearance.VisTurfs.Clear();
+
+            foreach (var atom in _visContents) {
+                switch (atom) {
+                    case DreamObjectMovable movable:
+                        appearance.VisContents.Add(EntityManager.GetNetEntity(movable.Entity));
+                        break;
+                    case DreamObjectTurf turf:
+                        visTurfs.Add(new(turf.X, turf.Y, turf.Z));
+                        break;
+                }
+            }
+
+            appearance.VisTurfs.AddRange(visTurfs);
         });
+
+        if (_owner is DreamObjectMovable owner)
+            _screenOverlaySystem?.UpdateVisTurfs(owner, visTurfs);
     }
 
     public override int GetLength() {
