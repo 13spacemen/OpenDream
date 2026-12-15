@@ -13,11 +13,6 @@ namespace OpenDreamShared.Dream;
 /// </summary>
 [Serializable, NetSerializable, ImplicitDataDefinitionForInheritors]
 public partial record DreamFilter {
-    /// <summary>
-    /// Indicates this filter was used in the last render cycle, for shader caching purposes
-    /// </summary>
-    public bool Used = false;
-
     [ViewVariables(VVAccess.ReadOnly), DataField("type")]
     public string FilterType;
 
