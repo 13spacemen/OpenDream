@@ -19,17 +19,20 @@ public sealed class LightFieldTests {
     private sealed record Light(Vector2 Position, float Range, Vector3 Color);
 
     /// <summary>
-    /// The light on every tile of a view, worked out the way DreamViewOverlay.Lights.cs does it on clients: walls and lights
-    /// around the view, bounced light around it, then the light on each tile with the bounced light smoothed as it's drawn
+    /// The light on every tile of a view, worked out the way DreamViewOverlay.Lights.cs does it on clients: walls, lights and
+    /// the sky around the view, bounced light around it, then the light on each tile with the bounced light and the sky's
+    /// smoothed as it's drawn
     /// </summary>
     /// <param name="viewOrigin">The view's bottom-left tile</param>
+    /// <param name="sky">The sky's light on each tile, if it's outdoors</param>
     private static Vector3[,] ClientLight(Func<Vector2i, bool> opaque, Func<Vector2i, Vector3> tint, List<Light> lights,
-        Vector2i viewOrigin, Vector2i viewSize) {
+        Vector2i viewOrigin, Vector2i viewSize, Func<Vector2i, Vector3>? sky = null) {
         const int margin = LightGrid.MaxRange;
         var origin = viewOrigin - new Vector2i(margin, margin);
         var size = viewSize + new Vector2i(margin * 2, margin * 2);
         var grid = new LightGrid();
         var tints = new Vector3[size.X * size.Y];
+        var skyLight = new Vector3[size.X * size.Y];
         grid.Begin(size.X, size.Y);
         for (var y = 0; y < size.Y; y++) {
             for (var x = 0; x < size.X; x++) {
@@ -39,6 +42,8 @@ public sealed class LightFieldTests {
 
                 if (opaque(tile))
                     grid.SetOpaque(new(x, y));
+                else if (sky != null)
+                    skyLight[y * size.X + x] = sky(tile);
                 tints[y * size.X + x] = tint(tile);
             }
         }
@@ -70,7 +75,13 @@ public sealed class LightFieldTests {
             }
         }
 
-        grid.Bounce(direct, tints, Bounce, area, bounced);
+        var bounceSource = new Vector3[size.X * size.Y];
+        for (var i = 0; i < bounceSource.Length; i++)
+            bounceSource[i] = direct[i] + skyLight[i];
+
+        grid.Bounce(bounceSource, tints, Bounce, area, bounced);
+        for (var i = 0; i < bounced.Length; i++)
+            bounced[i] = LightGrid.Ambient(bounced[i], skyLight[i]);
 
         var result = new Vector3[viewSize.X, viewSize.Y];
         for (var y = 0; y < viewSize.Y; y++) {
@@ -231,9 +242,118 @@ public sealed class LightFieldTests {
         Assert.That(light.X, Is.LessThan(1).And.GreaterThan(0.95f), "Close to full brightness, never past it");
     }
 
-    private sealed class TestTiles(Func<Vector2i, bool> opaque, Func<Vector2i, Vector3> tint) : ILightTiles {
+    /// <summary>
+    /// Open ground under the sky to the west, and the station to the east of it, with lights in its rooms
+    /// </summary>
+    [Test]
+    public void SkySameAsClientsDrawIt() {
+        var sky = new Vector3(0.9f, 0.7f, 0.5f);
+        bool Opaque(Vector2i tile) => tile.X >= 50 && IsStationWall(tile);
+        bool Outdoors(Vector2i tile) => tile.X < 50;
+        Vector3 SkyLight(Vector2i tile) => Outdoors(tile) ? sky : Vector3.Zero;
+
+        var lights = new List<Light>();
+        for (var y = 3; y < 7; y++) {
+            for (var x = 5; x < 8; x++)
+                lights.Add(new(new(x * 10 + 5.5f, y * 10 + 1.5f - 13 / 32f), 7, Vector3.One * 1.5f));
+        }
+
+        // A lamp outside, which shines on the sky's light
+        lights.Add(new(new(44.5f, 47.5f), 5, new(1f, 0.8f, 0.4f)));
+
+        var field = new LightField(MapSize, new TestTiles(Opaque, StationTint, Outdoors, _ => sky), Bounce);
+        for (var i = 0; i < lights.Count; i++)
+            field.SetLight(i + 1, lights[i].Position, lights[i].Range, lights[i].Color);
+
+        var viewOrigin = new Vector2i(38, 41);
+        var viewSize = new Vector2i(21, 15);
+        var client = ClientLight(Opaque, StationTint, lights, viewOrigin, viewSize, SkyLight);
+
+        var worst = 0f;
+        var spilled = 0;
+        for (var y = 0; y < viewSize.Y; y++) {
+            for (var x = 0; x < viewSize.X; x++) {
+                var tile = viewOrigin + new Vector2i(x, y);
+                if (Opaque(tile))
+                    continue;
+
+                var server = field.LightAt(tile);
+                worst = Math.Max(worst, (server - client[x, y]).Length());
+                if (!Outdoors(tile) && tile.X < 60 && server.Z > 0.05f) // Sky light that got into the station's first rooms
+                    spilled++;
+            }
+        }
+
+        TestContext.Out.WriteLine($"{spilled} tiles inside with light from outside, furthest apart by {worst}");
+        Assert.Multiple(() => {
+            Assert.That(spilled, Is.GreaterThan(5), "Tiles inside lit through the doorways");
+            Assert.That(worst, Is.LessThan(0.005f), "The furthest the server's light is from the client's");
+        });
+    }
+
+    [Test]
+    public void SkyLightsOutdoorsEvenly() {
+        // A hut with its door on the west side
+        static bool Wall(Vector2i tile) =>
+            tile.X is >= 20 and <= 26 && tile.Y is >= 10 and <= 16 && (tile.X is 20 or 26 || tile.Y is 10 or 16) &&
+            tile != new Vector2i(20, 13);
+        static bool Outdoors(Vector2i tile) => !(tile.X is > 20 and < 26 && tile.Y is > 10 and < 16);
+
+        var sky = new Vector3(0.5f, 0.45f, 0.4f);
+        var field = new LightField(new(40, 40), new TestTiles(Wall, _ => new(0.5f, 1f, 0.5f), Outdoors, _ => sky), Bounce);
+
+        var outside = field.LightAt(new(5, 5));
+        var byDoor = field.LightAt(new(21, 13));
+        var deepInside = field.LightAt(new(25, 13));
+        Assert.Multiple(() => {
+            Assert.That(outside, Is.EqualTo(LightGrid.Shown(sky)), "The sky's color, not the green ground's");
+            Assert.That(field.LightAt(new(35, 30)), Is.EqualTo(outside), "Evenly");
+            Assert.That(field.LightAt(new(19, 20)), Is.EqualTo(outside), "Beside the hut as well");
+            Assert.That(byDoor.X, Is.LessThan(outside.X).And.GreaterThan(0.05f), "In through the door");
+            Assert.That(deepInside.X, Is.LessThan(byDoor.X).And.GreaterThan(0), "Less further in");
+        });
+    }
+
+    [Test]
+    public void SkyChanging() {
+        var sky = new Vector3(0.4f);
+        var indoors = new HashSet<Vector2i>();
+        var tiles = new TestTiles(_ => false, _ => Vector3.One, tile => !indoors.Contains(tile), tile => tile.X < 20 ? sky : Vector3.Zero);
+        var field = new LightField(new(40, 40), tiles, Bounce);
+
+        Assert.That(field.LightAt(new(5, 5)), Is.EqualTo(sky));
+        Assert.That(field.LightAt(new(35, 5)).X, Is.LessThan(0.01f), "Not under the sky");
+
+        // The sky gets brighter. The field isn't told about the tiles past the sky, so they're kept as they were.
+        sky = new Vector3(0.5f);
+        field.SkyChanged(Vector2i.Zero, new(19, 39));
+        Assert.That(field.LightAt(new(5, 5)), Is.EqualTo(sky));
+
+        // A tile goes indoors, as a shuttle lands on it
+        indoors.Add(new(5, 5));
+        field.TileChanged(new(5, 5), false);
+        var covered = field.LightAt(new(5, 5));
+        Assert.That(covered.X, Is.LessThan(sky.X).And.GreaterThan(0), "Only what bounces onto it");
+
+        // And it leaves again
+        indoors.Clear();
+        field.TileChanged(new(5, 5), false);
+        Assert.That(field.LightAt(new(5, 5)), Is.EqualTo(sky));
+
+        // The sky goes dark
+        sky = Vector3.Zero;
+        field.SkyChanged(Vector2i.Zero, new(19, 39));
+        Assert.That(field.LightAt(new(5, 5)), Is.EqualTo(Vector3.Zero));
+    }
+
+    private sealed class TestTiles(Func<Vector2i, bool> opaque, Func<Vector2i, Vector3> tint,
+        Func<Vector2i, bool>? outdoors = null, Func<Vector2i, Vector3>? sky = null) : ILightTiles {
         public bool IsOpaque(Vector2i tile) => opaque(tile);
 
         public Vector3 TintOf(Vector2i tile) => tint(tile);
+
+        public bool IsOutdoors(Vector2i tile) => outdoors?.Invoke(tile) ?? false;
+
+        public Vector3 SkyOver(Vector2i tile) => sky?.Invoke(tile) ?? Vector3.Zero;
     }
 }

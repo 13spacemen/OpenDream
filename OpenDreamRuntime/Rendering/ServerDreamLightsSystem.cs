@@ -6,8 +6,8 @@ using Robust.Server.GameObjects;
 namespace OpenDreamRuntime.Rendering;
 
 /// <summary>
-/// Keeps the lights DM code makes with opendream_light() on the entities they shine from, and works out how bright they make
-/// each tile for DM code (opendream_lumcount())
+/// Keeps the lights DM code makes with opendream_light() on the entities they shine from and the skies it makes with
+/// opendream_sky() on their z-levels, and works out how bright they make each tile for DM code (opendream_lumcount())
 /// </summary>
 public sealed partial class ServerDreamLightsSystem : EntitySystem {
     [Dependency] private IDreamMapManager _mapManager = default!;

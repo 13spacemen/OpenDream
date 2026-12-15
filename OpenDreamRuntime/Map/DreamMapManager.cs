@@ -238,13 +238,29 @@ public sealed partial class DreamMapManager : IDreamMapManager {
         var level = _levels[turf.Z - 1];
 
         level.QueuedTileUpdates.Add( (new Vector2i(turf.X, turf.Y), new Tile((int)turf.Appearance.MustGetId(), GetTileFlags(turf))) );
+
+        _lightsSystem ??= _entitySystemManager.GetEntitySystemOrNull<ServerDreamLightsSystem>();
+        _lightsSystem?.TurfOutdoorsChanged(turf.X, turf.Y, turf.Z);
     }
 
     /// <summary>
     /// The <see cref="DreamTileFlags"/> a turf's tile carries to clients
     /// </summary>
     private static byte GetTileFlags(DreamObjectTurf turf) {
-        return turf.Cell.Area.IsLit ? DreamTileFlags.AreaLit : (byte)0;
+        var area = turf.Cell.Area;
+
+        return (byte)((area.IsLit ? DreamTileFlags.AreaLit : 0) | (area.Outdoors ? DreamTileFlags.Outdoors : 0));
+    }
+
+    public bool IsLit(Cell cell) {
+        var area = cell.Area;
+        if (area.IsLit)
+            return true;
+        if (!area.Outdoors)
+            return false;
+
+        _lightsSystem ??= _entitySystemManager.GetEntitySystemOrNull<ServerDreamLightsSystem>();
+        return _lightsSystem?.IsSkyLit(cell.Turf.X, cell.Turf.Y, cell.Turf.Z) ?? false;
     }
 
     public void SetTurfAppearance(DreamObjectTurf turf, MutableAppearance appearance) {
@@ -602,6 +618,12 @@ public interface IDreamMapManager {
     public void SetTurfAppearance(DreamObjectTurf turf, ImmutableAppearance appearance);
     public void SetTurfAppearance(DreamObjectTurf turf, MutableAppearance appearance);
     public void UpdateTileFlags(DreamObjectTurf turf);
+
+    /// <summary>
+    /// Whether a cell is lit whatever the lights around it, for the view algorithm: its area has luminosity, or it's
+    /// outdoors under a sky with light (opendream_sky())
+    /// </summary>
+    public bool IsLit(Cell cell);
     public void SetAreaAppearance(DreamObjectArea area, MutableAppearance appearance);
     public bool TryGetCellAt(Vector2i pos, int z, [NotNullWhen(true)] out Cell? cell);
     public bool TryGetTurfAt(Vector2i pos, int z, [NotNullWhen(true)] out DreamObjectTurf? turf);

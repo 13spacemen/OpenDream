@@ -1,4 +1,5 @@
 using OpenDreamShared.Dream;
+using OpenDreamShared.Rendering;
 using Robust.Shared.Map;
 using Robust.Shared.Map.Components;
 
@@ -43,6 +44,9 @@ internal partial class DreamViewOverlay {
         // Tiles off the edge of the map aren't overwritten below
         Array.Clear(_tileInfo);
 
+        // Tiles outdoors under a sky with light are lit, as the server has them in view()
+        var skies = _entityManager.GetComponentOrNull<DreamSkiesComponent>(gridUid)?.Skies ?? [];
+
         var eyeWorldPos = _mapSystem.GridTileToWorld(gridUid, grid, eyeTile.GridIndices);
         var tileRefs = _mapSystem.GetTilesEnumerator(gridUid, grid,
             Box2.CenteredAround(eyeWorldPos.Position, new Vector2(_tileInfo.GetLength(0), _tileInfo.GetLength(1))));
@@ -60,11 +64,18 @@ internal partial class DreamViewOverlay {
             // over the tiles behind it. Its arrival works the tiles out again, see ClientAppearanceSystem.GetTurfIcon().
             var appearance = _appearanceSystem.GetTurfIcon((uint)tileRef.Tile.TypeId).Appearance;
             var opaque = appearance?.Opacity ?? false;
+
+            var lit = (tileRef.Tile.Flags & DreamTileFlags.AreaLit) != 0;
+            if (!lit && (tileRef.Tile.Flags & DreamTileFlags.Outdoors) != 0) {
+                var sky = DreamSkiesComponent.SkyOver(skies, tileRef.GridIndices);
+                lit = sky != -1 && skies[sky].IsLit;
+            }
+
             var tile = new ViewAlgorithm.Tile {
                 Opaque = opaque,
                 OpaqueTurf = opaque,
                 Luminosity = appearance?.Luminosity ?? 0,
-                Lit = (tileRef.Tile.Flags & DreamTileFlags.AreaLit) != 0,
+                Lit = lit,
                 DeltaX = delta.X,
                 DeltaY = delta.Y
             };

@@ -15,11 +15,22 @@ public interface ILightTiles {
     /// The color of the light a tile's floor reflects, see <see cref="LightGrid.FloorTint"/>
     /// </summary>
     public Vector3 TintOf(Vector2i tile);
+
+    /// <summary>
+    /// Whether a tile's area is outdoors, so the sky over it lights it (opendream_sky())
+    /// </summary>
+    public bool IsOutdoors(Vector2i tile);
+
+    /// <summary>
+    /// The light of the sky over a tile, whether or not the tile is outdoors. Changes only along with
+    /// <see cref="LightField.SkyChanged"/>.
+    /// </summary>
+    public Vector3 SkyOver(Vector2i tile);
 }
 
 /// <summary>
-/// The light on each tile of one z-level from the lights made with opendream_light(), as clients draw it, for DM code
-/// (opendream_lumcount()). Not BYOND behaviour.
+/// The light on each tile of one z-level from the lights made with opendream_light() and the skies made with
+/// opendream_sky(), as clients draw it, for DM code (opendream_lumcount()). Not BYOND behaviour.
 /// </summary>
 /// <remarks>
 /// Uses the same <see cref="LightGrid"/> as clients, the same way, so what a player sees on a tile is what DM code is told is
@@ -49,6 +60,11 @@ public sealed class LightField {
     /// </summary>
     private const int WallChunks = (LightGrid.BounceMargin + LightGrid.MaxRange * 2 + 3 + ChunkSize - 1) / ChunkSize;
 
+    /// <summary>
+    /// How many chunks away a tile under the sky can be and still light a chunk, by bouncing
+    /// </summary>
+    private const int SkyChunks = (LightGrid.BounceMargin + ChunkSize - 1) / ChunkSize;
+
     private static readonly Vector2i[] Sides = [new(-1, 0), new(1, 0), new(0, -1), new(0, 1)];
 
     public Vector2i Size { get; }
@@ -75,6 +91,11 @@ public sealed class LightField {
     /// </summary>
     private readonly LightGrid _walls = new();
 
+    /// <summary>
+    /// Whether each tile is outdoors, found along with the walls
+    /// </summary>
+    private bool[] _outdoors = [];
+
     private bool _wallsFound;
 
     /// <summary>
@@ -88,6 +109,11 @@ public sealed class LightField {
     /// </summary>
     private readonly int[] _lightVersions;
 
+    /// <summary>
+    /// For each chunk, how many times the sky's light on it changed, or a tile of it went in or out of doors
+    /// </summary>
+    private readonly int[] _skyVersions;
+
     private int _settingsVersion;
     private float _bounce;
 
@@ -98,6 +124,8 @@ public sealed class LightField {
     // For working out a chunk's light, kept to be used again
     private readonly LightGrid _area = new();
     private readonly Vector3[] _direct = new Vector3[AreaSize * AreaSize];
+    private readonly Vector3[] _sky = new Vector3[AreaSize * AreaSize];
+    private readonly Vector3[] _lit = new Vector3[AreaSize * AreaSize];
     private readonly Vector3[] _tints = new Vector3[AreaSize * AreaSize];
     private readonly Vector3[] _bounced = new Vector3[AreaSize * AreaSize];
 
@@ -111,6 +139,7 @@ public sealed class LightField {
         _chunks = new((size.X + ChunkSize - 1) / ChunkSize, (size.Y + ChunkSize - 1) / ChunkSize);
         _wallVersions = new int[_chunks.X * _chunks.Y];
         _lightVersions = new int[_chunks.X * _chunks.Y];
+        _skyVersions = new int[_chunks.X * _chunks.Y];
         _lightsIn = new List<int>?[_chunks.X * _chunks.Y];
         _chunkLight = new Chunk?[_chunks.X * _chunks.Y];
     }
@@ -162,7 +191,8 @@ public sealed class LightField {
     }
 
     /// <summary>
-    /// Something on a tile changed that might change whether it stops light, or the color of its floor
+    /// Something on a tile changed that might change whether it stops light, the color of its floor, or whether it's
+    /// outdoors
     /// </summary>
     /// <param name="tile">The tile</param>
     /// <param name="tintChanged">Whether its floor might be a different color</param>
@@ -170,12 +200,36 @@ public sealed class LightField {
         if (!_wallsFound || !_walls.Contains(tile)) // Nothing is kept yet
             return;
 
+        var chunk = ChunkIndex(ChunkOf(tile));
+        var index = tile.Y * Size.X + tile.X;
+        var outdoors = _tiles.IsOutdoors(tile);
+        if (outdoors != _outdoors[index]) {
+            _outdoors[index] = outdoors;
+            _skyVersions[chunk]++;
+        }
+
         var opaque = _tiles.IsOpaque(tile);
         if (opaque == _walls.IsOpaque(tile) && !tintChanged)
             return;
 
         _walls.SetOpaque(tile, opaque);
-        _wallVersions[ChunkIndex(ChunkOf(tile))]++;
+        _wallVersions[chunk]++;
+    }
+
+    /// <summary>
+    /// The light of the sky over some tiles changed
+    /// </summary>
+    /// <param name="low">The bottom-left tile</param>
+    /// <param name="high">The top-right tile</param>
+    public void SkyChanged(Vector2i low, Vector2i high) {
+        if (high.X < 0 || high.Y < 0 || low.X >= Size.X || low.Y >= Size.Y)
+            return;
+
+        var (lowChunk, highChunk) = (ChunkOf(low), ChunkOf(high));
+        for (var y = lowChunk.Y; y <= highChunk.Y; y++) {
+            for (var x = lowChunk.X; x <= highChunk.X; x++)
+                _skyVersions[ChunkIndex(new(x, y))]++;
+        }
     }
 
     /// <summary>
@@ -225,10 +279,12 @@ public sealed class LightField {
 
         _wallsFound = true;
         _walls.Begin(Size.X, Size.Y);
+        _outdoors = new bool[Size.X * Size.Y];
         for (var y = 0; y < Size.Y; y++) {
             for (var x = 0; x < Size.X; x++) {
                 if (_tiles.IsOpaque(new(x, y)))
                     _walls.SetOpaque(new(x, y));
+                _outdoors[y * Size.X + x] = _tiles.IsOutdoors(new(x, y));
             }
         }
     }
@@ -244,12 +300,16 @@ public sealed class LightField {
             for (var x = 0; x < AreaSize; x++) {
                 var tile = origin + new Vector2i(x, y);
                 var inside = _walls.Contains(tile);
+                var opaque = inside && _walls.IsOpaque(tile);
 
-                if (inside && _walls.IsOpaque(tile))
+                if (opaque)
                     _area.SetOpaque(new(x, y));
 
                 // Clients have no tiles outside the map, so nothing there to reflect light
                 _tints[y * AreaSize + x] = inside ? _tiles.TintOf(tile) : Vector3.Zero;
+                _sky[y * AreaSize + x] = inside && !opaque && _outdoors[tile.Y * Size.X + tile.X]
+                    ? Vector3.Max(_tiles.SkyOver(tile), Vector3.Zero)
+                    : Vector3.Zero;
             }
         }
 
@@ -265,9 +325,17 @@ public sealed class LightField {
             }
         }
 
+        // The sky's light bounces along with the lights'
+        for (var i = 0; i < _lit.Length; i++)
+            _lit[i] = _direct[i] + _sky[i];
+
         Array.Clear(_bounced);
         if (_bounce > 0)
-            _area.Bounce(_direct, _tints, _bounce, UIBox2i.FromDimensions(Vector2i.Zero, new(AreaSize, AreaSize)), _bounced);
+            _area.Bounce(_lit, _tints, _bounce, UIBox2i.FromDimensions(Vector2i.Zero, new(AreaSize, AreaSize)), _bounced);
+
+        // Then all around each tile is the light bounced onto it or the sky's, which is drawn smoothed
+        for (var i = 0; i < _bounced.Length; i++)
+            _bounced[i] = LightGrid.Ambient(_bounced[i], _sky[i]);
 
         for (var y = 0; y < ChunkSize; y++) {
             for (var x = 0; x < ChunkSize; x++) {
@@ -328,11 +396,13 @@ public sealed class LightField {
     /// <summary>
     /// Something that changes whenever anything that could change the light on a chunk does
     /// </summary>
-    private (long Walls, long Lights, int Settings) StampOf(Vector2i chunk) {
+    private (long Walls, long Lights, long Sky, int Settings) StampOf(Vector2i chunk) {
         var (wallsLow, wallsHigh) = ChunksAround(chunk, WallChunks);
         var (lightsLow, lightsHigh) = ChunksAround(chunk, LightChunks);
+        var (skyLow, skyHigh) = ChunksAround(chunk, SkyChunks);
 
-        return (SumAround(_wallVersions, wallsLow, wallsHigh), SumAround(_lightVersions, lightsLow, lightsHigh), _settingsVersion);
+        return (SumAround(_wallVersions, wallsLow, wallsHigh), SumAround(_lightVersions, lightsLow, lightsHigh),
+            SumAround(_skyVersions, skyLow, skyHigh), _settingsVersion);
     }
 
     /// <summary>
@@ -385,7 +455,7 @@ public sealed class LightField {
 
     private sealed class Chunk {
         public readonly Vector3[] Light = new Vector3[ChunkSize * ChunkSize];
-        public (long Walls, long Lights, int Settings) Stamp;
+        public (long Walls, long Lights, long Sky, int Settings) Stamp;
         public bool Found;
     }
 }

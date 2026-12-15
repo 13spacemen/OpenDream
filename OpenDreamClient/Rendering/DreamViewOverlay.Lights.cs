@@ -11,8 +11,8 @@ using SixLabors.ImageSharp.PixelFormats;
 namespace OpenDreamClient.Rendering;
 
 /// <summary>
-/// Not BYOND behaviour: the client draws the lights DM code makes with opendream_light(), instead of the game working out
-/// the light on each tile and drawing it with a sprite there.
+/// Not BYOND behaviour: the client draws the lights DM code makes with opendream_light() and the skies it makes with
+/// opendream_sky(), instead of the game working out the light on each tile and drawing it with a sprite there.
 /// </summary>
 /// <remarks>
 /// All the light on the tiles around the view is drawn into one picture of the ground from above, the lightmap. The game
@@ -25,7 +25,8 @@ namespace OpenDreamClient.Rendering;
 /// <item>Every light gets a row of the shadow texture: how far its light gets in each direction. Rows are kept for as long as
 /// the light and the walls around it stay put.</item>
 /// <item>The light on each tile, and the light bouncing off floors and walls, are worked out with <see cref="LightGrid"/>, as
-/// the server works them out for DM code (opendream_lumcount()). The bounced light is drawn as a soft glow.</item>
+/// the server works them out for DM code (opendream_lumcount()). The sky lights the tiles outdoors under it evenly, and
+/// bounces in through doors and windows. The bounced light and the sky's are drawn as a soft glow.</item>
 /// <item>Every light is drawn on top, as bright as the game has it, with soft shadows from its row. That's one draw call.
 /// Without shadows (opendream.light_shadows), each tile's light is drawn as the glow instead.</item>
 /// <item>The lightmap is made from that: the sum is fitted into what can be shown, and walls take the light from the floor on
@@ -93,6 +94,36 @@ internal sealed partial class DreamViewOverlay {
     private Vector3[] _bounceTints = [];
     private Vector3[] _bouncedLight = [];
     private Vector3[] _tileLight = [];
+
+    /// <summary>
+    /// The light of the sky on each tile of <see cref="_lightWalls"/>, if it's outdoors (opendream_sky())
+    /// </summary>
+    private Vector3[] _skyLight = [];
+
+    /// <summary>
+    /// The light that bounces off each tile of <see cref="_lightWalls"/>: what shines on it, and the sky's
+    /// </summary>
+    private Vector3[] _bounceSource = [];
+
+    /// <summary>
+    /// The light all around each tile of <see cref="_lightWalls"/>, see <see cref="LightGrid.Ambient"/>. It's drawn smoothed.
+    /// </summary>
+    private Vector3[] _ambientLight = [];
+
+    /// <summary>
+    /// Whether each tile of <see cref="_lightWalls"/> is outdoors, now and when the walls were last found
+    /// </summary>
+    private bool[] _outdoors = [], _lastOutdoors = [];
+
+    /// <summary>
+    /// The skies over the lightmap's z-level and their light, this frame and last
+    /// </summary>
+    private List<(DreamSky Sky, Vector3 Light)> _skies = new(), _lastSkies = new();
+
+    /// <summary>
+    /// Any tile of <see cref="_lightWalls"/> has light from the sky
+    /// </summary>
+    private bool _anySkyLight;
     private readonly Dictionary<(DMIResource, string?, AtomDirection), Vector3> _iconTints = new();
 
     private IRenderTexture? _lightSumRenderTarget;
@@ -197,6 +228,7 @@ internal sealed partial class DreamViewOverlay {
         if (moved || _lightWallsDirty)
             redraw |= FindLightWalls(gridUid, grid);
 
+        redraw |= FindSkies(gridUid);
         redraw |= FindLights(gridUid);
         if (redraw) {
             FindTileLight();
@@ -259,7 +291,7 @@ internal sealed partial class DreamViewOverlay {
         }
 
         if (_lightWalls.Contains(tile))
-            light += _bouncedLight[tile.Y * _lightWalls.Width + tile.X];
+            light += _ambientLight[tile.Y * _lightWalls.Width + tile.X];
 
         light = LightGrid.Shown(light);
         return new Color(light.X, light.Y, light.Z);
@@ -297,7 +329,7 @@ internal sealed partial class DreamViewOverlay {
     }
 
     /// <summary>
-    /// Finds the tiles that stop light, and the color of the floors
+    /// Finds the tiles that stop light, the color of the floors, and the tiles outdoors
     /// </summary>
     /// <returns>Whether there's any change to them</returns>
     private bool FindLightWalls(EntityUid gridUid, MapGridComponent grid) {
@@ -309,9 +341,16 @@ internal sealed partial class DreamViewOverlay {
             _directLight = new Vector3[size.X * size.Y];
             _bounceTints = new Vector3[size.X * size.Y];
             _bouncedLight = new Vector3[size.X * size.Y];
+            _skyLight = new Vector3[size.X * size.Y];
+            _bounceSource = new Vector3[size.X * size.Y];
+            _ambientLight = new Vector3[size.X * size.Y];
+            _outdoors = new bool[size.X * size.Y];
+            _lastOutdoors = new bool[size.X * size.Y];
         }
 
         _lightWalls.Begin(size.X, size.Y);
+        (_outdoors, _lastOutdoors) = (_lastOutdoors, _outdoors);
+        Array.Clear(_outdoors);
 
         var tintsChanged = false;
         var tileRefs = _mapSystem.GetTilesIntersecting(gridUid, grid, Box2.FromDimensions(origin, size));
@@ -328,6 +367,8 @@ internal sealed partial class DreamViewOverlay {
             ref var oldTint = ref _bounceTints[position.Y * size.X + position.X];
             tintsChanged |= tint != oldTint;
             oldTint = tint;
+
+            _outdoors[position.Y * size.X + position.X] = (tileRef.Tile.Flags & DreamTileFlags.Outdoors) != 0;
         }
 
         foreach (var uid in _spriteSystem.OpaqueEntities) {
@@ -343,10 +384,68 @@ internal sealed partial class DreamViewOverlay {
 
         if (_lightWalls.End())
             _lightWallsVersion++;
-        else if (!tintsChanged)
+        else if (!tintsChanged && _outdoors.AsSpan().SequenceEqual(_lastOutdoors))
             return false;
 
         return true;
+    }
+
+    /// <summary>
+    /// Finds the skies over the lightmap's z-level, and their light now
+    /// </summary>
+    /// <returns>Whether that's different from last frame</returns>
+    private bool FindSkies(EntityUid gridUid) {
+        (_skies, _lastSkies) = (_lastSkies, _skies);
+        _skies.Clear();
+
+        if (_entityManager.TryGetComponent<DreamSkiesComponent>(gridUid, out var component)) {
+            var now = _gameTiming.CurTime;
+            foreach (var sky in component.Skies)
+                _skies.Add((sky, sky.LightAt(now)));
+        }
+
+        if (_skies.Count != _lastSkies.Count)
+            return true;
+
+        for (var i = 0; i < _skies.Count; i++) {
+            var (sky, light) = _skies[i];
+            var (lastSky, lastLight) = _lastSkies[i];
+            if (sky.Low != lastSky.Low || sky.High != lastSky.High || light != lastLight)
+                return true;
+        }
+
+        return false;
+    }
+
+    /// <summary>
+    /// Finds the light of the sky on each tile outdoors
+    /// </summary>
+    private void FindSkyLight() {
+        Array.Clear(_skyLight);
+        _anySkyLight = false;
+        if (_skies.Count == 0)
+            return;
+
+        var origin = _lightmapOrigin - new Vector2i(LightMargin, LightMargin);
+        for (var y = 0; y < _lightWalls.Height; y++) {
+            for (var x = 0; x < _lightWalls.Width; x++) {
+                var index = y * _lightWalls.Width + x;
+                if (!_outdoors[index] || _lightWalls.IsOpaque(new(x, y)))
+                    continue;
+
+                // The newest sky the tile is under
+                var tile = origin + new Vector2i(x, y);
+                for (var i = _skies.Count - 1; i >= 0; i--) {
+                    if (!_skies[i].Sky.Contains(tile))
+                        continue;
+
+                    var light = Vector3.Max(_skies[i].Light, Vector3.Zero);
+                    _skyLight[index] = light;
+                    _anySkyLight |= light != Vector3.Zero;
+                    break;
+                }
+            }
+        }
     }
 
     /// <summary>
@@ -479,7 +578,7 @@ internal sealed partial class DreamViewOverlay {
 
     /// <summary>
     /// Works out the light on each tile, as the server does for DM code: the light shining on it, and the light bounced onto
-    /// it
+    /// it or the sky's
     /// </summary>
     private void FindTileLight() {
         Array.Clear(_bouncedLight);
@@ -498,8 +597,20 @@ internal sealed partial class DreamViewOverlay {
             }
         }
 
+        // The sky's light bounces along with the lights'
+        FindSkyLight();
+        var bounceSource = _directLight;
+        if (_anySkyLight) {
+            for (var i = 0; i < _bounceSource.Length; i++)
+                _bounceSource[i] = _directLight[i] + _skyLight[i];
+            bounceSource = _bounceSource;
+        }
+
         if (_lightBounce > 0)
-            _lightWalls.Bounce(_directLight, _bounceTints, _lightBounce, area, _bouncedLight);
+            _lightWalls.Bounce(bounceSource, _bounceTints, _lightBounce, area, _bouncedLight);
+
+        for (var i = 0; i < _ambientLight.Length; i++)
+            _ambientLight[i] = LightGrid.Ambient(_bouncedLight[i], _skyLight[i]);
     }
 
     /// <summary>
@@ -510,17 +621,17 @@ internal sealed partial class DreamViewOverlay {
 
         // Without shadows, each tile's light is drawn as it is on the tile, smoothed into the tiles around it as the bounced
         // light is. That's all worked out already, so it costs the graphics card next to nothing.
-        var tileLight = _bouncedLight;
+        var tileLight = _ambientLight;
         if (!_lightShadows) {
             if (_tileLight.Length != _directLight.Length)
                 _tileLight = new Vector3[_directLight.Length];
 
             for (var i = 0; i < _tileLight.Length; i++)
-                _tileLight[i] = _directLight[i] + _bouncedLight[i];
+                _tileLight[i] = _directLight[i] + _ambientLight[i];
             tileLight = _tileLight;
         }
 
-        if (_lightBounce > 0 || !_lightShadows) {
+        if (_lightBounce > 0 || !_lightShadows || _anySkyLight) {
             for (var y = 0; y < _lightmapTiles.Y; y++) {
                 for (var x = 0; x < _lightmapTiles.X; x++) {
                     if (!_lightWalls.IsOpaque(new(x + LightMargin, y + LightMargin)))
