@@ -2,6 +2,7 @@ using System.Collections.Generic;
 using System.Linq;
 using NUnit.Framework;
 using OpenDreamShared.Dream;
+using OpenDreamShared.Interface.DMF;
 
 namespace Content.Tests;
 
@@ -38,5 +39,16 @@ public sealed class WinsetParamsTests {
 
         Assert.That(winsets["command"], Is.EqualTo("\".winset \\\"a=1;b=2\\\"\""));
         Assert.That(winsets["is-visible"], Is.EqualTo("true"));
+    }
+
+    [Test]
+    public void ElementValuesLoseTheirQuotes() {
+        // tgui tells the server its window closed with winset(client, id, "on-close=\"uiclose [id]\"")
+        var winsets = Parse("on-close=\"uiclose tgui-window-1\";title=\"say \\\"hi\\\"\";size=480x480;text=\"a\" \"b\"");
+
+        Assert.That(DMFParser.ElementWinSetValue(winsets["on-close"]), Is.EqualTo("uiclose tgui-window-1"));
+        Assert.That(DMFParser.ElementWinSetValue(winsets["title"]), Is.EqualTo("say \"hi\""));
+        Assert.That(DMFParser.ElementWinSetValue(winsets["size"]), Is.EqualTo("480x480"));
+        Assert.That(DMFParser.ElementWinSetValue(winsets["text"]), Is.EqualTo("\"a\" \"b\""));
     }
 }

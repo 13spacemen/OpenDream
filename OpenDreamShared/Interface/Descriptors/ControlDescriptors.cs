@@ -103,6 +103,7 @@ public sealed partial class WindowDescriptor : ControlDescriptor {
     public WindowDescriptor(string id, List<ControlDescriptor>? controlDescriptors = null) {
         ControlDescriptors = controlDescriptors ?? new();
         Id = new DMFPropertyString(id);
+        Type = new DMFPropertyString("MAIN"); // Unset, winexists() said "" and winget(type) threw
     }
 
     [UsedImplicitly]

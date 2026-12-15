@@ -40,6 +40,23 @@ public sealed class DMFParser(DMFLexer lexer, ISerializationManager serializatio
         return winset;
     }
 
+    /// <summary>
+    /// Reads a value of a winset() to one element, such as winset(usr, "id", "title=\"a b\"").
+    /// As in a global winset, a quoted value loses its quotes and has its escape codes read.
+    /// </summary>
+    public static string ElementWinSetValue(string value) {
+        if (value.Length == 0 || value[0] is not ('"' or '\''))
+            return value;
+
+        var lexer = new DMFLexer(value);
+        var token = lexer.NextToken();
+
+        // More than one quoted string isn't a value the lexer reads; leave it as it came
+        return token.Type == DMFLexer.TokenType.Value && lexer.NextToken().Type == DMFLexer.TokenType.EndOfFile
+            ? token.Text
+            : value;
+    }
+
     public InterfaceDescriptor Interface() {
         List<WindowDescriptor> windowDescriptors = new();
         List<MacroSetDescriptor> macroSetDescriptors = new();

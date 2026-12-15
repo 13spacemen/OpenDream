@@ -22,6 +22,7 @@ internal sealed class BrowsePopup {
             new() {
                 new ControlDescriptorBrowser {
                     Id = new DMFPropertyString("browser"),
+                    Type = new DMFPropertyString("BROWSER"),
                     Size = new DMFPropertySize(size),
                     Anchor1 = new DMFPropertyPos(0, 0),
                     Anchor2 = new DMFPropertyPos(100, 100)
@@ -51,6 +52,10 @@ internal sealed class BrowsePopup {
     }
 
     private void OnWindowClosed() {
+        // BYOND deletes a browse() popup when it closes, and its page with it.
+        // Left running, a page's timers keep talking to the server as this window:
+        // tgui's retried "suspend" message closes whatever UI opens in it next.
+        Browser.Shutdown();
         Closed?.Invoke();
     }
 }

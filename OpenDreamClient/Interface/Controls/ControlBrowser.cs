@@ -1,6 +1,7 @@
 ﻿using System.IO;
 using System.Net;
 using System.Text;
+using System.Text.RegularExpressions;
 using System.Web;
 using OpenDreamShared.Interface.Descriptors;
 using OpenDreamClient.Resources;
@@ -34,6 +35,7 @@ internal sealed partial class ControlBrowser : InterfaceControl {
     [Dependency] private IResourceManager _resourceManager = default!;
     [Dependency] private IClientNetManager _netManager = default!;
     [Dependency] private IDreamResourceManager _dreamResource = default!;
+    [Dependency] private IClyde _clyde = default!;
 
     private readonly ISawmill _sawmill = Logger.GetSawmill("opendream.browser");
 
@@ -64,8 +66,22 @@ internal sealed partial class ControlBrowser : InterfaceControl {
         _panel.PanelOverride = new StyleBoxFlat(Color.White); // Always white background
     }
 
+    /// <summary>
+    /// Closes the page and frees its browser. The control can't show anything afterwards.
+    /// </summary>
+    public override void Shutdown() {
+        if (_isShutDown)
+            return;
+
+        _isShutDown = true;
+        _webView.Url = "about:blank"; // Stops the page's scripts even if the browser outlives this call
+        _webView.AlwaysActive = false; // Closes the browser, now that its window took it out of the UI tree
+    }
+
+    private bool _isShutDown;
+
     public override void Output(string value, string? jsFunction) {
-        if (jsFunction == null) return;
+        if (jsFunction == null || _isShutDown) return;
 
         // Prepare the argument to be used in JS
         //output is formatted by list2params sometimes, which means raw strings are url encoded, but the message contains & chars which are not encoded that are the params
@@ -81,6 +97,8 @@ internal sealed partial class ControlBrowser : InterfaceControl {
 
     public void SetFileSource(ResPath? filepath) {
         if (filepath != null) {
+            UpdateScreenScript();
+
             // hostname must be the localhost IP for TGUI to work properly
             _webView.Url = "http://127.0.0.1/" + filepath;
         } else {
@@ -142,6 +160,9 @@ internal sealed partial class ControlBrowser : InterfaceControl {
                         stream = _resourceManager.UserData.OpenRead(
                             _dreamResource.GetCacheFilePath(path));
                         status = HttpStatusCode.OK;
+
+                        if (resource.Extension is "html" or "htm")
+                            stream = AddScreenScript(stream);
                     } catch (FileNotFoundException) {
                         stream = Stream.Null;
                         status = HttpStatusCode.NotFound;
@@ -159,6 +180,79 @@ internal sealed partial class ControlBrowser : InterfaceControl {
             _sawmill.Error($"Exception in RequestHandler: {e}");
             context.DoCancel();
         }
+    }
+
+    /// <summary>
+    /// The script that tells a page the size of the screen, see <see cref="AddScreenScript"/>.
+    /// Read on CEF's IO thread, so it's worked out ahead of time on the game thread.
+    /// Guarded by a lock, as the sandbox doesn't allow volatile fields.
+    /// </summary>
+    private string _screenScript = string.Empty;
+    private readonly object _screenScriptLock = new();
+
+    // Where the script goes, best first: after <head>, <html> or the doctype, so the page stays in standards mode
+    private static readonly Regex[] ScreenScriptPlaces = [
+        new(@"<head(\s[^>]*)?>", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant),
+        new(@"<html(\s[^>]*)?>", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant),
+        new(@"<!doctype[^>]*>", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)
+    ];
+
+    private void UpdateScreenScript() {
+        // The biggest monitor; RT doesn't say which one the game's window is on
+        var screenSize = new Vector2i(1920, 1080);
+        var biggestArea = 0;
+        foreach (var monitor in _clyde.EnumerateMonitors()) {
+            var area = monitor.Size.X * monitor.Size.Y;
+            if (area <= biggestArea)
+                continue;
+
+            biggestArea = area;
+            screenSize = monitor.Size;
+        }
+
+        // Sizes in CSS pixels, like a browser gives them
+        var script = "<script>(function () {" +
+                     $"var w = {screenSize.X}, h = {screenSize.Y};" +
+                     "function css(px) { return function () { return Math.round(px / (window.devicePixelRatio || 1)); }; }" +
+                     "var sizes = { width: css(w), height: css(h), availWidth: css(w), availHeight: css(h) };" +
+                     "for (var key in sizes) Object.defineProperty(Screen.prototype, key, { get: sizes[key], configurable: true });" +
+                     "})();</script>";
+
+        lock (_screenScriptLock) {
+            _screenScript = script;
+        }
+    }
+
+    /// <summary>
+    /// Puts <see cref="_screenScript"/> at the top of a page.
+    /// CEF draws pages off-screen and only knows the size of this control, so without it a page takes that
+    /// for the whole screen. tgui keeps its windows inside the screen, so every tgui window stayed as small
+    /// as the window browse() first opened.
+    /// </summary>
+    private Stream AddScreenScript(Stream htmlStream) {
+        string script;
+        lock (_screenScriptLock) {
+            script = _screenScript;
+        }
+
+        if (script.Length == 0)
+            return htmlStream;
+
+        string html;
+        using (var reader = new StreamReader(htmlStream, Encoding.UTF8))
+            html = reader.ReadToEnd();
+
+        var insertAt = 0;
+        foreach (var place in ScreenScriptPlaces) {
+            var match = place.Match(html);
+            if (!match.Success)
+                continue;
+
+            insertAt = match.Index + match.Length;
+            break;
+        }
+
+        return new MemoryStream(Encoding.UTF8.GetBytes(html.Insert(insertAt, script)));
     }
 
     /// <summary>

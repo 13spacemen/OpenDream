@@ -41,7 +41,7 @@ public partial class ElementDescriptor {
 
     public DMFPropertyString Type {
         get => _type;
-        protected init => _type = value;
+        init => _type = value;
     }
 
     public virtual ElementDescriptor? CreateChildDescriptor(ISerializationManager serializationManager, MappingDataNode attributes) {
