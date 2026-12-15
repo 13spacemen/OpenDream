@@ -50,19 +50,20 @@ internal partial class DreamViewOverlay {
         // Gather up all the data the view algorithm needs
         while (tileRefs.MoveNext(out var tileRef)) {
             var delta = tileRef.GridIndices - eyeTile.GridIndices;
-            var appearance = _appearanceSystem.GetTurfIcon((uint)tileRef.Tile.TypeId).Appearance;
-            if (appearance == null)
-                continue;
-
             int xIndex = delta.X + viewRange.CenterX + 1;
             int yIndex = delta.Y + viewRange.CenterY + 1;
             if (xIndex < 0 || yIndex < 0 || xIndex >= _tileInfo.GetLength(0) || yIndex >= _tileInfo.GetLength(1))
                 continue;
 
+            // A turf's appearance can come after the turf, as when a shuttle lands on new turfs. Until it does the turf
+            // counts as a clear floor without light, like most turfs, so it doesn't hide what's on it or cast a shadow
+            // over the tiles behind it. Its arrival works the tiles out again, see ClientAppearanceSystem.GetTurfIcon().
+            var appearance = _appearanceSystem.GetTurfIcon((uint)tileRef.Tile.TypeId).Appearance;
+            var opaque = appearance?.Opacity ?? false;
             var tile = new ViewAlgorithm.Tile {
-                Opaque = appearance.Opacity,
-                OpaqueTurf = appearance.Opacity,
-                Luminosity = appearance.Luminosity,
+                Opaque = opaque,
+                OpaqueTurf = opaque,
+                Luminosity = appearance?.Luminosity ?? 0,
                 Lit = (tileRef.Tile.Flags & DreamTileFlags.AreaLit) != 0,
                 DeltaX = delta.X,
                 DeltaY = delta.Y

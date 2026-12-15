@@ -189,6 +189,11 @@ internal sealed partial class ClientAppearanceSystem : SharedAppearanceSystem {
         if (!_turfIcons.TryGetValue(appearanceId, out var icon)) {
             icon = new DreamIcon(_spriteSystem.RenderTargetPool, _interfaceManager, _gameTiming, _clyde, this, appearanceId);
             _turfIcons.Add(appearanceId, icon);
+
+            // The turf is on the map before its appearance got here, and the tiles were worked out without its
+            // opacity and luminosity. Work them out again when it comes.
+            if (icon.Appearance == null)
+                LoadAppearance(appearanceId, _ => _spriteSystem.OnTurfAppearanceLoaded());
         }
 
         return icon;
