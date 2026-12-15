@@ -1,10 +1,13 @@
-﻿using OpenDreamRuntime.Map;
+﻿using System.Linq;
+using OpenDreamRuntime.Map;
 using OpenDreamRuntime.Objects.Types;
 using OpenDreamRuntime.Replays;
 using OpenDreamShared.Dream;
 using OpenDreamShared.Rendering;
 using Robust.Server.GameObjects;
 using Robust.Server.GameStates;
+using Robust.Server.Player;
+using Robust.Shared.Enums;
 using Robust.Shared.Map;
 using Robust.Shared.Player;
 
@@ -19,6 +22,7 @@ public sealed partial class ServerScreenOverlaySystem : SharedScreenOverlaySyste
     [Dependency] private SharedTransformSystem _transform = default!;
     [Dependency] private IDreamMapManager _dreamMapManager = default!;
     [Dependency] private DreamManager _dreamManager = default!;
+    [Dependency] private IPlayerManager _playerManager = default!;
 
     /// <summary>
     /// For each screen object with turfs in its vis_contents (a camera console's view), an entity among those turfs.
@@ -29,6 +33,30 @@ public sealed partial class ServerScreenOverlaySystem : SharedScreenOverlaySyste
     private sealed class VisTurfViewer(EntityUid entity) {
         public readonly EntityUid Entity = entity;
         public readonly HashSet<ICommonSession> Sessions = new();
+    }
+
+    public override void Initialize() {
+        base.Initialize();
+        _playerManager.PlayerStatusChanged += OnPlayerStatusChanged;
+    }
+
+    public override void Shutdown() {
+        base.Shutdown();
+        _playerManager.PlayerStatusChanged -= OnPlayerStatusChanged;
+    }
+
+    /// <summary>
+    /// A client that leaves no longer sees anything's turfs. Its screen objects aren't removed one by one:
+    /// its connection loses its session first.
+    /// </summary>
+    private void OnPlayerStatusChanged(object? sender, SessionStatusEventArgs e) {
+        if (e.NewStatus != SessionStatus.Disconnected)
+            return;
+
+        foreach (var (screenObject, viewer) in _visTurfViewers.ToArray()) {
+            if (viewer.Sessions.Remove(e.Session) && viewer.Sessions.Count == 0)
+                RemoveVisTurfViewer(screenObject);
+        }
     }
 
     public void AddScreenObject(DreamConnection connection, DreamObjectMovable screenObject) {

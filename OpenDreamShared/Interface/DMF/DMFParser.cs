@@ -84,7 +84,11 @@ public sealed class DMFParser(DMFLexer lexer, ISerializationManager serializatio
                 return false;
             }
 
-            attributes[key] = parsed?.Value ?? string.Empty; // parent= reads as nothing
+            if (parsed != null)
+                attributes[key] = parsed.Value;
+            else if (key == "parent")
+                attributes[key] = string.Empty; // parent= reads as nothing, and takes the element out of its window
+            // Any other value that doesn't read is skipped, as other global winsets do
         }
 
         elementId = id;

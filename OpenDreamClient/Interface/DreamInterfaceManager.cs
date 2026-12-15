@@ -839,6 +839,9 @@ internal sealed partial class DreamInterfaceManager : IDreamInterfaceManager {
             string? elementOverride = parsedWinsets.GetValueOrDefault("id")?.Value;
 
             if (DMFParser.TryGetParentedWinSet(parsedWinsets, out var parentedId, out var parentedAttributes)) {
+                foreach (var key in parentedAttributes.Keys.ToList())
+                    parentedAttributes[key] = HandleEmbeddedWinget(parentedId, parentedAttributes[key], out _);
+
                 WinSetElement(parentedId, parentedAttributes, winsetParams);
                 return;
             }
@@ -917,8 +920,17 @@ internal sealed partial class DreamInterfaceManager : IDreamInterfaceManager {
 
         if (attributes.Remove("parent", out var parentId)) {
             if (element is InterfaceControl { Window: { } window } control) {
-                if (parentId.Length == 0 || !window.Id.Value.Equals(parentId, StringComparison.OrdinalIgnoreCase)) {
-                    // Out of its window, and into another one if one is given
+                var moving = parentId.Length != 0 && !window.Id.Value.Equals(parentId, StringComparison.OrdinalIgnoreCase);
+                if (moving && FindElementWithId(parentId) == null) {
+                    _sawmill.Error($"Attempted to move \"{controlId}\" to nonexistent parent \"{parentId}\" ({winsetParams})");
+                    return;
+                }
+
+                if (parentId.Length == 0 || moving) {
+                    // Out of its window, and into another one if one is given, made again there as what it was
+                    if (moving)
+                        attributes.TryAdd("type", control.Type.Value);
+
                     window.RemoveChild(control);
                     element = null;
                 }

@@ -1192,11 +1192,17 @@ public sealed class DreamVisContentsList : DreamList {
     /// growing one at a time.
     /// </remarks>
     public void SetValues(IEnumerable<DreamValue> values) {
-        var newValues = values.ToList(); // The values may be this list's own, as in vis_contents = vis_contents
+        // All of them first: the values may be this list's own, as in vis_contents = vis_contents,
+        // and one that can't be added leaves this list as it was
+        var newContents = new List<DreamObjectAtom>();
+        foreach (var value in values) {
+            if (GetVisContent(value) is { } atom && !newContents.Contains(atom))
+                newContents.Add(atom);
+        }
 
         _visContents.Clear();
-        foreach (var value in newValues)
-            TryAddValue(value);
+        foreach (var atom in newContents)
+            AddVisContent(atom);
 
         UpdateAppearance();
     }
@@ -1217,8 +1223,11 @@ public sealed class DreamVisContentsList : DreamList {
     }
 
     public override void Add(DreamValue value) {
-        if (TryAddValue(value))
-            UpdateAppearance();
+        if (GetVisContent(value) is not { } atom || _visContents.Contains(atom))
+            return; // vis_contents cannot contain nulls or duplicates
+
+        AddVisContent(atom);
+        UpdateAppearance();
     }
 
     public override void Remove(DreamValue value) {
@@ -1228,29 +1237,72 @@ public sealed class DreamVisContentsList : DreamList {
         UpdateAppearance();
     }
 
-    /// <returns>Whether the value was added</returns>
-    private bool TryAddValue(DreamValue value) {
-        if (value.TryGetValueAsDreamObject<DreamObjectMovable>(out var movable)) {
-            if (_visContents.Contains(movable))
-                return false; // vis_contents cannot contain duplicates
-            _visContents.Add(movable);
+    /// <summary>
+    /// <c>vis_contents += list(...)</c>, with one appearance update for all of them
+    /// </summary>
+    public override DreamValue OperatorAppend(DreamValue b) {
+        if (!b.TryGetValueAsDreamList(out var bList))
+            return base.OperatorAppend(b);
 
-            // TODO: Only override the entity's visibility if its parent atom is visible
-            _pvsOverrideSystem?.AddGlobalOverride(movable.Entity);
-            return true;
-        } else if (value.TryGetValueAsDreamObject<DreamObjectTurf>(out var turf)) {
-            if (_visContents.Contains(turf))
-                return false; // vis_contents cannot contain duplicates
-
-            // Clients draw it from the map's tiles, and get what's on it from the view of the screen object holding it
-            // (ServerScreenOverlaySystem)
-            _visContents.Add(turf);
-            return true;
-        } else if (value == DreamValue.Null) {
-            return false; // vis_contents cannot contain nulls
-        } else {
-            throw new DMException($"Cannot add {value} to a vis_contents list");
+        var added = false;
+        try {
+            foreach (var value in bList.Enumerate().ToList()) { // It may be this list
+                if (GetVisContent(value) is { } atom && !_visContents.Contains(atom)) {
+                    AddVisContent(atom);
+                    added = true;
+                }
+            }
+        } finally {
+            // Even if a value couldn't be added, the ones before it were
+            if (added)
+                UpdateAppearance();
         }
+
+        IncRef();
+        return new DreamValue(this);
+    }
+
+    /// <summary>
+    /// <c>vis_contents -= list(...)</c>, with one appearance update for all of them
+    /// </summary>
+    public override DreamValue OperatorRemove(DreamValue b) {
+        if (!b.TryGetValueAsIDreamList(out var bList))
+            return base.OperatorRemove(b);
+
+        var removed = false;
+        foreach (var value in bList.Enumerate().ToList()) { // It may be this list
+            if (value.TryGetValueAsDreamObject<DreamObjectAtom>(out var atom) && _visContents.Remove(atom))
+                removed = true;
+        }
+
+        if (removed)
+            UpdateAppearance();
+
+        IncRef();
+        return new DreamValue(this);
+    }
+
+    /// <returns>The atom a value puts in vis_contents, or null for a value that puts nothing in it</returns>
+    private static DreamObjectAtom? GetVisContent(DreamValue value) {
+        if (value.TryGetValueAsDreamObject<DreamObjectMovable>(out var movable))
+            return movable;
+
+        // Clients draw a turf from the map's tiles, and get what's on it from the view of the screen object holding it
+        // (ServerScreenOverlaySystem)
+        if (value.TryGetValueAsDreamObject<DreamObjectTurf>(out var turf))
+            return turf;
+        if (value == DreamValue.Null)
+            return null;
+
+        throw new DMException($"Cannot add {value} to a vis_contents list");
+    }
+
+    private void AddVisContent(DreamObjectAtom atom) {
+        _visContents.Add(atom);
+
+        // TODO: Only override the entity's visibility if its parent atom is visible
+        if (atom is DreamObjectMovable movable)
+            _pvsOverrideSystem?.AddGlobalOverride(movable.Entity);
     }
 
     /// <summary>
@@ -1265,6 +1317,9 @@ public sealed class DreamVisContentsList : DreamList {
     /// Puts what's in this list in the owner's appearance: movables by their entity, turfs by their coordinates
     /// </summary>
     private void UpdateAppearance() {
+        // A deleted movable has no entity to give. It's not removed when it's deleted, so it goes now.
+        _visContents.RemoveAll(atom => atom.Deleted);
+
         var visTurfs = new List<VisTurf>();
 
         AtomManager.UpdateAppearance(_owner, appearance => {
