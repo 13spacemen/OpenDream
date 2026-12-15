@@ -488,8 +488,12 @@ internal static class DreamProcNativeRoot {
         string? filePath;
         if (arg1.TryGetValueAsDreamResource(out var arg1Rsc)) {
             filePath = arg1Rsc.ResourcePath;
-        } else {
-            arg1.TryGetValueAsString(out filePath);
+        } else if (arg1.TryGetValueAsString(out filePath)) {
+            // BYOND copies the file into the resource cache now, so it can be changed or deleted afterwards.
+            // Code that writes a file, copies it in, then deletes it relies on that.
+            var copy = bundle.ResourceManager.CopyFileResource(filePath);
+            if (copy != null)
+                return new DreamValue(copy);
         }
 
         if (filePath == null)
