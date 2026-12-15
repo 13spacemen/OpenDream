@@ -162,17 +162,20 @@ public class DreamObjectAtom(DreamObjectDefinition objectDefinition) : DreamObje
                         filterObject.DecRef();
                     } else { // It's a list of filters
                         foreach (var filter in valueList.Enumerate()) {
-                            if (!filter.TryGetValueAsDreamObject<DreamObjectFilter>(out var filterObject)) {
-                                if (!filter.TryGetValueAsDreamList(out var filterValues))
-                                    continue;
-
-                                filterObject = DreamObjectFilter.TryCreateFilter(ObjectTree, filterValues);
-                                if (filterObject == null)
-                                    continue;
+                            if (filter.TryGetValueAsDreamObject<DreamObjectFilter>(out _)) {
+                                Filters.Add(filter); // Not made here, so not released here
+                                continue;
                             }
 
+                            if (!filter.TryGetValueAsDreamList(out var filterValues))
+                                continue;
+
+                            var filterObject = DreamObjectFilter.TryCreateFilter(ObjectTree, filterValues);
+                            if (filterObject == null)
+                                continue;
+
                             Filters.Add(new(filterObject));
-                            filterObject.DecRef();
+                            filterObject.DecRef(); // Release the one made here, now that it is added
                         }
                     }
                 } else if (!value.IsNull) {

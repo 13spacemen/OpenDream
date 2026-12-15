@@ -189,6 +189,11 @@ internal sealed partial class ClientAppearanceSystem : SharedAppearanceSystem {
         if (!_turfIcons.TryGetValue(appearanceId, out var icon)) {
             icon = new DreamIcon(_spriteSystem.RenderTargetPool, _interfaceManager, _gameTiming, _clyde, this, appearanceId);
             _turfIcons.Add(appearanceId, icon);
+
+            // The turf is on the map before its appearance got here, and the tiles were worked out without its
+            // opacity and luminosity. Work them out again when it comes.
+            if (icon.Appearance == null)
+                LoadAppearance(appearanceId, _ => _spriteSystem.OnTurfAppearanceLoaded());
         }
 
         return icon;
@@ -223,8 +228,8 @@ internal sealed partial class ClientAppearanceSystem : SharedAppearanceSystem {
 
     private void OnAnimation(AnimationEvent e) {
         if(e.Entity == NetEntity.Invalid && e.TurfId is not null) { //it's a turf or area
-            if(_turfIcons.TryGetValue(e.TurfId.Value-1, out var turfIcon))
-                LoadAppearance(e.TargetAppearanceId, targetAppearance => {
+            if(_turfIcons.TryGetValue(e.TurfId.Value, out var turfIcon))
+                LoadAppearance(e.TurfId.Value, targetAppearance => {
                     turfIcon.StartAppearanceAnimation(targetAppearance, null, e.Duration, e.Easing, e.Loop, e.Flags, e.Delay, e.ChainAnim);
                 });
         } else { //image or movable

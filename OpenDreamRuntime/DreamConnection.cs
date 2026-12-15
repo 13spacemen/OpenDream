@@ -45,6 +45,10 @@ public sealed partial class DreamConnection {
 
             var oldMob = _mob;
             var oldConnection = value?.Connection;
+
+            // The client's mob, eye and statobj may hold the old mob's last references,
+            // so keep it alive until its Logout() has it
+            oldMob?.IncRef();
             SetClientMob(value);
 
             if(oldConnection is not null) {
@@ -53,10 +57,14 @@ public sealed partial class DreamConnection {
             }
 
             oldMob?.SpawnProc("Logout").Dispose();
+            oldMob?.DecRef();
             _mob?.SpawnProc("Login", usr: _mob).Dispose();
         }
     }
 
+    /// <summary>
+    /// client.eye. This holds the eye's one reference, whether DM code or a change of mob sets it.
+    /// </summary>
     [ViewVariables] public DreamObjectMovable? Eye {
         get;
         set {
@@ -71,8 +79,20 @@ public sealed partial class DreamConnection {
         }
     }
 
+    /// <summary>
+    /// client.statobj. This can be just any DreamValue. Only atoms will function though.
+    /// This holds the value's one reference, whether DM code or a change of mob sets it.
+    /// </summary>
     [ViewVariables]
-    public DreamValue StatObj { get; set; } // This can be just any DreamValue. Only atoms will function though.
+    public DreamValue StatObj {
+        get;
+        set {
+            var oldStatObj = field;
+            value.IncRef();
+            field = value;
+            oldStatObj.DecRef(); // Once the new one is stored, as with any var
+        }
+    }
 
     [ViewVariables] private string? _outputStatPanel;
     [ViewVariables] private string? _selectedStatPanel;

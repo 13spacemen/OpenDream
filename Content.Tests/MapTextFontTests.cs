@@ -193,9 +193,26 @@ public sealed class MapTextFontTests {
         Assert.That(Runs("<span style=\"font: italic bold 9px Verdana\">a</span>", VgMap).Single().Font,
             Is.EqualTo(new MapTextFontSpec(MapTextFonts.SansItalic, 12, true)));
 
+        // A quoted family with a space in it
+        Assert.That(Runs("<span style=\"font: bold 6pt 'Courier New'\">a</span>", VgMap).Single().Font,
+            Is.EqualTo(new MapTextFontSpec(MapTextFonts.MonoRegular, 8, true)));
+
         // CSS beats the font tag's own size, and em sizes follow the parent
         Assert.That(Runs("<font size=7 style='font-size: 7px'>a</font>", VgMap).Single().Font.EmPx, Is.EqualTo(9));
         Assert.That(Runs("<span style='font-size: 7px'><span style='font-size: 2em'>a</span></span>", VgMap).Single().Font.EmPx, Is.EqualTo(19));
+    }
+
+    [Test]
+    public void StatusDisplaysAre5Points() {
+        // vgstation13's status displays, in a 32x26 box. font:'Arial Black' has no size, so CSS drops it and the text is 5pt (7px),
+        // not the map's 7pt: two lines with the fake font's 1.5em spacing, then the last one's ascent and descent, fit the box.
+        const string maptext = "<div style=\"font-size:5pt;color:#09f;font:'Arial Black';text-align:center;\" valign=\"top\">TRNST<br>01:26</div>";
+
+        Assert.That(Runs(maptext, VgMap).Select(r => (r.Text, r.Font, r.Line)), Is.EqualTo(new[] {
+            ("TRNST", new MapTextFontSpec(MapTextFonts.SansRegular, 7, false), 0),
+            ("01:26", new MapTextFontSpec(MapTextFonts.SansRegular, 7, false), 1)
+        }));
+        Assert.That(NewRenderer().Measure(maptext, 32, VgMap).Height, Is.EqualTo(10 + 7 + 2));
     }
 
     [Test]
