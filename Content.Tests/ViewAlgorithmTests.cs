@@ -13,7 +13,7 @@ namespace Content.Tests;
 public sealed class ViewAlgorithmTests {
     // Each row is "map | expected", north at the top.
     // Map: . dark floor, W wall, 1-9 floor with a light of that luminosity, @ the eye,
-    //      L floor in a lit area, M wall in a lit area, a-i wall with a light of luminosity 1-9
+    //      L floor in a lit area, M wall in a lit area, a-i wall with a light of luminosity 1-9, x no tile (null)
     // Expected: V visible, - not
     private static IEnumerable<TestCaseData> ByondCases() => [
         Case("s1_0", seeInDark: 0, eyeLuminosity: 0,
@@ -553,8 +553,7 @@ public sealed class ViewAlgorithmTests {
 
         ViewAlgorithm.CalculateVisibility(tiles, seeInDark: seeInDark);
 
-        var expected = Array.ConvertAll(rows, row => row.Split(" | ")[1]);
-        Assert.That(Render(tiles, tile => tile.IsVisible), Is.EqualTo(expected));
+        Assert.That(Render(tiles, tile => tile.IsVisible), Is.EqualTo(Expected(rows)));
     }
 
     private static readonly string[] PillarMap = [
@@ -621,6 +620,81 @@ public sealed class ViewAlgorithmTests {
         Assert.That(Render(tiles, tile => tile.IsVisible), Has.All.EqualTo("VVVVVVV"));
     }
 
+    [Test]
+    public void MissingTileBesideAnUnseenWall() {
+        // Step 9 asks whether the dark wall at the top is a corner: its diagonal and one side are seen, the other side
+        // is missing. The client's view used to leave a tile missing when a shuttle landed on turfs before their appearances came.
+        string[] rows = [
+            "LWxLL | V--VV",
+            "LLLLL | VVVVV",
+            "LL@LL | VVVVV",
+            "LLLLL | VVVVV",
+            "LLLLL | VVVVV"
+        ];
+        var tiles = ParseMap(rows, 1);
+
+        Assert.DoesNotThrow(() => ViewAlgorithm.CalculateVisibility(tiles));
+        Assert.That(Render(tiles, tile => tile.IsVisible), Is.EqualTo(Expected(rows)));
+    }
+
+    [Test]
+    public void MissingTileBlocksSightAndLight() {
+        // Like the edge of the map. A clear tile in the gap would let the eye's light and sight through to the north.
+        string[] rows = [
+            "......... | ---------",
+            "WWWWxWWWW | --VV-VV--",
+            "....@.... | --VVVVV--",
+            "......... | --VVVVV--",
+            "......... | --VVVVV--"
+        ];
+        var tiles = ParseMap(rows, 3);
+
+        ViewAlgorithm.CalculateVisibility(tiles);
+        Assert.That(Render(tiles, tile => tile.IsVisible), Is.EqualTo(Expected(rows)));
+        Assert.That(tiles[4, 4]!.Lamp, Is.Zero, "Light got past the gap");
+
+        tiles = ParseMap(rows, 3);
+        ViewAlgorithm.CalculateVisibility(tiles, ignoreLight: true);
+        Assert.That(tiles[4, 4]!.IsVisible, Is.False, "Sight got past the gap");
+    }
+
+    [Test]
+    public void MissingTilesAnywhereDoNotThrow() {
+        var random = new Random(2026_12_15);
+
+        for (int i = 0; i < 2000; i++) {
+            var width = random.Next(1, 16);
+            var height = random.Next(1, 16);
+            var tiles = new ViewAlgorithm.Tile?[width, height];
+
+            for (int x = 0; x < width; x++) {
+                for (int y = 0; y < height; y++) {
+                    if (random.NextDouble() < 0.25) // Missing, the eye's own tile included
+                        continue;
+
+                    tiles[x, y] = new ViewAlgorithm.Tile {
+                        Opaque = random.NextDouble() < 0.3,
+                        Lit = random.NextDouble() < 0.5,
+                        Luminosity = random.NextDouble() < 0.1 ? random.Next(1, 6) : 0,
+                        DeltaX = x - width / 2,
+                        DeltaY = y - height / 2
+                    };
+                }
+            }
+
+            var ignoreLight = random.NextDouble() < 0.25;
+            var seeInDark = random.Next(0, 4);
+            Assert.DoesNotThrow(() => ViewAlgorithm.CalculateVisibility(tiles, ignoreLight, seeInDark), $"Grid {i}");
+
+            for (int x = 0; x < width; x++) {
+                for (int y = 0; y < height; y++) {
+                    if (tiles[x, y] is { } tile && tile.IsVisible && !ignoreLight && seeInDark == 0)
+                        Assert.That(tile.Lamp > 0 || tile.Lit || tile.Opaque, $"Grid {i}: {x},{y} is seen in the dark");
+                }
+            }
+        }
+    }
+
     private static ViewAlgorithm.Tile?[,] ParseMap(string[] rows, int eyeLuminosity) {
         var map = Array.ConvertAll(rows, row => row.Split(" | ")[0]);
         var width = map[0].Length;
@@ -635,6 +709,9 @@ public sealed class ViewAlgorithmTests {
                     DeltaX = x - width / 2,
                     DeltaY = y - height / 2
                 };
+
+                if (c == 'x') // Missing
+                    continue;
 
                 switch (c) {
                     case '.':
@@ -668,6 +745,10 @@ public sealed class ViewAlgorithmTests {
         }
 
         return tiles;
+    }
+
+    private static string[] Expected(string[] rows) {
+        return Array.ConvertAll(rows, row => row.Split(" | ")[1]);
     }
 
     private static string[] Render(ViewAlgorithm.Tile?[,] tiles, Func<ViewAlgorithm.Tile, bool> visible) {

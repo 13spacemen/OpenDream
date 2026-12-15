@@ -65,7 +65,10 @@ public static class ViewAlgorithm {
 
     // As described by https://www.byond.com/forum/post/2130277#comment20659267
     // Step 1 is done by the calling code so this can be shared between server and client
-    /// <param name="tiles">The view grid, with the eye in the centre. Only lights inside it count, as in BYOND.</param>
+    /// <param name="tiles">
+    /// The view grid, with the eye in the centre. Only lights inside it count, as in BYOND.
+    /// A null tile is missing, like one off the edge of the map: it's never visible, and sight and light don't pass through it.
+    /// </param>
     /// <param name="ignoreLight">Skip the lighting checks, for hearers()</param>
     /// <param name="seeInDark">The eye's see_in_dark. The eye sees as if it were a light of this luminosity.</param>
     public static void CalculateVisibility(Tile?[,] tiles, bool ignoreLight = false, int seeInDark = 0) {
@@ -300,7 +303,9 @@ public static class ViewAlgorithm {
             for (int i = 0; i < bucket.Count; i++) {
                 var x = bucket[i] / height;
                 var y = bucket[i] % height;
-                var tile = tiles[x, y]!;
+                var tile = tiles[x, y];
+                if (tile == null) // Not queued, as only tiles hold light
+                    continue;
                 if (tile.Lamp != level) // Queued again at a higher level and already spread from there
                     continue;
 
@@ -368,10 +373,10 @@ public static class ViewAlgorithm {
         var diagonal = tiles[diagonalX, diagonalY];
         var cardinal1 = tiles[x, diagonalY];
         var cardinal2 = tiles[diagonalX, y];
-        if (diagonal == null)
+        if (diagonal == null || cardinal1 == null || cardinal2 == null) // A missing tile is neither seen nor opaque
             return false;
 
-        return diagonal.Vis != 0 && cardinal1!.Vis != 0 && cardinal2!.Vis != 0 &&
+        return diagonal.Vis != 0 && cardinal1.Vis != 0 && cardinal2.Vis != 0 &&
                cardinal1.Opaque && cardinal2.Opaque && !diagonal.Opaque;
     }
 }

@@ -179,6 +179,13 @@ internal sealed partial class DMISpriteSystem : EntitySystem {
         _mapOverlay.DirtyTileVisibility();
     }
 
+    /// <summary>
+    /// A turf's appearance arrived after the turf was on the map, so it may block sight or give light now
+    /// </summary>
+    public void OnTurfAppearanceLoaded() {
+        _mapOverlay.DirtyTileVisibility();
+    }
+
     private void HandleComponentRemove(EntityUid uid, DMISpriteComponent component, ref ComponentRemove args) {
         OpaqueEntities.Remove(uid);
         component.Icon.Dispose();
