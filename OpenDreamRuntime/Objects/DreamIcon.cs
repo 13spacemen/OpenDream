@@ -490,12 +490,12 @@ public abstract class DreamIconOperationBlend : IDreamIconOperation {
     }
 
     private readonly BlendType _type;
-    protected readonly int _xOffset, _yOffset;
+    protected readonly int XOffset, YOffset;
 
     protected DreamIconOperationBlend(BlendType type, int xOffset, int yOffset) {
         _type = type;
-        _xOffset = xOffset;
-        _yOffset = yOffset;
+        XOffset = xOffset;
+        YOffset = yOffset;
     }
 
     public abstract object? CacheKey { get; }
@@ -503,7 +503,7 @@ public abstract class DreamIconOperationBlend : IDreamIconOperation {
     /// <summary>
     /// A cache key made of this blend's type and offsets, and what is blended
     /// </summary>
-    protected object BlendCacheKey<T>(T blending) => (GetType(), _type, _xOffset, _yOffset, blending);
+    protected object BlendCacheKey<T>(T blending) => (GetType(), _type, XOffset, YOffset, blending);
 
     public virtual void OnApply(DreamIcon icon) { }
 
@@ -635,7 +635,7 @@ public sealed class DreamIconOperationBlendImage : DreamIconOperationBlend {
 
         // As in BYOND, the blended icon's bottom left pixel goes on pixel (x, y) counted from the bottom left,
         // and whatever falls outside this icon is cut off
-        int left = _xOffset - 1, bottom = _yOffset - 1;
+        int left = XOffset - 1, bottom = YOffset - 1;
         int startX = Math.Max(left, 0), endX = Math.Min(left + _blendingWidth, bounds.Width);
         int startY = Math.Max(bottom, 0), endY = Math.Min(bottom + _blendingHeight, bounds.Height);
         if (startX >= endX || startY >= endY)
