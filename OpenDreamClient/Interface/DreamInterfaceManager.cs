@@ -894,8 +894,10 @@ internal sealed partial class DreamInterfaceManager : IDreamInterfaceManager {
             }
         } else {
             InterfaceElement? element = FindElementWithId(controlId);
+            // Kept, a value's quotes broke commands: on-close="uiclose [id]" ran "uiclose,
+            // so the server never heard that a tgui window was closed from its title bar
             var attributes = winsets
-                .Select(pair => (pair.Key, pair.Value))
+                .Select(pair => (pair.Key, DMFParser.ElementWinSetValue(pair.Value)))
                 .ToDictionary();
 
             if (element == null && attributes.TryGetValue("parent", out var parentId)) {
