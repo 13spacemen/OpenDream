@@ -1,3 +1,4 @@
+using System.Buffers;
 using System.Linq;
 using JetBrains.Annotations;
 using OpenDreamRuntime.Procs;
@@ -20,22 +21,24 @@ public sealed class DreamAssocList(DreamObjectDefinition aListDef, int size) : D
     }
 
     protected override void HandleDeletion() {
-        foreach (var pair in _pairs) {
-            pair.Key.DecRef();
-            pair.Value.DecRef();
-        }
+        // Loops in case Del() code puts something back in
+        while (_pairs.Count > 0)
+            ReleaseAll();
 
         base.HandleDeletion();
     }
 
     public void Set(DreamValue key, DreamValue value, bool allowGrowth = false) {
-        if (_pairs.TryGetValue(key, out var oldValue))
-            oldValue.DecRef();
-        else
-            key.IncRef();
-
-        _pairs[key] = value;
         value.IncRef();
+        if (_pairs.TryGetValue(key, out var oldValue)) {
+            _pairs[key] = value;
+
+            // Store the new value first: releasing the old one can delete it, and its Del() may change this list
+            oldValue.DecRef();
+        } else {
+            key.IncRef();
+            _pairs[key] = value;
+        }
     }
 
     [MustDisposeResource]
@@ -72,12 +75,27 @@ public sealed class DreamAssocList(DreamObjectDefinition aListDef, int size) : D
             throw new DMException($"Cut() was called with non-default end value of {end}.");
         }
 
-        foreach (var pair in _pairs) {
-            pair.Key.DecRef();
-            pair.Value.DecRef();
+        ReleaseAll();
+    }
+
+    /// <summary>
+    /// Empties the list, then releases what it held: releasing a key or value can delete it, and its Del() may change this list.
+    /// </summary>
+    private void ReleaseAll() {
+        var count = _pairs.Count;
+        if (count == 0)
+            return;
+
+        var pairs = ArrayPool<KeyValuePair<DreamValue, DreamValue>>.Shared.Rent(count);
+        ((ICollection<KeyValuePair<DreamValue, DreamValue>>)_pairs).CopyTo(pairs, 0);
+        _pairs.Clear();
+
+        for (int i = 0; i < count; i++) {
+            pairs[i].Key.DecRef();
+            pairs[i].Value.DecRef();
         }
 
-        _pairs.Clear();
+        ArrayPool<KeyValuePair<DreamValue, DreamValue>>.Shared.Return(pairs, clearArray: true);
     }
 
     public List<DreamValue> GetKeys() {

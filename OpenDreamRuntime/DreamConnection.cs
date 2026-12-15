@@ -68,11 +68,14 @@ public sealed partial class DreamConnection {
     [ViewVariables] public DreamObjectMovable? Eye {
         get;
         set {
+            var oldEye = field;
             value?.IncRef();
-            field?.DecRef();
             field = value;
             if (Session != null)
                 _playerManager.SetAttachedEntity(Session, field?.Entity);
+
+            // Release the old eye last: that can delete it, and its Del() may set the eye again
+            oldEye?.DecRef();
         }
     }
 

@@ -1,3 +1,4 @@
+using System.Buffers;
 using System.Diagnostics.CodeAnalysis;
 using OpenDreamRuntime.Procs;
 using System.Runtime.CompilerServices;
@@ -113,11 +114,7 @@ public class DreamObject {
         // Freeing up the slot for later reuse, as well as the .NET hard ref
         DreamRefManager.DeleteRef(RefId);
 
-        if (Variables != null) {
-            foreach (var varValue in Variables.Values) {
-                varValue.DecRef();
-            }
-        }
+        ReleaseVariables();
 
         //we release all relevant information, making this a very tiny object
         Tag = null;
@@ -283,11 +280,41 @@ public class DreamObject {
 
         Variables ??= new(ObjectDefinition.InstanceVariablesCapacity);
         value.IncRef();
-        if (Variables.TryGetValue(name, out var oldValue))
+        if (Variables.TryGetValue(name, out var oldValue)) {
+            Variables[name] = value;
+
+            // Store the new value first: releasing the old one can delete it, and its Del() may use this var
             oldValue.DecRef();
-        else if (Variables.Count >= ObjectDefinition.InstanceVariablesCapacity)
-            ObjectDefinition.InstanceVariablesCapacity = Variables.Count + 1;
-        Variables[name] = value;
+        } else {
+            if (Variables.Count >= ObjectDefinition.InstanceVariablesCapacity)
+                ObjectDefinition.InstanceVariablesCapacity = Variables.Count + 1;
+            Variables[name] = value;
+        }
+    }
+
+    /// <summary>
+    /// Releases the values of all of this object's vars, which go back to their defaults.
+    /// Each var is taken out before its value is released: that can delete the value, and its Del() may use this object's vars.
+    /// </summary>
+    protected void ReleaseVariables() {
+        if (Variables == null)
+            return;
+
+        // Loops in case Del() code sets a var while they are released
+        while (Variables.Count > 0) {
+            var count = Variables.Count;
+            var names = ArrayPool<string>.Shared.Rent(count);
+            Variables.Keys.CopyTo(names, 0);
+
+            for (int i = 0; i < count; i++) {
+                if (Variables?.Remove(names[i], out var value) is true)
+                    value.DecRef();
+            }
+
+            ArrayPool<string>.Shared.Return(names, clearArray: true);
+            if (Variables == null) // Deleted by a Del() it ran
+                return;
+        }
     }
 
     #endregion Variables

@@ -1,3 +1,4 @@
+using System.Buffers;
 using System.Diagnostics;
 using System.Linq;
 using System.Runtime.CompilerServices;
@@ -97,14 +98,27 @@ public class DreamList : DreamObject, IDreamList {
         }
     }
 
-    // Hold on to large lists for reuse later
     protected override void HandleDeletion() {
-        foreach (var value in _elements)
-            value.DecRef();
-        if (_associativeValues != null)
-            foreach (var assocValue in _associativeValues.Values)
-                assocValue.DecRef();
+        // Like BYOND, deleting a list only releases what it holds; nothing is deleted that is referenced elsewhere.
+        // The list is emptied before anything is released: releasing an element can delete it, and its Del() may change this list.
+        // Loops in case Del() code puts something back in.
+        while (_elements.Count > 0 || _associativeValues is { Count: > 0 }) {
+            var count = _elements.Count;
+            var elements = ArrayPool<DreamValue>.Shared.Rent(count);
+            CollectionsMarshal.AsSpan(_elements).CopyTo(elements);
+            _elements.Clear();
 
+            var associations = _associativeValues;
+            _associativeValues = null;
+
+            ReleaseRented(elements, count);
+            if (associations != null) {
+                foreach (var assocValue in associations.Values)
+                    assocValue.DecRef();
+            }
+        }
+
+        // Hold on to large lists for reuse later
         if (_elements.Capacity > DreamManager.ListPoolThreshold && ListPool.Count < DreamManager.ListPoolSize) {
             _elements.Clear();
             ListPool.Push(_elements);
@@ -224,12 +238,16 @@ public class DreamList : DreamObject, IDreamList {
 
                 // BYOND drops the association of an element that is overwritten by index.
                 // It does so when the same value is written back, and when the list holds the value a second time.
-                if (_associativeValues?.Remove(oldValue, out var oldAssociation) is true)
-                    oldAssociation.DecRef();
+                DreamValue oldAssociation = DreamValue.Null;
+                _associativeValues?.Remove(oldValue, out oldAssociation);
 
                 value.IncRef();
-                oldValue.DecRef();
                 _elements[keyInteger - 1] = value;
+
+                // Release the old values only once the list is in its new state: that can delete them,
+                // and their Del() may change this list
+                oldAssociation.DecRef();
+                oldValue.DecRef();
             }
         } else {
             _associativeValues ??= new Dictionary<DreamValue, DreamValue>(1);
@@ -238,13 +256,16 @@ public class DreamList : DreamObject, IDreamList {
             if (_associativeValues.TryGetValue(key, out var oldValue)) {
                 // A key with an association is always in the list, so there is no need to search for it.
                 // Everything that takes an element out of the list drops its association.
-                oldValue.DecRef();
-            } else if (FindLastElementIndex(key) == -1) {
-                _elements.Add(key);
-                key.IncRef();
-            }
+                _associativeValues[key] = value;
+                oldValue.DecRef(); // Once the new value is stored, as above
+            } else {
+                if (FindLastElementIndex(key) == -1) {
+                    _elements.Add(key);
+                    key.IncRef();
+                }
 
-            _associativeValues[key] = value;
+                _associativeValues[key] = value;
+            }
         }
 
         UpdateTracyContentsMemory();
@@ -254,16 +275,28 @@ public class DreamList : DreamObject, IDreamList {
         int valueIndex = FindLastElementIndex(value);
 
         if (valueIndex != -1) {
-            if (_associativeValues?.TryGetValue(value, out var associatedValue) is true)  {
-                associatedValue.DecRef();
-                _associativeValues.Remove(value);
-            }
-
+            var element = _elements[valueIndex];
+            DreamValue associatedValue = DreamValue.Null;
+            _associativeValues?.Remove(value, out associatedValue);
             _elements.RemoveAt(valueIndex);
-            value.DecRef();
+
+            // Released once they are out of the list, as in Set()
+            associatedValue.DecRef();
+            element.DecRef();
         }
 
         UpdateTracyContentsMemory();
+    }
+
+    /// <summary>
+    /// Releases values that were taken out of a list, and returns the array they were copied into to <see cref="ArrayPool{T}.Shared"/>.
+    /// Call it once the list is in its new state: releasing a value can delete it, and its Del() may change the list.
+    /// </summary>
+    protected static void ReleaseRented(DreamValue[] values, int count) {
+        for (int i = 0; i < count; i++)
+            values[i].DecRef();
+
+        ArrayPool<DreamValue>.Shared.Return(values, clearArray: true);
     }
 
     /// <summary>
@@ -345,26 +378,31 @@ public class DreamList : DreamObject, IDreamList {
             _ => start
         };
         if (end == 0 || end > (_elements.Count + 1)) end = _elements.Count + 1;
+        if (end <= start)
+            return;
 
-        if (_associativeValues != null) {
-            for (int i = start; i < end; i++) {
-                var key = _elements[i - 1];
+        // Take the elements and their associations out of the list, then release them
+        var count = end - start;
+        var removed = CollectionsMarshal.AsSpan(_elements).Slice(start - 1, count);
+        var elements = ArrayPool<DreamValue>.Shared.Rent(count);
+        removed.CopyTo(elements);
 
-                if (_associativeValues.Remove(key, out var assocValue)) {
-                    assocValue.DecRef();
-                }
+        DreamValue[]? associations = null;
+        int associationCount = 0;
+        if (_associativeValues is { Count: > 0 }) {
+            associations = ArrayPool<DreamValue>.Shared.Rent(count);
+            foreach (var key in removed) {
+                if (_associativeValues.Remove(key, out var assocValue))
+                    associations[associationCount++] = assocValue;
             }
         }
 
-        if (end > start) {
-            for (int i = start; i < end; i++) {
-                _elements[i - 1].DecRef();
-            }
-
-            _elements.RemoveRange(start - 1, end - start);
-        }
-
+        _elements.RemoveRange(start - 1, count);
         UpdateTracyContentsMemory();
+
+        ReleaseRented(elements, count);
+        if (associations != null)
+            ReleaseRented(associations, associationCount);
     }
 
     public void Insert(int index, DreamValue value) {
@@ -526,9 +564,10 @@ public class DreamList : DreamObject, IDreamList {
                     _associativeValues ??= new();
 
                     ref var slot = ref CollectionsMarshal.GetValueRefOrAddDefault(_associativeValues, value, out _);
+                    var oldAssocValue = slot;
                     assocValue.IncRef();
-                    slot.DecRef();
                     slot = assocValue;
+                    oldAssocValue.DecRef(); // Once the new value is stored, as in Set()
                 }
             }
         } else {
@@ -1612,16 +1651,20 @@ public sealed class ClientScreenList(DreamObjectTree objectTree, ServerScreenOve
 
     public override void Cut(int start = 1, int end = 0) {
         if (end == 0 || end > _screenObjects.Count + 1) end = _screenObjects.Count + 1;
+        if (end <= start)
+            return;
 
-        for (int i = start - 1; i < end - 1; i++) {
-            using var value = _screenObjects[i];
-            if (!value.TryGetValueAsDreamObject<DreamObjectMovable>(out var movable))
-                continue;
+        var count = end - start;
+        var removed = ArrayPool<DreamValue>.Shared.Rent(count);
+        _screenObjects.CopyTo(start - 1, removed, 0, count);
+        _screenObjects.RemoveRange(start - 1, count);
 
-            screenOverlaySystem?.RemoveScreenObject(connection, movable);
+        for (int i = 0; i < count; i++) {
+            if (removed[i].TryGetValueAsDreamObject<DreamObjectMovable>(out var movable))
+                screenOverlaySystem?.RemoveScreenObject(connection, movable);
         }
 
-        _screenObjects.RemoveRange(start - 1, end - start);
+        ReleaseRented(removed, count); // Once they are out of the list, as in DreamList.Cut()
     }
 
     public override int GetLength() {
@@ -1683,16 +1726,20 @@ public sealed class ClientImagesList(DreamObjectTree objectTree, ServerClientIma
 
     public override void Cut(int start = 1, int end = 0) {
         if (end == 0 || end > _imageObjects.Count + 1) end = _imageObjects.Count + 1;
+        if (end <= start)
+            return;
 
-        for (int i = start - 1; i < end - 1; i++) {
-            using var value = _imageObjects[i];
-            if (!value.TryGetValueAsDreamObject<DreamObjectImage>(out var image))
-                continue;
+        var count = end - start;
+        var removed = ArrayPool<DreamValue>.Shared.Rent(count);
+        _imageObjects.CopyTo(start - 1, removed, 0, count);
+        _imageObjects.RemoveRange(start - 1, count);
 
-            clientImagesSystem?.RemoveImageObject(connection, image);
+        for (int i = 0; i < count; i++) {
+            if (removed[i].TryGetValueAsDreamObject<DreamObjectImage>(out var image))
+                clientImagesSystem?.RemoveImageObject(connection, image);
         }
 
-        _imageObjects.RemoveRange(start - 1, end - start);
+        ReleaseRented(removed, count); // Once they are out of the list, as in DreamList.Cut()
     }
 
     public override int GetLength() {
