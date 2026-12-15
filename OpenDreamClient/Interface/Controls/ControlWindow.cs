@@ -331,6 +331,21 @@ public sealed partial class ControlWindow : InterfaceControl {
         _canvas.Children.Add(control.UIElement);
     }
 
+    /// <summary>
+    /// Takes a control out of this window, as winset(usr, id, "parent=") does
+    /// </summary>
+    public void RemoveChild(InterfaceControl control) {
+        if (!ChildControls.Remove(control))
+            return;
+
+        // Or the window would make it again when it's next opened
+        var id = control.Id.Value;
+        WindowDescriptor.ControlDescriptors.RemoveAll(descriptor => descriptor.Id.Value == id);
+
+        _canvas.Children.Remove(control.UIElement);
+        control.Shutdown();
+    }
+
     // Because of how windows are not always real windows,
     // UIControl contains the *contents* of the window, not the actual OS window itself.
     protected override Control CreateUIElement() {

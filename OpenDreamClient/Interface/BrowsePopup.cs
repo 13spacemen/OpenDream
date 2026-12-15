@@ -55,7 +55,10 @@ internal sealed class BrowsePopup {
         // BYOND deletes a browse() popup when it closes, and its page with it.
         // Left running, a page's timers keep talking to the server as this window:
         // tgui's retried "suspend" message closes whatever UI opens in it next.
-        Browser.Shutdown();
+        // What was put in it goes too, like a camera console's map (winset parent=), which would go on drawing.
+        foreach (var control in WindowElement.ChildControls)
+            control.Shutdown();
+
         Closed?.Invoke();
     }
 }

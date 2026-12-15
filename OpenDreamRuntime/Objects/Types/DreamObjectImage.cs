@@ -213,10 +213,14 @@ public sealed class DreamObjectImage : DreamObject {
             case "vis_contents": {
                 value.TryGetValueAsDreamList(out var valueList);
 
+                if (_visContents is DreamVisContentsList visContents) { // One appearance update for all of them
+                    visContents.SetValues(valueList?.Enumerate() ?? (value.IsNull ? [] : [value]));
+                    break;
+                }
+
                 _visContents.Cut();
 
                 if (valueList != null) {
-                    // TODO: This should postpone UpdateAppearance until after everything is added
                     foreach (DreamValue visContentValue in valueList.Enumerate()) {
                         _visContents.Add(visContentValue);
                     }

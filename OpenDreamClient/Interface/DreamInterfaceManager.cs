@@ -838,6 +838,14 @@ internal sealed partial class DreamInterfaceManager : IDreamInterfaceManager {
             // id=abc overrides the elements of other winsets without an element
             string? elementOverride = parsedWinsets.GetValueOrDefault("id")?.Value;
 
+            if (DMFParser.TryGetParentedWinSet(parsedWinsets, out var parentedId, out var parentedAttributes)) {
+                foreach (var key in parentedAttributes.Keys.ToList())
+                    parentedAttributes[key] = HandleEmbeddedWinget(parentedId, parentedAttributes[key], out _);
+
+                WinSetElement(parentedId, parentedAttributes, winsetParams);
+                return;
+            }
+
             foreach (var (winsetKey, parsed) in parsedWinsets) {
                 if (winsetKey is "id" || parsed is null) { // "id" is used to set the target, not an actual winset
                     continue;
@@ -893,37 +901,83 @@ internal sealed partial class DreamInterfaceManager : IDreamInterfaceManager {
                 }
             }
         } else {
-            InterfaceElement? element = FindElementWithId(controlId);
             // Kept, a value's quotes broke commands: on-close="uiclose [id]" ran "uiclose,
             // so the server never heard that a tgui window was closed from its title bar
             var attributes = winsets
                 .Select(pair => (pair.Key, DMFParser.ElementWinSetValue(pair.Value)))
                 .ToDictionary();
 
-            if (element == null && attributes.TryGetValue("parent", out var parentId)) {
-                var parent = FindElementWithId(parentId);
-                if (parent == null) {
-                    _sawmill.Error($"Attempted to create an element with nonexistent parent \"{parentId}\" ({winsetParams})");
+            WinSetElement(controlId, attributes, winsetParams);
+        }
+    }
+
+    /// <summary>
+    /// Sets an element's attributes. With a parent attribute it's also made if it isn't there yet,
+    /// or taken out of its window by an empty parent.
+    /// </summary>
+    private void WinSetElement(string controlId, Dictionary<string, string> attributes, string winsetParams) {
+        InterfaceElement? element = FindElementWithId(controlId);
+
+        if (attributes.Remove("parent", out var parentId)) {
+            if (element is InterfaceControl { Window: { } window } control) {
+                var moving = parentId.Length != 0 && !window.Id.Value.Equals(parentId, StringComparison.OrdinalIgnoreCase);
+                if (moving && FindElementWithId(parentId) == null) {
+                    _sawmill.Error($"Attempted to move \"{controlId}\" to nonexistent parent \"{parentId}\" ({winsetParams})");
                     return;
                 }
 
-                attributes["id"] = controlId;
-                var childDescriptor = parent.ElementDescriptor.CreateChildDescriptor(_serializationManager, attributes);
-                if (childDescriptor == null) {
-                    // Otherwise a later browse() to this id quietly opens a popup window instead
-                    _sawmill.Error($"Could not create element \"{controlId}\" in \"{parentId}\": unknown or missing type ({winsetParams})");
-                    return;
-                }
+                if (parentId.Length == 0 || moving) {
+                    // Out of its window, and into another one if one is given, made again there as what it was
+                    if (moving)
+                        attributes.TryAdd("type", control.Type.Value);
 
-                parent.AddChild(childDescriptor);
+                    window.RemoveChild(control);
+                    element = null;
+                }
             } else if (element != null) {
-                foreach (var attribute in attributes) {
-                    element.SetProperty(attribute.Key, attribute.Value, manualWinset: true);
-                }
-            } else {
-                _sawmill.Error($"Invalid element \"{controlId}\"");
+                _sawmill.Warning($"Ignoring the parent of \"{controlId}\", which isn't a control ({winsetParams})");
+            }
+
+            if (element == null) {
+                if (parentId.Length != 0)
+                    CreateElement(controlId, parentId, attributes, winsetParams);
+
+                // An empty parent takes away an element that isn't there, as ByondUi does when it's unmounted before
+                // the server asked for anything
+                return;
             }
         }
+
+        if (element == null) {
+            _sawmill.Error($"Invalid element \"{controlId}\"");
+            return;
+        }
+
+        // ByondUi repeats the type with every move. An element keeps the type it was made with.
+        if (attributes.Remove("type", out var type) && !element.Type.Value.Equals(type, StringComparison.OrdinalIgnoreCase))
+            _sawmill.Warning($"Can't change the type of \"{controlId}\" from {element.Type.Value} to {type}");
+
+        foreach (var attribute in attributes) {
+            element.SetProperty(attribute.Key, attribute.Value, manualWinset: true);
+        }
+    }
+
+    private void CreateElement(string controlId, string parentId, Dictionary<string, string> attributes, string winsetParams) {
+        var parent = FindElementWithId(parentId);
+        if (parent == null) {
+            _sawmill.Error($"Attempted to create an element with nonexistent parent \"{parentId}\" ({winsetParams})");
+            return;
+        }
+
+        attributes["id"] = controlId;
+        var childDescriptor = parent.ElementDescriptor.CreateChildDescriptor(_serializationManager, attributes);
+        if (childDescriptor == null) {
+            // Otherwise a later browse() to this id quietly opens a popup window instead
+            _sawmill.Error($"Could not create element \"{controlId}\" in \"{parentId}\": unknown or missing type ({winsetParams})");
+            return;
+        }
+
+        parent.AddChild(childDescriptor);
     }
 
     public string WinGet(string controlId, string queryValue, bool forceJson = false, bool forceSnowflake = false) {
@@ -1154,6 +1208,11 @@ internal sealed partial class DreamInterfaceManager : IDreamInterfaceManager {
         //close windows if they're open, and clear all child ui elements
         foreach (var window in Windows.Values){
             window.CloseChildWindow();
+            foreach (var control in window.ChildControls) {
+                if (control is ControlMap) // A map other than the default one would go on drawing
+                    control.Shutdown();
+            }
+
             window.UIElement.RemoveAllChildren();
         }
 

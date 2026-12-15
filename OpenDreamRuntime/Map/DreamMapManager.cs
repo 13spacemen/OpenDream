@@ -167,7 +167,8 @@ public sealed partial class DreamMapManager : IDreamMapManager {
         var cell = _levels[z - 1].Cells[pos.X - 1, pos.Y - 1];
 
         // Like BYOND, a turf keeps its vis_contents when its type changes
-        var visContents = cell.Turf.Appearance is { VisContents.Length: > 0 } oldAppearance ? oldAppearance.VisContents : null;
+        var oldAppearance = cell.Turf.Appearance;
+        var keepsVisContents = oldAppearance is { VisContents.Length: > 0 } or { VisTurfs.Length: > 0 };
 
         cell.Turf.SetTurfType(type);
 
@@ -178,10 +179,11 @@ public sealed partial class DreamMapManager : IDreamMapManager {
             _defaultTurfAppearanceCache.Add(cell.Turf.ObjectDefinition, appearance);
         }
 
-        if (visContents != null) {
+        if (keepsVisContents) {
             using var withVisContents = appearance.ToMutable();
 
-            withVisContents.VisContents.AddRange(visContents);
+            withVisContents.VisContents.AddRange(oldAppearance.VisContents);
+            withVisContents.VisTurfs.AddRange(oldAppearance.VisTurfs);
             SetTurfAppearance(cell.Turf, withVisContents);
         } else {
             SetTurfAppearance(cell.Turf, appearance);

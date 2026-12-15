@@ -1,8 +1,12 @@
 using System.Collections.Generic;
+using System.Linq;
 using NUnit.Framework;
 using OpenDreamClient.Interface;
+using OpenDreamShared.Dream;
 using OpenDreamShared.Interface.Descriptors;
+using OpenDreamShared.Interface.DMF;
 using Robust.Shared.IoC;
+using Robust.Shared.Maths;
 using Robust.Shared.Serialization.Manager;
 using Robust.UnitTesting;
 
@@ -52,5 +56,92 @@ public sealed class WinsetCreateElementTests : ContentUnitTest {
 
         // The same as a DMF-defined browser, which winexists() reports
         Assert.That(descriptor!.Type.Value, Is.EqualTo("BROWSER"));
+    }
+
+    /// <summary>
+    /// A global winset's parameters, read the way the client's winset reads them
+    /// </summary>
+    private static Dictionary<string, DMFWinSet?> ParseGlobalWinSet(string winsetParams) {
+        var serializationManager = IoCManager.Resolve<ISerializationManager>();
+
+        return ParamsHelpers.EnumerateWinsetParams(winsetParams)
+            .ToDictionary(pair => pair.Key, pair => DMFParser.GlobalWinSet(pair.Key, pair.Value, serializationManager));
+    }
+
+    [Test]
+    public void ByondUiMakesAMapWithAGlobalWinset() {
+        // What a camera console's ByondUi winsets through its window's byond://winset link, which quotes every value.
+        // Its position and size come from the page's layout, and aren't whole numbers.
+        var winsets = ParseGlobalWinSet("id=\"camera_console_[0x2000a1c]_map\";type=\"map\";parent=\"tgui-window-1\";" +
+                                        "pos=\"12.5,40.75\";size=\"600.333x400.5\"");
+
+        Assert.That(DMFParser.TryGetParentedWinSet(winsets, out var id, out var attributes), Is.True);
+        Assert.That(id, Is.EqualTo("camera_console_[0x2000a1c]_map"));
+        Assert.That(attributes, Is.EqualTo(new Dictionary<string, string> {
+            ["type"] = "map",
+            ["parent"] = "tgui-window-1",
+            ["pos"] = "12.5,40.75",
+            ["size"] = "600.333x400.5"
+        }));
+
+        // What it makes in the window
+        var serializationManager = IoCManager.Resolve<ISerializationManager>();
+        var window = new WindowDescriptor("tgui-window-1");
+        attributes!.Remove("parent");
+        attributes["id"] = id!;
+        var descriptor = window.CreateChildDescriptor(serializationManager, attributes);
+
+        Assert.That(descriptor, Is.InstanceOf<ControlDescriptorMap>());
+        var map = (ControlDescriptorMap)descriptor!;
+        Assert.That(map.Id.Value, Is.EqualTo(id));
+        Assert.That(map.Pos, Is.EqualTo(new DMFPropertyPos(12, 40)));
+        Assert.That(map.Size, Is.EqualTo(new DMFPropertySize(600, 400)));
+        Assert.That(map.IsDefault.Value, Is.False);
+    }
+
+    [TestCase("parent=\"\";id=\"camera_console_[0x2000a1c]_map\"")] // ByondUi unmounting, through the link
+    [TestCase("id=camera_console_map;parent=")] // winset(usr, null, "id=camera_console_map;parent=")
+    public void EmptyParentTakesTheElementOut(string winsetParams) {
+        var winsets = ParseGlobalWinSet(winsetParams);
+
+        Assert.That(DMFParser.TryGetParentedWinSet(winsets, out var id, out var attributes), Is.True);
+        Assert.That(id, Does.StartWith("camera_console_"));
+        Assert.That(attributes, Is.EqualTo(new Dictionary<string, string> { ["parent"] = "" }));
+    }
+
+    [TestCase("id=button1;text=Hi")] // Only sets attributes
+    [TestCase("parent=window1;type=button")] // No id
+    [TestCase("id=button1;parent=window1;window1.title=Hi")] // Also sets another element's attribute
+    [TestCase("id=button1;parent=window1;command=say")] // Also runs a command
+    public void OtherGlobalWinsetsMakeNothing(string winsetParams) {
+        var winsets = ParseGlobalWinSet(winsetParams);
+
+        Assert.That(DMFParser.TryGetParentedWinSet(winsets, out _, out _), Is.False);
+    }
+
+    [Test]
+    public void SecondaryMapFitsItsScreenObjects() {
+        // A camera console's map: its view at 1,1, plane masters at CENTER, and a background filling the camera's view
+        var objects = new[] {
+            (new ScreenLocation("camera_console_[0x2000a1c]_map:1,1"), Vector2i.One),
+            (new ScreenLocation("camera_console_[0x2000a1c]_map:CENTER"), Vector2i.One),
+            (new ScreenLocation("camera_console_[0x2000a1c]_map:1,1 to 15,13"), Vector2i.One)
+        };
+
+        Assert.That(objects[0].Item1.MapControl, Is.EqualTo("CAMERA_CONSOLE_[0X2000A1C]_MAP"));
+        Assert.That(SecondaryMapViewExtent(objects), Is.EqualTo((Vector2i.Zero, new Vector2i(15, 13))));
+
+        // A big icon reaches further, and the view starts at the lowest object
+        Assert.That(SecondaryMapViewExtent([
+            (new ScreenLocation("map1:3,2"), new Vector2i(2, 3)),
+            (new ScreenLocation("map1:5:16,5"), Vector2i.One)
+        ]), Is.EqualTo((new Vector2i(2, 1), new Vector2i(3, 4))));
+
+        // Nothing to fit
+        Assert.That(SecondaryMapViewExtent([(new ScreenLocation("map1:CENTER"), Vector2i.One)]), Is.EqualTo((Vector2i.Zero, Vector2i.One)));
+    }
+
+    private static (Vector2i, Vector2i) SecondaryMapViewExtent((ScreenLocation, Vector2i)[] objects) {
+        return OpenDreamClient.Rendering.SecondaryMapView.GetExtent(objects);
     }
 }

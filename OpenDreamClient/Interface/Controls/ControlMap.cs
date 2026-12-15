@@ -30,11 +30,25 @@ public sealed partial class ControlMap(ControlDescriptor controlDescriptor, Cont
 
     private ClientObjectReference? _atomUnderMouse;
 
+    /// <summary>
+    /// What this map shows if it isn't the default one: only the screen objects whose screen_loc names it,
+    /// like a camera console's view. Null for the default map.
+    /// </summary>
+    public SecondaryMapView? SecondaryView { get; private set; }
+
+    /// <summary>The size of the view a secondary map shows, in tiles</summary>
+    private Vector2i _secondaryViewSize = Vector2i.One;
+
+    private DMISpriteSystem? _spriteSystem;
+
     protected override void UpdateElementDescriptor() {
         base.UpdateElementDescriptor();
 
-        // Don't attempt to render any non-main viewports
-        Viewport.Visible = MapDescriptor.IsDefault.Value;
+        if (MapDescriptor.IsDefault.Value) {
+            RemoveSecondaryView();
+        } else if (SecondaryView == null && _entitySystemManager.TryGetEntitySystem(out _spriteSystem)) {
+            SecondaryView = _spriteSystem.AddSecondaryMap(this);
+        }
 
         Viewport.StretchMode = MapDescriptor.ZoomMode.Value switch {
             "blur" => ScalingViewportStretchMode.Bilinear,
@@ -48,9 +62,32 @@ public sealed partial class ControlMap(ControlDescriptor controlDescriptor, Cont
         UpdateViewRange(InterfaceManager.View);
     }
 
+    /// <summary>
+    /// Sizes the view of the default map, which is the client's view
+    /// </summary>
     public void UpdateViewRange(ViewRange view) {
-        var viewWidth = Math.Max(view.Width, 1);
-        var viewHeight = Math.Max(view.Height, 1);
+        if (SecondaryView != null) {
+            SetViewSize(_secondaryViewSize.X, _secondaryViewSize.Y);
+            return;
+        }
+
+        SetViewSize(view.Width, view.Height);
+    }
+
+    /// <summary>
+    /// Sizes the view of a secondary map, which fits its screen objects
+    /// </summary>
+    public void SetSecondaryViewSize(Vector2i tiles) {
+        if (tiles == _secondaryViewSize)
+            return;
+
+        _secondaryViewSize = tiles;
+        SetViewSize(tiles.X, tiles.Y);
+    }
+
+    private void SetViewSize(int width, int height) {
+        var viewWidth = Math.Max(width, 1);
+        var viewHeight = Math.Max(height, 1);
 
         Viewport.ViewportSize = new Vector2i(viewWidth, viewHeight) * InterfaceManager.IconSize;
         if (MapDescriptor.IconSize.Value != 0) {
@@ -90,7 +127,25 @@ public sealed partial class ControlMap(ControlDescriptor controlDescriptor, Cont
         return new PanelContainer { StyleClasses = {"MapBackground"}, Children = { Viewport } };
     }
 
+    public override void Shutdown() {
+        RemoveSecondaryView();
+        base.Shutdown();
+    }
+
+    private void RemoveSecondaryView() {
+        if (SecondaryView == null)
+            return;
+
+        _spriteSystem?.RemoveSecondaryMap(SecondaryView);
+        SecondaryView = null;
+        Viewport.Eye = null;
+    }
+
     private void OnViewportKeyBindEvent(GUIBoundKeyEventArgs e) {
+        // Clicking what a secondary map shows isn't supported. It still keeps clicks from what's under it.
+        if (SecondaryView != null)
+            return;
+
         if (e.Function == EngineKeyFunctions.Use || e.Function == EngineKeyFunctions.TextCursorSelect ||
             e.Function == EngineKeyFunctions.UIRightClick || e.Function == OpenDreamKeyFunctions.MouseMiddle) {
             _entitySystemManager.Resolve(ref _mouseInput);
@@ -102,7 +157,7 @@ public sealed partial class ControlMap(ControlDescriptor controlDescriptor, Cont
     }
 
     private void OnViewportMouseMoveEvent(GUIMouseMoveEventArgs e) {
-        if (_mouseInput == null)
+        if (_mouseInput == null || SecondaryView != null)
             return;
 
         var underMouse = _mouseInput.GetAtomUnderMouse(Viewport, e.RelativePixelPosition, e.GlobalPixelPosition);
