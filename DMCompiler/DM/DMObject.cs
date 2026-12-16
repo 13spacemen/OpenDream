@@ -18,6 +18,13 @@ internal sealed class DMObject(DMCompiler compiler, int id, DreamPath path, DMOb
     public readonly Dictionary<string, DMVariable> Variables = new();
     public readonly Dictionary<string, int> GlobalVariables = new();
     public readonly Dictionary<string, DMVariable> VariableOverrides = new();
+
+    /// <summary>
+    /// Inherited vars that DMStandard redeclares on this type with a narrower type, such as /turf's loc, which BYOND
+    /// types as /area. Only <see cref="GetVariable"/> reads these: they change what the compiler takes the var's type to
+    /// be, not its value, so they aren't part of the type's JSON.
+    /// </summary>
+    public readonly Dictionary<string, DMVariable> InheritedVarTypes = new();
     public readonly HashSet<string> TmpVariables = new();
     public readonly HashSet<string> ConstVariables = new();
     public int? InitializationProc;
@@ -48,6 +55,8 @@ internal sealed class DMObject(DMCompiler compiler, int id, DreamPath path, DMOb
             return variable;
         if (VariableOverrides.TryGetValue(name, out variable))
              return variable;
+        if (InheritedVarTypes.TryGetValue(name, out variable))
+            return variable;
 
         return Parent?.GetVariable(name);
     }

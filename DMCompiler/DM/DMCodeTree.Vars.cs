@@ -192,7 +192,11 @@ internal partial class DMCodeTree {
                     $"Duplicate definition of static var \"{VarName}\"");
                 return true;
             } else if (dmObject.HasLocalVariable(VarName)) {
-                if (!varDef.Location.InDMStandard) { // Duplicate instance vars are not an error in DMStandard
+                if (varDef.Location.InDMStandard) {
+                    // DMStandard may redeclare an inherited var with a narrower type, like /turf's loc being an /area
+                    if (varDef.Type is { } narrowerType && !dmObject.Variables.ContainsKey(VarName))
+                        NarrowInheritedVar(compiler, dmObject, narrowerType);
+                } else {
                     var variable = dmObject.GetVariable(VarName);
                     if(variable!.Value is not null)
                         compiler.Emit(WarningCode.InvalidVarDefinition, varDef.Location,
@@ -209,6 +213,19 @@ internal partial class DMCodeTree {
             }
 
             return false;
+        }
+
+        private void NarrowInheritedVar(DMCompiler compiler, DMObject dmObject, DreamPath narrowerType) {
+            var inherited = dmObject.GetVariable(VarName)!;
+            if (inherited.Type is { } inheritedType &&
+                (!compiler.DMObjectTree.TryGetDMObject(narrowerType, out var narrowerObject) ||
+                 !narrowerObject.IsSubtypeOf(inheritedType))) {
+                compiler.Emit(WarningCode.InvalidVarDefinition, varDef.Location,
+                    $"{dmObject.Path}.{VarName} can only be redeclared as a subtype of {inheritedType}, not {narrowerType}");
+                return;
+            }
+
+            dmObject.InheritedVarTypes[VarName] = new DMVariable(inherited) { Type = narrowerType };
         }
     }
 

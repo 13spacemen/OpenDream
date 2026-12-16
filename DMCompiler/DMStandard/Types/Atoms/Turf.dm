@@ -1,6 +1,8 @@
 ﻿/turf
 	parent_type = /atom
 
+	var/tmp/area/loc // BYOND types a turf's loc as /area, so T.loc.some_area_var compiles
+
 	layer = TURF_LAYER
 
 	Enter(atom/movable/O, atom/oldloc)
