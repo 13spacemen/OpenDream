@@ -3523,8 +3523,8 @@ public static class View3DTurn {
 }
 
 /// <summary>
-/// Turns the 3D view on and off and turns its camera, for the "view3d" console command, the ".view3d" client command
-/// and the [ and ] keys
+/// Turns the 3D view on and off and turns its camera, for the "view3d" console command, the ".view3d" client command,
+/// the 3D view's client verbs, the \ key (on and off) and the [ and ] keys (turning)
 /// </summary>
 public static class View3DControls {
     public const string Usage = "view3d [on|off|cw|ccw|follow [on|off]|reload]";

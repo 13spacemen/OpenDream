@@ -123,9 +123,14 @@ internal sealed partial class DreamInterfaceManager : IDreamInterfaceManager {
             BaseKey = Keyboard.Key.MouseMiddle
         });
 
-        // [ and ] turn the 3D view's camera (opendream.view3d), which isn't BYOND behaviour
+        // \ turns the 3D view (opendream.view3d) on and off and [ and ] turn its camera, which isn't BYOND behaviour
+        common.AddFunction(OpenDreamKeyFunctions.View3DToggle);
         common.AddFunction(OpenDreamKeyFunctions.View3DTurnCounterClockwise);
         common.AddFunction(OpenDreamKeyFunctions.View3DTurnClockwise);
+        _inputManager.RegisterBinding(new KeyBindingRegistration() {
+            Function = OpenDreamKeyFunctions.View3DToggle,
+            BaseKey = Keyboard.Key.BackSlash
+        });
         _inputManager.RegisterBinding(new KeyBindingRegistration() {
             Function = OpenDreamKeyFunctions.View3DTurnCounterClockwise,
             BaseKey = Keyboard.Key.LBracket
@@ -218,6 +223,16 @@ internal sealed partial class DreamInterfaceManager : IDreamInterfaceManager {
     }
 
     /// <summary>
+    /// Turns the 3D view on or off, if the player isn't typing
+    /// </summary>
+    private void ToggleView3D() {
+        if (_uiManager.KeyboardFocused is LineEdit or TextEdit)
+            return;
+
+        View3DControls.Run(_configurationManager, []);
+    }
+
+    /// <summary>
     /// Turns the 3D view's camera a quarter turn, if the 3D view is on and the player isn't typing
     /// </summary>
     private void TurnView3D(int quarterTurns) {
@@ -235,6 +250,8 @@ internal sealed partial class DreamInterfaceManager : IDreamInterfaceManager {
             _view3DTurnVerbs.Clear();
             _view3DTurnVerbs.UnionWith(verbs.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries));
         }, true);
+        _inputManager.SetInputCommand(OpenDreamKeyFunctions.View3DToggle,
+            InputCmdHandler.FromDelegate(_ => ToggleView3D(), handle: false));
         _inputManager.SetInputCommand(OpenDreamKeyFunctions.View3DTurnClockwise,
             InputCmdHandler.FromDelegate(_ => TurnView3D(1), handle: false));
         _inputManager.SetInputCommand(OpenDreamKeyFunctions.View3DTurnCounterClockwise,
