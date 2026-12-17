@@ -72,8 +72,14 @@ public sealed class DreamObjectArea : DreamObjectAtom {
         _cachedX = _cachedY = _cachedZ = null;
     }
 
+    public override bool IsListedVar(string varName) =>
+        varName is not ("loc" or "x" or "y" or "z" or "animate_movement" or "screen_loc");
+
     protected override bool TryGetVar(string varName, out DreamValue value) {
         switch (varName) {
+            case "x" or "y" or "z" when Turfs.Count == 0: // An area with no turfs has no coordinates
+                value = DreamValue.Null;
+                return true;
             case "x":
                 value = new(X);
                 return true;

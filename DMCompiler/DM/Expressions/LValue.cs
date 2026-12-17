@@ -26,6 +26,9 @@ internal abstract class LValue(Location location, DreamPath? path) : DMExpressio
     }
 
     public abstract void EmitPushInitial(ExpressionContext ctx);
+
+    /// <summary>The name of the built-in var this refers to, if procs can't assign to it</summary>
+    public virtual string? ReadOnlyVarName => null;
 }
 
 /// <summary>
@@ -209,6 +212,7 @@ internal sealed class Local(Location location, DMProc.LocalVariable localVar, bo
 internal sealed class Field(Location location, DMVariable variable, DMComplexValueType valType) : LValue(location, variable.Type) {
     public bool IsConst { get; } = variable.IsConst;
     public override DMComplexValueType ValType => valType;
+    public override string? ReadOnlyVarName => variable.ValType.IsReadOnly ? variable.Name : null;
 
     public override void EmitPushInitial(ExpressionContext ctx) {
         ctx.Proc.PushReferenceValue(DMReference.Src);

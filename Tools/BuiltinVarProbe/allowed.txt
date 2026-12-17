@@ -1,0 +1,44 @@
+# Where OpenDream may differ from byond-516.1689.json, and why. `probe.py check` fails on any other difference,
+# and on a line here that no longer matches one: delete a line once OpenDream matches BYOND there.
+# A line is a pattern (* and ? match anything) and, after #, the reason. The patterns are the lines `check` prints.
+# A pattern starting with ~ may match nothing: the difference depends on the machine the probe runs on.
+
+# Not implemented
+savefile_entries /savefile *                    # OpenDream's savefiles don't read or write X:entry as X["entry"]
+runtime /pixloc *                               # /pixloc is unimplemented: at runtime it's a plain datum
+type /pixloc                                    # /pixloc is unimplemented: at runtime it's a plain datum
+default /pixloc *                               # /pixloc is unimplemented: at runtime it's a plain datum
+default /turf pixloc                            # /pixloc is unimplemented
+type /dm_filter{color}                          # BYOND's filter(type="color") lists no vars; OpenDream requires a color
+default /dm_filter{*} *                         # The renderer uses OpenDream's filter defaults; changing them needs a visual check
+default /callee *                               # callee() describes OpenDream's own procs and lines, not BYOND's
+default /database/query _binobj                 # BYOND's internal handle
+default /generator _binobj                      # BYOND's internal handle
+default /regex _binobj                          # BYOND's internal handle
+default /regex name                             # BYOND names a regex after its pattern; OpenDream doesn't
+default /icon icon                              # BYOND's internal handle
+default /savefile eof                           # The probe's savefile is new in OpenDream, BYOND's starts at its end
+default /image contents                         # BYOND gives an image an empty contents list; OpenDream leaves it null
+default /mutable_appearance contents            # BYOND gives an appearance an empty contents list; OpenDream leaves it null
+default /image name                             # Appearances default their name to "", BYOND's image to null
+default /mutable_appearance name                # Appearances default their name to "", BYOND's image to null
+default /mutable_appearance plane               # OpenDream's mutable appearance defaults to FLOAT_PLANE
+default * mouse_*_pointer                       # Appearances store mouse pointers as numbers, so null reads as 0
+default /area appearance_flags                  # OpenDream's areas default to RESET_COLOR|RESET_ALPHA|RESET_TRANSFORM
+default * appearance                            # The probe can't compare appearance objects
+
+# The probe's environment
+type /atom                                      # BYOND has no map in the probe world, so new /atom has no loc to go to
+default /world byond_build                      # The BYOND build OpenDream reports
+default /world process                          # A process id
+~default /world reachable                       # Depends on the network
+~default /world timezone                        # The machine's timezone
+default /world sleep_offline                    # Depends on how the server was started
+default /world view                             # BYOND reads 0 in the probe world; OpenDream gives the documented default, 5
+default /world visibility                       # Depends on how the server was started
+
+# OpenDream's own vars
+opendream /area opendream_outdoors              # Sky lighting
+opendream /world opendream_topic_port           # The topic port
+default /area vars                              # vars lists opendream_outdoors
+default /world vars                             # vars lists opendream_topic_port

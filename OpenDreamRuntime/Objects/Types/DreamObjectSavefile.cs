@@ -223,6 +223,13 @@ public sealed class DreamObjectSavefile : DreamObject {
                 }
 
                 break;
+            case "name": // Doesn't error, but doesn't change the savefile either
+                break;
+            case "byond_build":
+            case "byond_version":
+            case "tag":
+                base.SetVar(varName, value);
+                break;
             default:
                 throw new DMException($"Cannot set var \"{varName}\" on savefiles");
         }

@@ -80,6 +80,24 @@ internal partial class DMCodeTree {
     private readonly Dictionary<DreamPath, DreamPath> _parentTypes = new();
     private readonly Dictionary<DreamPath, ProcNode> _newProcs = new();
     private readonly List<(DMObject Owner, DMProc Proc)> _earlyOverrides = new();
+
+    /// <summary>
+    /// The instance vars DMStandard declares or redeclares, by the type it declares them on, and whether it declares
+    /// them runtime-only
+    /// </summary>
+    private readonly Dictionary<(DreamPath Owner, string Name), bool> _builtinVars = new();
+
+    /// <summary>
+    /// The vars user code defines, static or not. User code is defined before DMStandard, so one that redefines a built-in
+    /// var isn't seen as a duplicate when it's defined: <see cref="DefineEverything"/> checks them against
+    /// <see cref="_builtinVars"/> at the end, once every type's parent is known.
+    /// </summary>
+    private readonly List<(DMObject Owner, string Name, Location Location)> _userVars = new();
+
+    /// <summary>The built-in types that BYOND can't derive from, nor give procs or vars</summary>
+    private static readonly DreamPath[] UnderivableTypes = [
+        DreamPath.List, DreamPath.AList, DreamPath.Callee, new("/vector"), new("/pixloc"), DreamPath.Savefile
+    ];
     private ObjectNode _root;
     private ObjectNode? _dmStandardRoot;
     private int _currentPass;
@@ -136,8 +154,28 @@ internal partial class DMCodeTree {
 
         _earlyOverrides.Clear();
 
+        // A user var can't have the name of a built-in var of its type, as in BYOND. It can have the name of one that
+        // only exists at runtime, which BYOND's compiler doesn't know.
+        foreach (var (owner, name, location) in _userVars) {
+            for (var type = owner; type != null; type = type.Parent) {
+                if (!_builtinVars.TryGetValue((type.Path, name), out var runtimeOnly))
+                    continue;
+
+                if (!runtimeOnly)
+                    _compiler.Emit(WarningCode.BuiltinVarRedefinition, location,
+                        $"Cannot redefine built-in var \"{name}\" of {type.Path}");
+                break;
+            }
+        }
+
         // If there exists vars that didn't successfully compile, emit their errors
         foreach (var node in _waitingNodes) {
+            if (node is ObjectVarOverrideNode { IsUndefined: true } overrideNode) {
+                _compiler.Emit(WarningCode.UndefinedVarOverride, overrideNode.Override.Location,
+                    $"{overrideNode.Override.ObjectPath}: undefined var \"{overrideNode.Override.VarName}\"");
+                continue;
+            }
+
             if (node is not VarNode varNode) // TODO: If a type or proc fails?
                 continue;
             if (varNode.LastError == null)
@@ -153,6 +191,40 @@ internal partial class DMCodeTree {
     public void FinishDMStandard() {
         _dmStandardRoot = _root;
         _root = new(this, "/", DreamPath.Root);
+    }
+
+    /// <summary>
+    /// Emits an error if user code defines a type, proc or var under a type BYOND can't derive from, or a type under
+    /// /world
+    /// </summary>
+    public void CheckDerivable(DreamPath type, Location location) {
+        if (location.InDMStandard || _compiler.Settings.NoStandard)
+            return;
+
+        foreach (var underivable in UnderivableTypes) {
+            if (IsAtOrUnder(type, underivable)) {
+                _compiler.Emit(WarningCode.UnderivableType, location,
+                    $"{type}: {underivable.LastElement}-derived types are not supported");
+                return;
+            }
+        }
+
+        if (type != DreamPath.World && IsAtOrUnder(type, DreamPath.World))
+            _compiler.Emit(WarningCode.UnderivableType, location, $"{type}: /world can't have subtypes");
+    }
+
+    /// <summary>Emits an error if user code gives a type a parent_type that BYOND doesn't allow</summary>
+    private void CheckParentType(DreamPath parentType, Location location) {
+        if (location.InDMStandard || _compiler.Settings.NoStandard)
+            return;
+
+        if (parentType == DreamPath.World || Array.Exists(UnderivableTypes, t => IsAtOrUnder(parentType, t)))
+            _compiler.Emit(WarningCode.UnderivableType, location, $"{parentType}: illegal parent type");
+    }
+
+    private static bool IsAtOrUnder(DreamPath type, DreamPath ancestor) {
+        return type.Elements.Length >= ancestor.Elements.Length &&
+               type.Elements.AsSpan(0, ancestor.Elements.Length).SequenceEqual(ancestor.Elements);
     }
 
     public void AddType(DreamPath type) {

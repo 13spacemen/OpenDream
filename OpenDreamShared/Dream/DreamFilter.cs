@@ -96,6 +96,7 @@ public sealed partial record DreamFilterAngularBlur : DreamFilter {
     [ViewVariables, DataField("x")] public float X;
     [ViewVariables, DataField("y")] public float Y;
     [ViewVariables, DataField("size")] public float Size = 1f;
+    [ViewVariables, DataField("offset")] public float Offset; // Unused
 }
 
 [Serializable, NetSerializable]
@@ -124,6 +125,7 @@ public sealed partial record DreamFilterDisplace : DreamFilter {
     [ViewVariables, DataField("size")] public float Size = 1f;
     [ViewVariables, DataField("icon")] public int Icon; // Icon resource ID
     [ViewVariables, DataField("render_source")] public string RenderSource = ""; // String that will require special processing
+    [ViewVariables, DataField("flags")] public float Flags; // Unused
 }
 
 [Serializable, NetSerializable]
@@ -133,6 +135,7 @@ public sealed partial record DreamFilterDropShadow : DreamFilter {
     [ViewVariables, DataField("size")] public float Size = 1f;
     [ViewVariables, DataField("offset")] public float Offset;
     [ViewVariables, DataField("color")] public Color Color = Color.Black.WithAlpha(128);
+    [ViewVariables, DataField("alpha")] public float Alpha = 128f; // Unused
 }
 
 [Serializable, NetSerializable]
@@ -145,6 +148,7 @@ public sealed partial record DreamFilterLayer : DreamFilter {
     [ViewVariables, DataField("color")] public Color Color = Color.Black.WithAlpha(128); // Shit needs to be string or color matrix, because of course one has to be special
     [ViewVariables, DataField("transform")] public Matrix3x2 Transform = Matrix3x2.Identity;
     [ViewVariables, DataField("blend_mode")] public float BlendMode;
+    [ViewVariables, DataField("alpha")] public float Alpha = 1f; // Unused
 }
 
 [Serializable, NetSerializable]
@@ -158,6 +162,7 @@ public sealed partial record DreamFilterOutline : DreamFilter {
     [ViewVariables, DataField("size")] public float Size = 1f;
     [ViewVariables, DataField("color")] public Color Color = Color.Black;
     [ViewVariables, DataField("flags")] public float Flags;
+    [ViewVariables, DataField("alpha")] public float Alpha = 255f; // Unused
 }
 
 [Serializable, NetSerializable]
@@ -165,6 +170,7 @@ public sealed partial record DreamFilterRadialBlur : DreamFilter {
     [ViewVariables, DataField("x")] public float X;
     [ViewVariables, DataField("y")] public float Y;
     [ViewVariables, DataField("size")] public float Size = 0.01f;
+    [ViewVariables, DataField("offset")] public float Offset; // Unused
 }
 
 [Serializable, NetSerializable]
@@ -178,6 +184,7 @@ public sealed partial record DreamFilterRays : DreamFilter {
     [ViewVariables, DataField("threshold")] public float Threshold = 0.5f;
     [ViewVariables, DataField("factor")] public float Factor;
     [ViewVariables, DataField("flags")] public float Flags = 3f; // Defaults to FILTER_OVERLAY | FILTER_UNDERLAY
+    [ViewVariables, DataField("alpha")] public float Alpha = 1f; // Unused
 }
 
 [Serializable, NetSerializable]

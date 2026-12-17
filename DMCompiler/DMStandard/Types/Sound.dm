@@ -2,12 +2,12 @@
 	parent_type = /datum
 
 	var/file = null
-	var/repeat = 0 as opendream_unimplemented
-	var/wait = 0
-	var/channel = 0
+	var/repeat = null as opendream_unimplemented
+	var/wait = null
+	var/channel = null
 	var/volume = 100
 	var/frequency = 0
-	var/pitch = 0 as opendream_unimplemented
+	var/pitch = null as opendream_unimplemented
 	var/pan = 0 as opendream_unimplemented
 	var/params = null as opendream_unimplemented
 	var/falloff = 1
@@ -18,9 +18,9 @@
 	var/y = 0
 	var/z = 0
 
-	var/environment as opendream_unimplemented
+	var/environment = -1 as opendream_unimplemented
 	var/echo as opendream_unimplemented
-	var/len as opendream_unimplemented
+	var/len = 0 as opendream_unimplemented
 	var/offset
 
 	var/priority = 0 as opendream_unimplemented

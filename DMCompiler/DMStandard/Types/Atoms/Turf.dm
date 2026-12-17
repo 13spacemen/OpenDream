@@ -1,9 +1,14 @@
 ﻿/turf
 	parent_type = /atom
 
-	var/tmp/area/loc // BYOND types a turf's loc as /area, so T.loc.some_area_var compiles
+	var/tmp/area/loc as opendream_readonly|opendream_nocompiletimeset // BYOND types a turf's loc as /area, so T.loc.some_area_var compiles
 
 	layer = TURF_LAYER
+
+	// Turfs and movables have these, areas don't
+	var/tmp/list/vis_locs = null as opendream_unimplemented|opendream_nocompiletimeset
+	var/list/vis_contents = null
+	var/vis_flags = 0
 
 	Enter(atom/movable/O, atom/oldloc)
 		if (!..())

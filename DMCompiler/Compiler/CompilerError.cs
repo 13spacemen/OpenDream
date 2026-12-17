@@ -62,6 +62,11 @@ public enum WarningCode {
     InvalidOverride = 2303,
     InvalidIndexOperation = 2304,
     MalformedSetStatement = 2305,
+    ReadOnlyBuiltinVar = 2306, // Assigning to a built-in var that BYOND calls a constant value, like an atom's x
+    UndefinedVarOverride = 2307, // A type overrides a var that it doesn't have
+    InvalidBuiltinVarValue = 2308, // A type overrides a built-in var with a value BYOND rejects, like an alpha of 300
+    UnderivableType = 2309, // A type, proc or var under a type BYOND can't derive from, like /list
+    BuiltinVarRedefinition = 2310, // A type defines a var with the name of one of its built-in vars
     DanglingVarType = 2401, // For types inferred by a particular var definition and nowhere else, that ends up not existing (not forced-fatal because BYOND doesn't always error)
     DanglingSyntax = 2402, // BYOND often ignores e.g. dangling dereference operators like "var/foo = bar."
     MissingInterpolatedExpression = 2500, // A text macro is missing a required interpolated expression
@@ -163,6 +168,11 @@ public struct CompilerEmission {
         {WarningCode.InvalidOverride, ErrorLevel.Warning},
         {WarningCode.InvalidIndexOperation, ErrorLevel.Warning},
         {WarningCode.MalformedSetStatement, ErrorLevel.Warning},
+        {WarningCode.ReadOnlyBuiltinVar, ErrorLevel.Error},
+        {WarningCode.UndefinedVarOverride, ErrorLevel.Error},
+        {WarningCode.InvalidBuiltinVarValue, ErrorLevel.Error},
+        {WarningCode.UnderivableType, ErrorLevel.Error},
+        {WarningCode.BuiltinVarRedefinition, ErrorLevel.Error},
         {WarningCode.DanglingVarType, ErrorLevel.Warning},
         {WarningCode.DanglingSyntax, ErrorLevel.Warning},
         {WarningCode.MissingInterpolatedExpression, ErrorLevel.Warning},

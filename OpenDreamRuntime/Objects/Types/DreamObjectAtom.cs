@@ -41,6 +41,12 @@ public class DreamObjectAtom(DreamObjectDefinition objectDefinition) : DreamObje
         base.HandleDeletion();
     }
 
+    /// <summary>
+    /// Whether this atom's type has the var. Not every atom has every appearance var: an area has no glide_size, as
+    /// in BYOND.
+    /// </summary>
+    private bool HasVar(string varName) => ObjectDefinition.Variables.ContainsKey(varName);
+
     protected override bool TryGetVar(string varName, out DreamValue value) {
         switch (varName) {
             // x/y/z/loc should be overriden by subtypes
@@ -72,17 +78,19 @@ public class DreamObjectAtom(DreamObjectDefinition objectDefinition) : DreamObje
                 Filters.IncRef();
                 value = new(Filters);
                 return true;
-            case "vis_locs":
+            // Turfs and movables have these, areas don't
+            case "vis_locs" when HasVar(varName):
                 VisLocs.IncRef();
                 value = new(VisLocs);
                 return true;
-            case "vis_contents":
+            case "vis_contents" when HasVar(varName):
                 VisContents.IncRef();
                 value = new(VisContents);
                 return true;
 
             default:
-                if (AtomManager.IsValidAppearanceVar(varName) && AtomManager.TryGetAppearance(this, out var appearance)) {
+                if (AtomManager.IsValidAppearanceVar(varName) && HasVar(varName) &&
+                    AtomManager.TryGetAppearance(this, out var appearance)) {
                     value = AtomManager.GetAppearanceVar(appearance, varName);
                     return true;
                 }
@@ -93,12 +101,15 @@ public class DreamObjectAtom(DreamObjectDefinition objectDefinition) : DreamObje
 
     protected override void SetVar(string varName, DreamValue value) {
         switch (varName) {
-            // x/y/z/loc should be overriden by subtypes
+            // Movables override these; areas and turfs can't change them, as in BYOND
             case "x":
             case "y":
             case "z":
             case "loc":
-                break;
+            case "pixloc" or "screen_loc" when this is not DreamObjectMovable:
+            case "verbs": // Changed in place, as with verbs += /proc/x, never replaced
+            case "locs":
+                throw new DMException($"Cannot write to atom.{varName}.");
             case "appearance":
                 if (!AtomManager.TryCreateAppearanceFrom(value, out var newAppearance))
                     return; // Ignore attempts to set an invalid appearance
@@ -137,7 +148,7 @@ public class DreamObjectAtom(DreamObjectDefinition objectDefinition) : DreamObje
 
                 break;
             }
-            case "vis_contents": {
+            case "vis_contents" when HasVar(varName): {
                 if (value.TryGetValueAsDreamList(out var valueList)) {
                     VisContents.SetValues(valueList.Enumerate());
                 } else {
@@ -193,7 +204,7 @@ public class DreamObjectAtom(DreamObjectDefinition objectDefinition) : DreamObje
 
                 goto default;
             default:
-                if (AtomManager.IsValidAppearanceVar(varName)) {
+                if (AtomManager.IsValidAppearanceVar(varName) && HasVar(varName)) {
                     // Basically AtomManager.UpdateAppearance() but without the performance impact of using actions
                     using var appearance = AtomManager.MustGetAppearance(this).ToMutable();
                     AtomManager.SetAppearanceVar(appearance, varName, value);

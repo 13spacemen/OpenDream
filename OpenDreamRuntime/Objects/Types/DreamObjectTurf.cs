@@ -80,6 +80,8 @@ public sealed class DreamObjectTurf : DreamObjectAtom {
         base.HandleDeletion();
     }
 
+    public override bool IsListedVar(string varName) => varName is not ("animate_movement" or "screen_loc");
+
     protected override bool TryGetVar(string varName, out DreamValue value) {
         switch (varName) {
             case "x":

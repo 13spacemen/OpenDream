@@ -44,26 +44,31 @@ internal class DMCodeTreeBuilder(DMCompiler compiler) {
             case DMASTNullStatement:
                 break;
             case DMASTObjectDefinition objectDefinition:
+                CodeTree.CheckDerivable(objectDefinition.Path, objectDefinition.Location);
                 CodeTree.AddType(objectDefinition.Path);
                 if (objectDefinition.InnerBlock != null)
                     ProcessBlockInner(objectDefinition.InnerBlock, objectDefinition.Path);
                 break;
             case DMASTObjectVarDefinition varDefinition:
+                CodeTree.CheckDerivable(varDefinition.ObjectPath, varDefinition.Location);
                 CodeTree.AddType(varDefinition.ObjectPath);
                 CodeTree.AddObjectVar(varDefinition.ObjectPath, varDefinition);
                 break;
             case DMASTObjectVarOverride varOverride:
+                CodeTree.CheckDerivable(varOverride.ObjectPath, varOverride.Location);
                 CodeTree.AddType(varOverride.ObjectPath);
                 CodeTree.AddObjectVarOverride(varOverride.ObjectPath, varOverride);
                 break;
             case DMASTProcDefinition procDefinition:
                 var procOwner = currentType.Combine(procDefinition.ObjectPath);
 
+                CodeTree.CheckDerivable(procOwner, procDefinition.Location);
                 CodeTree.AddType(procOwner);
                 CodeTree.AddProc(procOwner, procDefinition);
                 break;
             case DMASTMultipleObjectVarDefinitions multipleVarDefinitions: {
                 foreach (DMASTObjectVarDefinition varDefinition in multipleVarDefinitions.VarDefinitions) {
+                    CodeTree.CheckDerivable(varDefinition.ObjectPath, varDefinition.Location);
                     CodeTree.AddType(varDefinition.ObjectPath);
                     CodeTree.AddObjectVar(varDefinition.ObjectPath, varDefinition);
                 }

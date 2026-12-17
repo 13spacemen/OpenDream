@@ -1,18 +1,23 @@
 ﻿/client
-	var/list/verbs = null
+	var/list/verbs = null as opendream_nocompiletimeset
 	var/list/screen = null
-	var/list/images = null
-	var/list/vars
+	var/list/images = null as opendream_nocompiletimeset
+	var/list/vars as opendream_readonly|opendream_nocompiletimeset
 
-	var/atom/statobj
-	var/statpanel
+	var/atom/statobj as opendream_nocompiletimeset
+	var/statpanel as opendream_nocompiletimeset
 	var/default_verb_category = "Commands"
 
-	var/tag
+	var/tag as opendream_nocompiletimeset
+	var/tmp/parent_type as opendream_readonly
+	var/CGI as opendream_unimplemented|opendream_nocompiletimeset
+	var/command_text as opendream_unimplemented
+	var/show_map = 1 as opendream_unimplemented
+	var/pixel_step_size = 0 as opendream_unimplemented
 	var/const/type = /client
 
 	var/mob/mob // TODO: as /mob|null
-	var/atom/eye
+	var/atom/eye as opendream_nocompiletimeset
 	var/lazy_eye = 0 as opendream_unimplemented
 	var/perspective = MOB_PERSPECTIVE
 	var/edge_limit = null as opendream_unimplemented
@@ -24,19 +29,19 @@
 	var/show_popup_menus = 1
 	var/show_verb_panel = 1 as opendream_unimplemented
 
-	var/byond_version = DM_VERSION
-	var/byond_build = DM_BUILD
+	var/byond_version = DM_VERSION as opendream_readonly|opendream_nocompiletimeset
+	var/byond_build = DM_BUILD as opendream_readonly|opendream_nocompiletimeset
 
-	var/address
-	var/inactivity = 0 as opendream_unimplemented
+	var/address as opendream_readonly|opendream_nocompiletimeset
+	var/inactivity = 0 as opendream_unimplemented|opendream_readonly|opendream_nocompiletimeset
 	var/key as text|null
-	var/ckey as text|null
-	var/connection
-	var/computer_id = 0
+	var/ckey as text|null|opendream_nocompiletimeset
+	var/connection as opendream_readonly|opendream_nocompiletimeset
+	var/computer_id = 0 as opendream_readonly|opendream_nocompiletimeset
 	var/tick_lag = 0 as opendream_unimplemented
-	var/authenticate = TRUE as opendream_unimplemented // TODO: auth.mode CVar
+	var/authenticate = TRUE as opendream_unimplemented|opendream_readonly // TODO: auth.mode CVar
 
-	var/timezone
+	var/timezone as opendream_readonly|opendream_nocompiletimeset
 
 	var/script as opendream_unimplemented
 	var/color = 0 as opendream_unimplemented
@@ -45,15 +50,15 @@
 	var/preload_rsc = 1 as opendream_unimplemented
 	var/fps = 0 as opendream_unimplemented
 	var/dir = NORTH as opendream_unimplemented
-	var/gender = NEUTER as text|opendream_unsupported
+	var/gender = NEUTER as text|opendream_unsupported|opendream_readonly
 	var/glide_size as opendream_unimplemented
-	var/virtual_eye as opendream_unimplemented
+	var/virtual_eye as opendream_unimplemented|opendream_nocompiletimeset
 	
-	var/list/bounds as opendream_unimplemented
-	var/bound_x as opendream_unimplemented
-	var/bound_y as opendream_unimplemented
-	var/bound_width as opendream_unimplemented
-	var/bound_height as opendream_unimplemented
+	var/list/bounds as opendream_unimplemented|opendream_readonly
+	var/bound_x as opendream_unimplemented|opendream_readonly
+	var/bound_y as opendream_unimplemented|opendream_readonly
+	var/bound_width as opendream_unimplemented|opendream_readonly
+	var/bound_height as opendream_unimplemented|opendream_readonly
 
 	proc/New(TopicData)
 		// Search every mob for one with our ckey

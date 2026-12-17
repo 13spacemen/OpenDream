@@ -204,14 +204,21 @@ public class DreamObject {
         return ObjectDefinition.Variables.Keys;
     }
 
+    /// <summary>
+    /// Whether the var shows in this object's <c>vars</c> list. BYOND leaves some out, though they can be read,
+    /// such as an area's loc and coordinates.
+    /// </summary>
+    public virtual bool IsListedVar(string varName) => true;
+
     protected virtual bool TryGetVar(string varName, [MustDisposeResource] out DreamValue value) {
         switch (varName) {
             case "type":
                 value = new(ObjectDefinition.TreeEntry);
                 return true;
             case "parent_type":
-                if (ObjectDefinition.Parent != null)
-                    value = new(ObjectDefinition.Parent.TreeEntry);
+                // /datum's parent is the root, which BYOND reads as null
+                if (ObjectDefinition.Parent is { } parent && parent.Type != "/")
+                    value = new(parent.TreeEntry);
                 else
                     value = DreamValue.Null;
 

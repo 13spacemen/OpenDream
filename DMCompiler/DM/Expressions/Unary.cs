@@ -74,6 +74,9 @@ internal sealed class BinaryNot(Location location, DMExpression expr) : UnaryOp(
 }
 
 internal abstract class AssignmentUnaryOp(Location location, DMExpression expr) : UnaryOp(location, expr) {
+    /// <summary>What this assigns to</summary>
+    public DMExpression Target => Expr;
+
     protected abstract void EmitOp(DMProc proc, DMReference reference);
 
     public override void EmitPushValue(ExpressionContext ctx) {

@@ -3,6 +3,12 @@
 	var/list/dir
 	var/eof
 	var/name
+	var/byond_build = 0
+	var/byond_version = 0
+	var/const/type = /savefile
+	var/tmp/parent_type as opendream_readonly
+	var/tmp/list/vars as opendream_readonly
+	var/tag
 
 	proc/New(filename, timeout)
 	proc/Flush()

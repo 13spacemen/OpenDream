@@ -5,7 +5,7 @@
 	filters = list(type="blur", size=4)
 
 /obj/notatallblurry
-	filters = list()
+	filters = null // BYOND rejects an empty list here: "expected filter, list, or null"
 
 /datum/unit_test/filter_initial/RunTest()
 	var/obj/veryblurry/VB = new()

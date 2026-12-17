@@ -59,6 +59,13 @@ jobs:
       run: |
         $env:COMPlus_gcServer=1
         dotnet test --no-build --collect:"XPlat Code Coverage" --results-directory ./TestResults Content.IntegrationTests/Content.IntegrationTests.csproj --filter "FullyQualifiedName!~Content.IntegrationTests.SandboxTests" -v n
+    # Probes what each built-in var allows in OpenDream and compares it with what BYOND allowed, in
+    # Tools/BuiltinVarProbe/byond-516.1689.json. Fails on a difference allowed.txt doesn't explain.
+    - name: Built-in vars match BYOND
+      if: matrix.os == 'ubuntu-latest'
+      run: |
+        python3 -I Tools/BuiltinVarProbe/probe.py opendream --names-from Tools/BuiltinVarProbe/byond-516.1689.json --out builtin-vars.json
+        python3 -I Tools/BuiltinVarProbe/probe.py check Tools/BuiltinVarProbe/byond-516.1689.json builtin-vars.json
 
     - name: Upload Coverage to CodeCov
       uses: codecov/codecov-action@v5

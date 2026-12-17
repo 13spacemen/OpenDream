@@ -3,6 +3,9 @@
 /list
 	var/len
 	var/const/type = /list
+	var/tmp/parent_type as opendream_readonly
+	var/tmp/list/vars as opendream_readonly
+	var/tag
 
 	proc/New(Size)
 

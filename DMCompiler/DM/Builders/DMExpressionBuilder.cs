@@ -479,6 +479,15 @@ internal class DMExpressionBuilder(ExpressionContext ctx, DMExpressionBuilder.Sc
                 throw new ArgumentException($"Invalid expression {expression}", nameof(expression));
         }
 
+        // Procs can't assign to some built-in vars, which BYOND calls constant values
+        var assignedTo = result switch {
+            AssignmentBinaryOp binaryOp => binaryOp.Target,
+            AssignmentUnaryOp unaryOp => unaryOp.Target,
+            _ => null
+        };
+        if (assignedTo is LValue { ReadOnlyVarName: { } readOnlyVar } && !expression.Location.InDMStandard)
+            Compiler.Emit(WarningCode.ReadOnlyBuiltinVar, expression.Location, $"{readOnlyVar}: cannot change constant value");
+
         if (_encounteredUnknownReference != null) {
             return _encounteredUnknownReference;
         } else {
@@ -1104,7 +1113,8 @@ internal class DMExpressionBuilder(ExpressionContext ctx, DMExpressionBuilder.Sc
                     operation = new Dereference.FieldOperation {
                         Safe = fieldOperation.Safe,
                         Identifier = fieldOperation.Identifier,
-                        Path = property?.Type
+                        Path = property?.Type,
+                        ReadOnly = property?.ValType.IsReadOnly ?? IsSearchedVarReadOnly(prevPath, field)
                     };
 
                     prevPath = property?.Type;
@@ -1389,6 +1399,15 @@ internal class DMExpressionBuilder(ExpressionContext ctx, DMExpressionBuilder.Sc
     /// <summary>
     /// <see cref="UnknownReference"/> but with a common message
     /// </summary>
+    /// <summary>Whether <c>X:field</c> is read-only, as BYOND decides it: by X's type if it has the var, else by every type</summary>
+    private bool IsSearchedVarReadOnly(DreamPath? path, string field) {
+        if (path is { } knownPath && ObjectTree.TryGetDMObject(knownPath, out var dmObject) &&
+            dmObject.GetVariable(field) is { } variable)
+            return variable.ValType.IsReadOnly;
+
+        return ObjectTree.IsReadOnlyEverywhere(field);
+    }
+
     private UnknownReference UnknownIdentifier(Location location, string identifier) =>
         UnknownReference(location, $"Unknown identifier \"{identifier}\"");
 }

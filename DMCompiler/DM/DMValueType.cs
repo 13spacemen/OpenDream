@@ -30,6 +30,9 @@ public enum DMValueType {
     CompiletimeReadonly = 0x8000, // Marks that a property can only ever be read from, never written to. This is a const-ier version of const, for certain standard values like list.type
     NoConstFold = 0x10000, // Marks that a const var cannot be const-folded during compile
     Unsupported = 0x20000, // Marks that a method or property will not be not implemented. Throws a compiler warning if accessed.
+    ReadOnly = 0x40000, // Marks a built-in var that procs can't assign to, which BYOND calls a constant value
+    NoCompileTimeSet = 0x80000, // Marks a built-in var that a type can't override
+    RuntimeOnly = 0x100000, // Marks a built-in var that exists at runtime but that BYOND's compiler doesn't know
 }
 
 /// <summary>
@@ -44,13 +47,21 @@ public readonly struct DMComplexValueType {
     public bool IsUnimplemented { get; }
     public bool IsUnsupported { get; }
     public bool IsCompileTimeReadOnly { get; }
+    public bool IsReadOnly { get; }
+    public bool IsNoCompileTimeSet { get; }
+    public bool IsRuntimeOnly { get; }
 
     public DMComplexValueType(DMValueType type, DreamPath? typePath) {
-        Type = type & ~(DMValueType.Unimplemented | DMValueType.CompiletimeReadonly); // Ignore these 2 types
+        // Ignore the flags that aren't types
+        Type = type & ~(DMValueType.Unimplemented | DMValueType.CompiletimeReadonly | DMValueType.ReadOnly |
+                        DMValueType.NoCompileTimeSet | DMValueType.RuntimeOnly);
         TypePath = typePath;
         IsUnimplemented = type.HasFlag(DMValueType.Unimplemented);
         IsUnsupported = type.HasFlag(DMValueType.Unsupported);
         IsCompileTimeReadOnly = type.HasFlag(DMValueType.CompiletimeReadonly);
+        IsReadOnly = type.HasFlag(DMValueType.ReadOnly);
+        IsNoCompileTimeSet = type.HasFlag(DMValueType.NoCompileTimeSet);
+        IsRuntimeOnly = type.HasFlag(DMValueType.RuntimeOnly);
 
         if (IsPath && TypePath == null)
             throw new Exception("A Path value type must have a type-path");

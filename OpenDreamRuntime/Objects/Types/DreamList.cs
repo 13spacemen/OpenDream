@@ -746,8 +746,11 @@ internal sealed class DreamListVars(DreamObjectDefinition listDef, DreamObject d
     public override bool IsAssociative =>
         true; // We don't use the associative array but, yes, we behave like an associative list
 
+    private IEnumerable<string> ListedNames =>
+        DreamObject.GetVariableNames().Where(DreamObject.IsListedVar).Concat(DreamObject.ObjectDefinition.GlobalVariables.Keys);
+
     public override int GetLength() {
-        return DreamObject.GetVariableNames().Concat(DreamObject.ObjectDefinition.GlobalVariables.Keys).Count();
+        return ListedNames.Count();
     }
 
     public override List<DreamValue> GetKeys() {
@@ -755,7 +758,7 @@ internal sealed class DreamListVars(DreamObjectDefinition listDef, DreamObject d
     }
 
     public override IEnumerable<DreamValue> Enumerate() {
-        return DreamObject.GetVariableNames().Concat(DreamObject.ObjectDefinition.GlobalVariables.Keys).Select(name => new DreamValue(name));
+        return ListedNames.Select(name => new DreamValue(name));
     }
 
     public override bool ElementHasAssociation(DreamValue value) {
@@ -763,7 +766,7 @@ internal sealed class DreamListVars(DreamObjectDefinition listDef, DreamObject d
             return false;
         }
 
-        return DreamObject.HasVariable(varName);
+        return DreamObject.HasVariable(varName) && DreamObject.IsListedVar(varName);
     }
 
     public override bool ContainsKey(DreamValue value) {
@@ -772,7 +775,7 @@ internal sealed class DreamListVars(DreamObjectDefinition listDef, DreamObject d
 
     public override DreamValue GetElement(DreamValue key) {
         if (key.TryGetValueAsInteger(out int keyInteger)) {
-            return new DreamValue(DreamObject.GetVariableNames().ElementAt(keyInteger - 1)); //1-indexed
+            return new DreamValue(ListedNames.ElementAt(keyInteger - 1)); //1-indexed
         } else if (key.TryGetValueAsString(out var varName)) {
             if (DreamObject.TryGetVariable(varName, out var objectVar)) {
                 return objectVar;

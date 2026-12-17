@@ -53,6 +53,14 @@ public sealed class DreamObjectMob : DreamObjectMovable {
 
     protected override bool TryGetVar(string varName, out DreamValue value) {
         switch (varName) {
+            case "group": // A list of its own, made when first read: it can't be assigned, only added to
+                if (base.TryGetVar(varName, out value) && !value.IsNull)
+                    return true;
+
+                var group = ObjectTree.CreateList();
+                value = new(group);
+                SetVariableValue(varName, value);
+                return true;
             case "client":
                 Connection?.Client?.IncRef();
                 value = new(Connection?.Client);
@@ -79,6 +87,8 @@ public sealed class DreamObjectMob : DreamObjectMovable {
 
     protected override void SetVar(string varName, DreamValue value) {
         switch (varName) {
+            case "group":
+                throw new DMException("Cannot write to mob.group.");
             case "client":
                 // An invalid client or a null does nothing here
                 if (value.TryGetValueAsDreamObject<DreamObjectClient>(out var newClient)) {
