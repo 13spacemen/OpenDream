@@ -10,6 +10,11 @@ public class DreamResource(int id, string? filePath, string? resourcePath) {
     public readonly string? ResourcePath = resourcePath;
     public readonly int Id = id;
 
+    /// <summary>
+    /// Whether it's a web page, going by its name as BYOND does
+    /// </summary>
+    public bool IsHtml => Path.GetExtension(ResourcePath)?.ToLowerInvariant() is ".html" or ".htm";
+
     public byte[]? ResourceData {
         get {
             if (_resourceDataBacking == null && File.Exists(filePath)) {

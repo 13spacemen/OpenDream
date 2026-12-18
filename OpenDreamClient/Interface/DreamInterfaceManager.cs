@@ -353,7 +353,6 @@ internal sealed partial class DreamInterfaceManager : IDreamInterfaceManager {
                 browser.SetShownByGame(false);
             }
         } else if (pBrowse.HtmlSource != null) {
-            var htmlFileName = $"browse_{pBrowse.Window}_{_random.Next()}"; // TODO: Possible collisions and explicit file names
             ControlBrowser? outputBrowser = referencedElement as ControlBrowser;
 
             if (outputBrowser == null) {
@@ -384,10 +383,15 @@ internal sealed partial class DreamInterfaceManager : IDreamInterfaceManager {
                 return;
             }
 
-            var cacheFile = _dreamResource.CreateCacheFile(htmlFileName + ".html", pBrowse.HtmlSource);
-            outputBrowser.SetFileSource(cacheFile);
+            ShowPage(outputBrowser, pBrowse.Window, pBrowse.HtmlSource);
             outputBrowser.SetShownByGame(true);
         }
+    }
+
+    private void ShowPage(ControlBrowser browser, string? name, string html) {
+        var fileName = $"browse_{name}_{_random.Next()}.html"; // TODO: Possible collisions and explicit file names
+
+        browser.SetFileSource(_dreamResource.CreateCacheFile(fileName, html));
     }
 
     private void RxWinSet(MsgWinSet message) {
@@ -1123,6 +1127,16 @@ internal sealed partial class DreamInterfaceManager : IDreamInterfaceManager {
             if (split.Length > 1) data = split[1];
         } else {
             interfaceElement = DefaultOutput;
+        }
+
+        // Without a JavaScript function, what's sent to a browser is its new page, or clears it
+        if (interfaceElement is ControlBrowser browser && data == null) {
+            if (value.Length == 0)
+                browser.SetFileSource(null);
+            else
+                ShowPage(browser, browser.Id.Value, value);
+
+            return;
         }
 
         interfaceElement?.Output(value, data);
