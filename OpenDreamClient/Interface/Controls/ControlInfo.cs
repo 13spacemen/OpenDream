@@ -60,7 +60,7 @@ internal sealed class StatPanel : InfoPanel {
                 Children = { _valueIcon, _valueLabel }
             };
             ValueCell.OnKeyBindDown += OnKeyBindDown;
-            ValueCell.OnMouseEntered += _ => _owner.Window?.SetStatus(_atomRef != null ? _value : string.Empty);
+            ValueCell.OnMouseEntered += _ => _owner.Window?.SetStatus(_atomRef != null ? _valueText.ToString() : string.Empty);
             ValueCell.OnMouseExited += _ => _owner.Window?.SetStatus(string.Empty);
             if (_owner.InfoDescriptor.TextColor.Value != Color.Black) {
                 _textColor = _owner.InfoDescriptor.TextColor.Value;

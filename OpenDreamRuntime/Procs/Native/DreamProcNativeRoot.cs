@@ -2715,9 +2715,8 @@ internal static class DreamProcNativeRoot {
 
                 // One the player can't see is only listed by name
                 if (bundle.AtomManager.TryGetAppearance(atom, out var appearance) &&
-                    appearance.Invisibility <= (connection.Mob?.SeeInvisible ?? 0) &&
-                    appearance.TryGetId(out var id))
-                    appearanceId = id.Value;
+                    appearance.Invisibility <= (connection.Mob?.SeeInvisible ?? 0))
+                    appearanceId = bundle.AtomManager.GetAppearanceId(appearance) ?? 0;
             }
 
             connection.AddStatPanelLine(nameStr, value.Stringify(), atomRef, appearanceId);

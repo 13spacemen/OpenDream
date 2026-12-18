@@ -1,7 +1,9 @@
 using System.Linq;
 using OpenDreamClient.Rendering;
 using OpenDreamShared.Dream;
+using OpenDreamShared.Rendering;
 using Robust.Client.Graphics;
+using Robust.Client.Player;
 using Robust.Client.UserInterface;
 using Robust.Shared.Timing;
 
@@ -19,11 +21,17 @@ internal sealed partial class StatIcon : Control {
     [Dependency] private IGameTiming _gameTiming = default!;
     [Dependency] private IClyde _clyde = default!;
     [Dependency] private IDreamInterfaceManager _interfaceManager = default!;
+    [Dependency] private IPlayerManager _playerManager = default!;
 
     private readonly List<(Texture Frame, float Layer)> _frames = new(); // What to draw, in order
 
+    /// <summary>
+    /// The icon that's shown, then the ones for later appearances that haven't arrived yet.
+    /// An atom that changed keeps its old looks until then, instead of showing nothing.
+    /// </summary>
+    private readonly List<DreamIcon> _icons = new();
+
     private uint _appearanceId;
-    private DreamIcon? _icon;
 
     public StatIcon() {
         IoCManager.InjectDependencies(this);
@@ -35,19 +43,17 @@ internal sealed partial class StatIcon : Control {
         if (appearanceId == _appearanceId)
             return;
 
-        if (_icon != null)
-            Dispose(_icon);
-
-        _icon = null;
-        _appearanceId = 0;
-        Visible = false;
-
         if (appearanceId == 0 ||
             !_entitySystemManager.TryGetEntitySystem(out DMISpriteSystem? spriteSystem) ||
-            !_entitySystemManager.TryGetEntitySystem(out ClientAppearanceSystem? appearanceSystem))
+            !_entitySystemManager.TryGetEntitySystem(out ClientAppearanceSystem? appearanceSystem)) {
+            RemoveIcons(_icons.Count);
+            _appearanceId = 0;
+            Visible = false;
             return;
+        }
 
-        _icon = new DreamIcon(spriteSystem.RenderTargetPool, _interfaceManager, _gameTiming, _clyde, appearanceSystem, appearanceId);
+        RemoveOldIcons();
+        _icons.Add(new DreamIcon(spriteSystem.RenderTargetPool, _interfaceManager, _gameTiming, _clyde, appearanceSystem, appearanceId));
         _appearanceId = appearanceId;
         Visible = true;
     }
@@ -62,8 +68,9 @@ internal sealed partial class StatIcon : Control {
 
         var wasEmpty = _frames.Count == 0;
         _frames.Clear();
-        if (_icon != null)
-            AddFrames(_icon, Math.Max(_icon.Appearance?.Layer ?? 0, 0));
+        RemoveOldIcons();
+        if (_icons is [var icon, ..])
+            AddFrames(icon, Math.Max(icon.Appearance?.Layer ?? 0, 0));
 
         if (wasEmpty != (_frames.Count == 0))
             InvalidateMeasure();
@@ -110,12 +117,17 @@ internal sealed partial class StatIcon : Control {
 
         foreach (var visContent in appearance.VisContents) { // BYOND ignores VIS_UNDERLAY here
             if (!_entityManager.TryGetComponent(_entityManager.GetEntity(visContent), out DMISpriteComponent? sprite) ||
-                sprite.Icon.Appearance is not { } visAppearance || (visAppearance.VisFlags & VisFlags.Hide) != 0)
+                sprite.Icon.Appearance is not { } visAppearance || (visAppearance.VisFlags & VisFlags.Hide) != 0 ||
+                visAppearance.Invisibility > GetSeeInvisible())
                 continue;
 
             var inheritLayer = visAppearance.Layer < 0 || (visAppearance.VisFlags & VisFlags.InheritLayer) != 0;
             AddFrames(sprite.Icon, inheritLayer ? layer : visAppearance.Layer);
         }
+    }
+
+    private sbyte GetSeeInvisible() {
+        return _entityManager.TryGetComponent(_playerManager.LocalEntity, out DreamMobSightComponent? sight) ? sight.SeeInvisibility : (sbyte)0;
     }
 
     /// <summary>
@@ -127,6 +139,18 @@ internal sealed partial class StatIcon : Control {
 
     private static float GetLayer(DreamIcon icon, float parentLayer) {
         return icon.Appearance?.Layer is > 0 and var layer ? layer : parentLayer;
+    }
+
+    private void RemoveOldIcons() {
+        RemoveIcons(_icons.FindLastIndex(icon => icon.Appearance != null));
+    }
+
+    /// <param name="count">How many icons to remove, from the oldest</param>
+    private void RemoveIcons(int count) {
+        for (; count > 0; count--) {
+            Dispose(_icons[0]);
+            _icons.RemoveAt(0);
+        }
     }
 
     private static void Dispose(DreamIcon icon) {
