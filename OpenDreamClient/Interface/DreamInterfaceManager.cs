@@ -1,6 +1,7 @@
 ﻿using System.IO;
 using System.Text;
 using System.Globalization;
+using System.Text.RegularExpressions;
 using OpenDreamShared;
 using OpenDreamShared.Network.Messages;
 using OpenDreamClient.Interface.Controls;
@@ -632,7 +633,7 @@ internal sealed partial class DreamInterfaceManager : IDreamInterfaceManager {
         }
     }
 
-    public void RunCommand(string fullCommand, bool repeating = false) {
+    public void RunCommand(string fullCommand, bool repeating = false, bool typed = false) {
         switch (fullCommand) {
             case not null when fullCommand.StartsWith(".quit"):
                 _gameController.Shutdown(".quit used");
@@ -694,8 +695,9 @@ internal sealed partial class DreamInterfaceManager : IDreamInterfaceManager {
             default: {
                 fullCommand = TurnMovementForView3D(fullCommand!, repeating);
 
-                string[] argsRaw = fullCommand.Split(' ', 2, StringSplitOptions.TrimEntries);
-                string command = argsRaw[0].ToLowerInvariant(); // Case-insensitive
+                int nameEnd = fullCommand.AsSpan().IndexOfAny(' ', '\t');
+                string command = (nameEnd == -1 ? fullCommand : fullCommand[..nameEnd]).ToLowerInvariant(); // Case-insensitive
+                string arguments = nameEnd == -1 ? string.Empty : fullCommand[(nameEnd + 1)..];
 
                 if (!_entitySystemManager.TryGetEntitySystem(out ClientVerbSystem? verbSystem))
                     return;
@@ -703,97 +705,19 @@ internal sealed partial class DreamInterfaceManager : IDreamInterfaceManager {
                 if (ret is not var (verbId, verbSrc, verbInfo))
                     return;
 
-                if (argsRaw.Length == 1) { // No args given; Let the verb system handle the possible prompting
+                if (string.IsNullOrWhiteSpace(arguments)) { // No args given; Let the verb system handle the possible prompting
                     if (repeating) {
                         verbSystem.StartRepeatingVerb(verbSrc, verbId);
                     } else {
                         verbSystem.ExecuteVerb(verbSrc, verbId);
                     }
-                } else { // Attempt to parse the given arguments
-                    List<string> args = new List<string>();
-                    StringBuilder currentArg = new();
-                    bool stringCapture = false;
-                    for (int i = 0; i < argsRaw[1].Length; i++) {
-                        if (argsRaw[1][i] == '"') {
-                            currentArg.Append('"');
-                            if (stringCapture) {
-                                var result = HandleEmbeddedWinget(null, currentArg.ToString(), out var hadWinget);
-
-                                // 64x64 or 64,64 gets split into two "64 64" args
-                                if (hadWinget && result.Split(['x', ',']) is {Length: 2} wingetSplit &&
-                                    float.TryParse(wingetSplit[0], out _) && float.TryParse(wingetSplit[1], out _)) {
-                                    args.Add(wingetSplit[0]);
-                                    args.Add(wingetSplit[1]);
-                                } else {
-                                    args.Add(result);
-                                }
-
-                                currentArg.Clear();
-                            }
-
-                            stringCapture = !stringCapture;
-                            continue;
-                        }
-
-                        if (argsRaw[1][i] == ' ' && !stringCapture) {
-                            var result = HandleEmbeddedWinget(null, currentArg.ToString(), out var hadWinget);
-
-                            // 64x64 or 64,64 gets split into two "64 64" args
-                            if (hadWinget && result.Split(['x', ',']) is {Length: 2} wingetSplit &&
-                                float.TryParse(wingetSplit[0], out _) && float.TryParse(wingetSplit[1], out _)) {
-                                args.Add(wingetSplit[0]);
-                                args.Add(wingetSplit[1]);
-                            } else {
-                                args.Add(result);
-                            }
-
-                            currentArg.Clear();
-                            continue;
-                        }
-
-                        currentArg.Append(argsRaw[1][i]);
-                    }
-
-                    if (currentArg.ToString() is { } arg && !string.IsNullOrEmpty(arg)) {
-                        var result = HandleEmbeddedWinget(null, arg, out var hadWinget);
-
-                        // 64x64 or 64,64 gets split into two "64 64" args
-                        if (hadWinget && result.Split(['x', ',']) is {Length: 2} wingetSplit &&
-                            float.TryParse(wingetSplit[0], out _) && float.TryParse(wingetSplit[1], out _)) {
-                            args.Add(wingetSplit[0]);
-                            args.Add(wingetSplit[1]);
-                        } else {
-                            args.Add(result);
-                        }
-                    }
-
-                    if (args.Count != verbInfo.Arguments.Length) {
-                        _sawmill.Error(
-                            $"Attempted to call a verb with {verbInfo.Arguments.Length} argument(s) with only {args.Count}: {fullCommand}");
-                        return;
-                    }
-
-                    var arguments = new object?[verbInfo.Arguments.Length];
-                    for (int i = 0; i < verbInfo.Arguments.Length; i++) {
-                        DreamValueType argumentType = verbInfo.Arguments[i].Types;
-
-                        if (argumentType is DreamValueType.Text or DreamValueType.Message or DreamValueType.CommandText) {
-                            arguments[i] = args[i];
-                        } else if (argumentType == DreamValueType.Num) {
-                            if (!float.TryParse(args[i], out var numArg)) {
-                                _sawmill.Error(
-                                    $"Invalid number argument \"{args[i]}\"; ignoring command ({fullCommand})");
-                                return;
-                            }
-
-                            arguments[i] = numArg;
-                        } else {
-                            _sawmill.Error($"Parsing verb args of type {argumentType} is unimplemented; ignoring command ({fullCommand})");
-                            return;
-                        }
-                    }
-
-                    verbSystem.ExecuteVerb(verbSrc, verbId, arguments);
+                } else if (CommandArguments.TryParse(ExpandCommandWingets(arguments), verbInfo.Arguments, typed, out var values, out var invalid)) {
+                    verbSystem.ExecuteVerb(verbSrc, verbId, values);
+                } else {
+                    _sawmill.Info($"Ignoring command with an invalid argument \"{invalid}\": {fullCommand}");
+                    DefaultOutput?.Output(
+                        $"Sorry, the following is not valid: {invalid}\nusage: {CommandArguments.GetUsage(verbInfo)}".Replace("&", "&amp;").Replace("<", "&lt;"),
+                        null);
                 }
 
                 break;
@@ -814,6 +738,23 @@ internal sealed partial class DreamInterfaceManager : IDreamInterfaceManager {
         if (ret is not var (verbId, verbSrc, _))
             return;
         verbSystem.StopRepeatingVerb(verbSrc, verbId);
+    }
+
+    /// <summary>
+    /// Puts the values of any [[element.param]] into a command's arguments: text in quotes, and sizes as two numbers
+    /// </summary>
+    private string ExpandCommandWingets(string arguments) {
+        return Regex.Replace(arguments, @"\[\[(.+?)\]\]", match => {
+            var query = match.Groups[1].Value;
+            if (query.Contains('.') && !query.Contains(" as ")) {
+                int end = match.Index + match.Length;
+                bool isQuoted = match.Index > 0 && arguments[match.Index - 1] == '"' && end < arguments.Length && arguments[end] == '"';
+
+                query += isQuoted ? " as escaped" : " as arg";
+            }
+
+            return HandleEmbeddedWinget(null, $"[[{query}]]", out _);
+        });
     }
 
     public string HandleEmbeddedWinget(string? controlId, string value, out bool hadWinget) {
@@ -1397,7 +1338,14 @@ public interface IDreamInterfaceManager {
 
     public void OpenAlert(string title, string message, string button1, string? button2, string? button3, Action<DreamValueType, object?>? onClose);
     public void Prompt(DreamValueType types, string title, string message, string defaultValue, Action<DreamValueType, object?>? onClose);
-    public void RunCommand(string fullCommand, bool isRepeating = false);
+
+    /// <summary>
+    /// Runs a client command, or a verb with the arguments after its name
+    /// </summary>
+    /// <param name="fullCommand">The command and its arguments</param>
+    /// <param name="isRepeating">Whether to run it every tick, until the key is let go of</param>
+    /// <param name="typed">Whether the player wrote all of it. A text argument then has to start with a quote.</param>
+    public void RunCommand(string fullCommand, bool isRepeating = false, bool typed = false);
     public void StopRepeatingCommand(string command);
     public void WinSet(string? controlId, string winsetParams);
     public string WinGet(string controlId, string queryValue, bool forceJson = false, bool forceSnowflake = false);

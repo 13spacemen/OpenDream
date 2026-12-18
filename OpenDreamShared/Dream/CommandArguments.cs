@@ -1,0 +1,141 @@
+using System;
+using System.Collections.Generic;
+using System.Globalization;
+using System.Linq;
+using System.Text;
+
+namespace OpenDreamShared.Dream;
+
+/// <summary>
+/// Reads the arguments of a verb out of a command, as in <c>say "hello</c>
+/// </summary>
+public static class CommandArguments {
+    /// <param name="text">Everything after the verb's name and the space that follows it</param>
+    /// <param name="verbArgs">The arguments that the verb takes</param>
+    /// <param name="requireQuotes">Whether a text argument must start with a quote. BYOND lets the last one go without.</param>
+    /// <param name="values">The arguments that were given. Can be fewer than the verb takes.</param>
+    /// <param name="invalid">What wasn't understood, when this returns false</param>
+    public static bool TryParse(string text, VerbSystem.VerbArg[] verbArgs, bool requireQuotes, out List<object?> values, out string invalid) {
+        values = new(verbArgs.Length);
+        invalid = string.Empty;
+
+        int pos = 0;
+        for (int i = 0; i < verbArgs.Length; i++) {
+            var types = verbArgs[i].Types;
+            if ((types & DreamValueType.CommandText) != 0) { // Takes all that is left as it is
+                if (pos < text.Length)
+                    values.Add(text[pos..]);
+                return true;
+            }
+
+            SkipSpaces(text, ref pos);
+            if (pos == text.Length)
+                return true;
+
+            if ((types & (DreamValueType.Text | DreamValueType.Message)) != 0) {
+                if (text[pos] == '"') {
+                    values.Add(ReadQuoted(text, ref pos));
+                } else if (i == verbArgs.Length - 1 && !requireQuotes) {
+                    values.Add(Unescape(text[pos..]));
+                    return true;
+                } else {
+                    break;
+                }
+            } else if ((types & DreamValueType.Num) != 0) {
+                var word = text[pos..FindWordEnd(text, pos)];
+                if (!float.TryParse(word, NumberStyles.Float, CultureInfo.InvariantCulture, out var number))
+                    break;
+
+                values.Add(number);
+                pos += word.Length;
+            } else { // TODO: The other types
+                break;
+            }
+
+            if (pos < text.Length) // The space before the next argument
+                pos++;
+        }
+
+        SkipSpaces(text, ref pos);
+        if (pos >= text.Length)
+            return true;
+
+        invalid = text[pos..FindWordEnd(text, pos)];
+        return false;
+    }
+
+    /// <summary>
+    /// How to write a verb's command, as in <c>say "text"</c>
+    /// </summary>
+    public static string GetUsage(VerbSystem.VerbInfo verb) {
+        return string.Join(' ', verb.Arguments.Select(arg => {
+            var usage = "parameter";
+            if ((arg.Types & DreamValueType.CommandText) != 0)
+                usage = "command";
+            else if ((arg.Types & (DreamValueType.Text | DreamValueType.Message)) != 0)
+                usage = "\"text\"";
+            else if ((arg.Types & DreamValueType.Num) != 0)
+                usage = "number";
+
+            return (arg.Types & DreamValueType.Null) != 0 ? $"[{usage}]" : usage;
+        }).Prepend(verb.GetCommandName()));
+    }
+
+    /// <summary>
+    /// Reads text from its opening quote to its closing one, or to the end if it's never closed.
+    /// A quote only closes when a space or the end comes after it. Any other opens another pair inside the text.
+    /// </summary>
+    private static string ReadQuoted(string text, ref int pos) {
+        int start = pos + 1;
+        int depth = 1;
+        for (pos = start; pos < text.Length; pos++) {
+            if (text[pos] == '\\') {
+                pos++;
+            } else if (text[pos] == '"') {
+                if (pos + 1 < text.Length && !IsSpace(text[pos + 1])) {
+                    depth++;
+                } else if (--depth == 0) {
+                    return Unescape(text[start..pos++]);
+                }
+            }
+        }
+
+        pos = text.Length;
+        return Unescape(text[start..]);
+    }
+
+    private static string Unescape(string text) {
+        if (!text.Contains('\\'))
+            return text;
+
+        var result = new StringBuilder(text.Length);
+        for (int i = 0; i < text.Length; i++) {
+            char? escaped = (text[i] != '\\' || i + 1 == text.Length) ? null : text[i + 1] switch {
+                'n' => '\n',
+                't' => '\t',
+                '"' or '\'' or '\\' or '[' => text[i + 1],
+                _ => null
+            };
+
+            result.Append(escaped ?? text[i]);
+            if (escaped != null)
+                i++;
+        }
+
+        return result.ToString();
+    }
+
+    private static void SkipSpaces(string text, ref int pos) {
+        while (pos < text.Length && IsSpace(text[pos]))
+            pos++;
+    }
+
+    private static int FindWordEnd(string text, int pos) {
+        while (pos < text.Length && !IsSpace(text[pos]))
+            pos++;
+
+        return pos;
+    }
+
+    private static bool IsSpace(char c) => c is ' ' or '\t';
+}

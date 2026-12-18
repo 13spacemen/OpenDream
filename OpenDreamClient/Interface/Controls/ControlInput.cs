@@ -26,9 +26,9 @@ internal sealed class ControlInput(ControlDescriptor controlDescriptor, ControlW
 
         var command = InputDescriptor.Command.Value;
         if (command.StartsWith('!')) {
-            InterfaceManager.RunCommand(lineEditEventArgs.Text);
+            InterfaceManager.RunCommand(lineEditEventArgs.Text, typed: true);
         } else {
-            InterfaceManager.RunCommand(command + lineEditEventArgs.Text);
+            InterfaceManager.RunCommand(command + lineEditEventArgs.Text, typed: command.Length == 0);
         }
     }
 
