@@ -33,6 +33,9 @@ public sealed partial class ControlWindow : InterfaceControl {
     /// <summary>The height of BYOND's status bar, which it adds below the size the skin gives a window</summary>
     private const int StatusBarHeight = 19;
 
+    /// <summary>The size in pixels asked of the window system, until it reports the one the window got</summary>
+    private Vector2i? _requestedSize;
+
     private (OSWindow? osWindow, IClydeWindow? clydeWindow) _myWindow;
 
     /// <summary>
@@ -62,7 +65,17 @@ public sealed partial class ControlWindow : InterfaceControl {
         }
 
         // A pane has none, whatever it says: it passes its status on to the window it's in
-        _statusBar.Visible = WindowDescriptor.StatusBar.Value && !WindowDescriptor.IsPane.Value;
+        var showStatusBar = WindowDescriptor.StatusBar.Value && !WindowDescriptor.IsPane.Value;
+        if (showStatusBar != _statusBar.Visible) {
+            _statusBar.Visible = showStatusBar;
+
+            // The window grows or shrinks by the bar, so that its contents keep their size
+            if (_myWindow.osWindow is { ClydeWindow: { } clydeWindow } osWindow) {
+                var size = _requestedSize ?? clydeWindow.Size;
+                var barHeight = (int)(StatusBarHeight * osWindow.UIScale);
+                ResizeWindow(clydeWindow, size with { Y = size.Y + (showStatusBar ? barHeight : -barHeight) });
+            }
+        }
 
         UpdateColors();
 
@@ -160,8 +173,15 @@ public sealed partial class ControlWindow : InterfaceControl {
 
         _myWindow = (window, _myWindow.clydeWindow);
         window.Create();
+        _requestedSize = null;
+        window.ClydeWindow!.Resized += _ => _requestedSize = null;
         UpdateWindowAttributes(_myWindow);
         return window;
+    }
+
+    private void ResizeWindow(IClydeWindow window, Vector2i size) {
+        _requestedSize = size;
+        window.Size = size;
     }
 
     public void RegisterOnClydeWindow(IClydeWindow window) {
@@ -424,7 +444,8 @@ public sealed partial class ControlWindow : InterfaceControl {
     public override bool TryGetProperty(string property, [NotNullWhen(true)] out IDMFProperty? value) {
         switch (property) {
             case "size": // ControlWindow has its own getter for this because it doesn't use SetSize
-                value = new DMFPropertySize(UIElement.Size);
+                // Without the status bar, like the size the window is given
+                value = new DMFPropertySize(UIElement.Size - new Vector2(0, _statusBar.Visible ? StatusBarHeight : 0));
                 return true;
             case "inner-size":
                 value = new DMFPropertySize((int)_canvas.Width, (int)_canvas.Height);
@@ -470,12 +491,12 @@ public sealed partial class ControlWindow : InterfaceControl {
     public override void SetProperty(string property, string value, bool manualWinset = false) {
         switch (property) {
             case "size":
-                if (_myWindow.osWindow is {ClydeWindow: not null}) {
+                if (_myWindow.osWindow is {ClydeWindow: { } clydeWindow}) {
                     var size = new DMFPropertySize(value);
                     var uiScale = _myWindow.osWindow.UIScale;
                     size.X = (int)(size.X * uiScale); // TODO: RT should probably do this itself
                     size.Y = (int)((size.Y + (_statusBar.Visible ? StatusBarHeight : 0)) * uiScale);
-                    _myWindow.osWindow.ClydeWindow.Size = size.Vector;
+                    ResizeWindow(clydeWindow, size.Vector);
                 }
 
                 return;

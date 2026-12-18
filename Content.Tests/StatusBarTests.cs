@@ -110,6 +110,34 @@ public sealed class StatusBarTests : ContentUnitTest {
         Assert.That(IsStatusShown(window, "toolbox"), Is.True);
     }
 
+    /// <summary>
+    /// The size a window is given is that of its contents, whichever comes first, as in BYOND.
+    /// vgstation13's html_interface windows set their size and then turn the status bar off.
+    /// </summary>
+    [TestCase("size=500x300", "statusbar=false", 300)]
+    [TestCase("statusbar=false", "size=500x300", 300)]
+    [TestCase("statusbar=false", "statusbar=false", 480)]
+    [TestCase("size=500x300", "statusbar=true", 319)]
+    public void StatusBarIsNotPartOfTheSize(string first, string second, int expectedHeight) {
+        var (_, window) = CreateWindows();
+        var osWindow = window.CreateWindow();
+        Assert.That(osWindow.SetHeight, Is.EqualTo(499));
+        osWindow.ClydeWindow!.Size = new(640, 499); // A unit test's window opens at its own size
+
+        foreach (var param in new[] { first, second }) {
+            var (property, value) = (param.Split('=')[0], param.Split('=')[1]);
+            window.SetProperty(property, value, manualWinset: true);
+        }
+
+        Assert.That(osWindow.ClydeWindow.Size.Y, Is.EqualTo(expectedHeight));
+
+        // And back on, with or without a size in between
+        window.SetProperty("statusbar", "false", manualWinset: true);
+        window.SetProperty("statusbar", "true", manualWinset: true);
+        Assert.That(osWindow.ClydeWindow.Size.Y, Is.EqualTo(first == second ? 499 : 319));
+        osWindow.Close();
+    }
+
     [Test]
     // What BYOND shows for each of these names
     [TestCase("<b>bold</b> <span class='x'>text</span>", "bold text")]
