@@ -113,6 +113,24 @@ internal sealed partial class MouseInputSystem : SharedMouseInputSystem {
         RaiseNetworkEvent(new MouseMoveEvent(atomRef, CreateClickParams(viewport, relativePos, iconPos)));
     }
 
+    public void HandleMouseWheel(ScalingViewport viewport, GUIMouseWheelEventArgs args, string controlId) {
+        if (_replaySystem.Replaying)
+            return;
+
+        // BYOND passes on what Windows counts: 120 for each notch, and less for a wheel or touchpad that scrolls smoothly
+        var delta = (Vector2i)Vector2.Round(args.Delta * 120f);
+        if (delta == Vector2i.Zero)
+            return;
+
+        // Sent whatever is under the mouse, as /client/MouseWheel() is called for anything, or for nothing
+        var underMouse = GetAtomUnderMouse(viewport, args.RelativePixelPosition, args.GlobalPixelPosition);
+        var position = CreateClickParams(viewport, args.RelativePixelPosition, underMouse?.IconPosition ?? Vector2i.Zero);
+        var clickParams = new ClickParams(position.ScreenLoc, false, false, _inputManager.IsKeyDown(Keyboard.Key.Shift),
+            _inputManager.IsKeyDown(Keyboard.Key.Control), _inputManager.IsKeyDown(Keyboard.Key.Alt), position.IconX, position.IconY);
+
+        RaiseNetworkEvent(new MouseWheelEvent(underMouse?.Atom, delta, controlId, clickParams));
+    }
+
     public (ClientObjectReference Atom, Vector2i IconPosition, bool IsScreen)? GetAtomUnderMouse(ScalingViewport viewport, Vector2 relativePos, ScreenCoordinates globalPos) {
         _dreamViewOverlay ??= _overlayManager.GetOverlay<DreamViewOverlay>();
         if(_dreamViewOverlay.MouseMap == null)

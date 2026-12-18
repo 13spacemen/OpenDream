@@ -85,7 +85,6 @@
 		set opendream_unimplemented = TRUE
 
 	proc/MouseWheel(delta_x,delta_y,location,control,params)
-		set opendream_unimplemented = TRUE
 
 	proc/Entered(atom/movable/Obj, atom/OldLoc)
 	proc/Exited(atom/movable/Obj, atom/newloc)

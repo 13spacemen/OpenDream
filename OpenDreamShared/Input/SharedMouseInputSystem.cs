@@ -1,5 +1,6 @@
 ﻿using Robust.Shared.Analyzers;
 using Robust.Shared.GameObjects;
+using Robust.Shared.Maths;
 using Robust.Shared.Serialization;
 using System;
 using OpenDreamShared.Dream;
@@ -62,6 +63,18 @@ public class SharedMouseInputSystem : EntitySystem {
     [Serializable, NetSerializable]
     public sealed class MouseMoveEvent(ClientObjectReference atom, ClickParams clickParams) : EntityEventArgs, IAtomMouseEvent {
         public ClientObjectReference Atom = atom;
+        public ClickParams Params { get; } = clickParams;
+    }
+
+    /// <param name="atom">What's under the mouse, if anything</param>
+    /// <param name="delta">How far the wheel turned, 120 for a notch. Positive is right and up.</param>
+    /// <param name="controlId">The map control, as in "mapwindow.map"</param>
+    /// <param name="clickParams">Where the mouse is, and the modifier keys held</param>
+    [Serializable, NetSerializable]
+    public sealed class MouseWheelEvent(ClientObjectReference? atom, Vector2i delta, string controlId, ClickParams clickParams) : EntityEventArgs, IAtomMouseEvent {
+        public ClientObjectReference? Atom = atom;
+        public Vector2i Delta = delta;
+        public string ControlId = controlId;
         public ClickParams Params { get; } = clickParams;
     }
 }
