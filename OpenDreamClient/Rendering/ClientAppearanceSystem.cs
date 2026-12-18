@@ -1,5 +1,6 @@
 ﻿using System.Diagnostics.CodeAnalysis;
 using OpenDreamClient.Interface;
+using OpenDreamClient.Interface.Html;
 using OpenDreamShared.Dream;
 using SharedAppearanceSystem = OpenDreamShared.Rendering.SharedAppearanceSystem;
 using Robust.Client.GameObjects;
@@ -72,6 +73,7 @@ internal sealed partial class ClientAppearanceSystem : SharedAppearanceSystem {
     [Dependency] private IGameTiming _gameTiming = default!;
     [Dependency] private IClyde _clyde = default!;
     [Dependency] private DMISpriteSystem _spriteSystem = default!;
+    [Dependency] private ClientImagesSystem _imagesSystem = default!;
     [Dependency] private IPlayerManager _playerManager = default!;
     [Dependency] private SharedMapSystem _mapManager = default!;
     [Dependency] private MapSystem _mapSystem = default!;
@@ -437,6 +439,35 @@ internal sealed partial class ClientAppearanceSystem : SharedAppearanceSystem {
         }
 
         return "<unknown>";
+    }
+
+    /// <summary>
+    /// What a window's status bar shows when the mouse is over an atom: its name, as plain text.
+    /// The name is part of the appearance, so this takes nothing from the server.
+    /// </summary>
+    public string GetStatusText(ClientObjectReference reference) {
+        if (!TryGetAppearance(reference, out var appearance))
+            return string.Empty;
+
+        var name = GetOverridingImageName(reference) ?? appearance.Name;
+        return HtmlParser.GetPlainText(StringFormatDecoder.RemoveFormatting(name));
+    }
+
+    /// <summary>
+    /// The name of the image that replaces this atom's looks (image.override). As in BYOND it replaces the name too, if it has one.
+    /// </summary>
+    private string? GetOverridingImageName(ClientObjectReference reference) {
+        var entity = reference.Type == ClientObjectReference.RefType.Entity ? _entityManager.GetEntity(reference.Entity) : EntityUid.Invalid;
+        if (!_imagesSystem.TryGetClientImages(entity, new(reference.TurfX, reference.TurfY, reference.TurfZ), out var images))
+            return null;
+
+        string? name = null;
+        foreach (var image in images) { // The last one is the one that's drawn
+            if (_entityManager.TryGetComponent(_entityManager.GetEntity(image), out DMISpriteComponent? sprite) && sprite.Icon.Appearance is {Override: true} appearance)
+                name = appearance.Name;
+        }
+
+        return string.IsNullOrEmpty(name) ? null : name;
     }
 
     public Flick? GetTurfFlick(int x, int y, int z) {
