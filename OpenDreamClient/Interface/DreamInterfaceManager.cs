@@ -3,6 +3,7 @@ using System.Text;
 using System.Globalization;
 using OpenDreamShared;
 using OpenDreamShared.Network.Messages;
+using OpenDreamClient.Input;
 using OpenDreamClient.Interface.Controls;
 using OpenDreamShared.Interface.Descriptors;
 using OpenDreamShared.Interface.DMF;
@@ -501,12 +502,18 @@ internal sealed partial class DreamInterfaceManager : IDreamInterfaceManager {
         ShowPopupMenus = showPopupMenus;
         if (cursorResource != 0)
             _dreamResource.LoadResourceAsync<DMIResource>(cursorResource, resource => {
-                //TODO should trigger a cursor update immediately
                 Cursors = new(_clyde, resource);
+                OnCursorsChanged();
             });
         else {
             Cursors = new(_clyde); //reset to default
+            OnCursorsChanged();
         }
+    }
+
+    private void OnCursorsChanged() {
+        if (_entitySystemManager.TryGetEntitySystem(out MouseInputSystem? mouseInput))
+            mouseInput.RefreshMouseCursor();
     }
 
     private void ShowPrompt(PromptWindow prompt) {
@@ -1349,10 +1356,8 @@ public sealed class CursorHolder(IClyde clyde) {
     public readonly bool AllStateSet;
 
     public CursorHolder(IClyde clyde, DMIResource resource) : this(clyde) {
-        var allCursor = resource.GetStateAsImage(clyde, "all");
-
-        if (allCursor is not null) { //all overrides all possible states
-            BaseCursor = allCursor;
+        if (resource.Description.States.ContainsKey("all")) { //all overrides all possible states
+            BaseCursor = resource.GetStateAsImage(clyde, "all");
             DragCursor = BaseCursor;
             DropCursor = BaseCursor;
             OverCursor = BaseCursor;

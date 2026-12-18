@@ -787,6 +787,15 @@ public sealed partial class AtomManager {
             if (def.TryGetProc("MouseWheel", out var mouseWheelProc) && mouseWheelProc is DMProc {Bytecode.Length: > 0})
                 mouseEvents |= AtomMouseEvents.Wheel;
 
+            // An override of one of these on /client gets called for every atom
+            var clientDef = _objectTree.Client.ObjectDefinition;
+            if (clientDef.TryGetProc("MouseDown", out mouseDownProc) && mouseDownProc.SuperProc != null)
+                mouseEvents |= AtomMouseEvents.Down;
+            if (clientDef.TryGetProc("MouseUp", out mouseUpProc) && mouseUpProc.SuperProc != null)
+                mouseEvents |= AtomMouseEvents.Up;
+            if (clientDef.TryGetProc("MouseDrag", out mouseDragProc) && mouseDragProc.SuperProc != null)
+                mouseEvents |= AtomMouseEvents.Drag;
+
             _enabledMouseEvents.Add(atom.ObjectDefinition, mouseEvents);
         }
 
