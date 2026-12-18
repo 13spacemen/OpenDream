@@ -15,6 +15,9 @@
     <PackageReference Include="SpaceWizards.Sodium" />
     <PackageReference Include="SixLabors.ImageSharp" />
   </ItemGroup>
+  <ItemGroup>
+    <InternalsVisibleTo Include="Content.Tests" />
+  </ItemGroup>
 
   <Import Project="..\RobustToolbox\Imports\Lidgren.props" />
   <Import Project="..\RobustToolbox\Imports\Client.props" />

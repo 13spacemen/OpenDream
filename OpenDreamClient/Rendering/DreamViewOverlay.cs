@@ -304,11 +304,7 @@ internal sealed partial class DreamViewOverlay : Overlay {
         current.BlendMode = icon.Appearance.BlendMode;
         current.Flick = flick;
 
-        Matrix3x2 iconAppearanceTransformMatrix = new Matrix3x2(
-            icon.Appearance.Transform[0], icon.Appearance.Transform[1],
-            icon.Appearance.Transform[2], icon.Appearance.Transform[3],
-            icon.Appearance.Transform[4], icon.Appearance.Transform[5]
-        );
+        Matrix3x2 iconAppearanceTransformMatrix = CreateTransformMatrix(icon.Appearance.Transform);
 
         if (parentIcon != null) {
             if(isVisChild) {
@@ -1123,6 +1119,11 @@ internal sealed partial class DreamViewOverlay : Overlay {
         // RT flips the texture when doing a RenderInRenderTarget(), so we use _flipMatrix to reverse it
         // We must also handle translations here, since RT applies its own transform in an unexpected order
         return FlipMatrix * Matrix3x2.CreateTranslation(renderPosition.X, renderTargetSize.Y - renderPosition.Y);
+    }
+
+    /// <param name="transform">An appearance's transform, in [a,d,b,e,c,f] order</param>
+    public static Matrix3x2 CreateTransformMatrix(float[] transform) {
+        return new(transform[0], transform[1], transform[2], transform[3], transform[4], transform[5]);
     }
 
     /// <summary>
