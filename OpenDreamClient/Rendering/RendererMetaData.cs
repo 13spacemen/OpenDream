@@ -30,6 +30,12 @@ internal sealed class RendererMetaData : IComparable<RendererMetaData> {
     public MouseOpacity MouseOpacity;
     public AtomDirection? InheritedDir; //shown instead of its own dir (VIS_INHERIT_DIR)
     public Texture? TextureOverride;
+
+    /// <summary>
+    /// For a plane master with a color matrix: how much of each pixel its plane's sprites cover
+    /// </summary>
+    public Texture? PlaneCoverage;
+
     public string? Maptext;
     public Vector2i? MaptextSize;
     public ParticleSystem? Particles;
@@ -274,6 +280,7 @@ internal sealed class RendererMetaData : IComparable<RendererMetaData> {
         WithoutFilters = false;
         ShadowMasked = false;
         ShowsLightmap = false;
+        PlaneCoverage = null;
         Kind3D = View3DKind.None;
         Box3D = View3DBox.Wall;
         HalfCorner3D = AtomDirection.None;

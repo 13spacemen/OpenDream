@@ -107,6 +107,8 @@ internal sealed partial class DreamViewOverlay : Overlay {
             KeepTogether = "keep_together",
             Light = "light",
             Lightmap = "lightmap",
+            PlaneColorMatrix = "plane_color_matrix",
+            PlaneCoverage = "plane_coverage",
             ShadowComposite = "shadow_composite",
             Silhouette = "silhouette";
     }
@@ -150,6 +152,7 @@ internal sealed partial class DreamViewOverlay : Overlay {
             shader.SetParameter("isPlaneMaster", false);
         }
 
+        InitPlaneColors();
         InitShadows();
         InitLights();
         InitView3D();
@@ -627,6 +630,8 @@ internal sealed partial class DreamViewOverlay : Overlay {
         DreamIcon? icon = iconMetaData.MainIcon;
         if (icon == null)
             return;
+        if (_drawingCoverage && !CoversPlane(iconMetaData.BlendMode))
+            return;
 
         //KEEP_TOGETHER groups
         if (iconMetaData.KeepTogetherGroup?.Count > 0) {
@@ -656,13 +661,14 @@ internal sealed partial class DreamViewOverlay : Overlay {
         Color colorToApply = iconMetaData.ColorToApply;
         colorToApply.A *= iconMetaData.AlphaToApply;
 
+        var shader = _drawingCoverage ? _planeCoverageInstance : GetBlendAndColorShader(iconMetaData, ignoreColor: true);
         DrawSpriteQuad(handle, frame, frame.Size,
             CalculateDrawingMatrix(iconMetaData.TransformToApply, pixelPosition, frame.Size, renderTargetSize),
-            colorToApply, iconMetaData, renderTargetSize, GetBlendAndColorShader(iconMetaData, ignoreColor: true), project3D);
+            colorToApply, iconMetaData, renderTargetSize, shader, project3D);
 
         if (iconMetaData.Particles is not null) {
             FlushView3D(handle);
-            handle.UseShader(GetBlendAndColorShader(iconMetaData, ignoreColor: true));
+            handle.UseShader(_drawingCoverage ? _planeCoverageInstance : GetBlendAndColorShader(iconMetaData, ignoreColor: true));
 
             var particlesMatrix = CalculateDrawingMatrix(iconMetaData.TransformToApply, pixelPosition, iconMetaData.Particles.RenderSize, renderTargetSize);
             if (project3D && View3DActive && iconMetaData.Kind3D != View3DKind.None)

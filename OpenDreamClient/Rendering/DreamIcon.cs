@@ -658,7 +658,9 @@ internal sealed class DreamIcon(RenderTargetPool renderTargetPool, IDreamInterfa
             //also because blend mode is none, we don't need to clear
             var colorMatrix = iconMetaData.ColorMatrixToApply;
 
-            ShaderInstance colorShader = DreamViewOverlay.ColorInstance.Duplicate();
+            ShaderInstance colorShader = iconMetaData.PlaneCoverage != null
+                ? viewOverlay.GetPlaneColorShader(iconMetaData)
+                : DreamViewOverlay.ColorInstance.Duplicate();
             colorShader.SetParameter("colorMatrix", colorMatrix.GetMatrix4());
             colorShader.SetParameter("offsetVector", colorMatrix.GetOffsetVector());
             colorShader.SetParameter("isPlaneMaster",iconMetaData.IsPlaneMaster);

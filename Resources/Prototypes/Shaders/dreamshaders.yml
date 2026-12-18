@@ -38,6 +38,17 @@
   kind: source
   path: "/Shaders/blockcolor.swsl"
 
+# A plane master's color matrix
+- type: shader
+  id: plane_coverage
+  kind: source
+  path: "/Shaders/planecoverage.swsl"
+
+- type: shader
+  id: plane_color_matrix
+  kind: source
+  path: "/Shaders/planecolormatrix.swsl"
+
 # The 3D view's lighting on what stands up
 - type: shader
   id: silhouette
