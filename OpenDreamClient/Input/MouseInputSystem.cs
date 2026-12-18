@@ -37,6 +37,7 @@ internal sealed partial class MouseInputSystem : SharedMouseInputSystem {
     private ContextMenuPopup _contextMenu = default!;
     private EntityClickInformation? _selectedEntity;
     private (ScalingViewport Viewport, ClientObjectReference? Over)? _lastCursor;
+    private uint _lastSequence;
 
     private sealed class EntityClickInformation(ClientObjectReference atom, ScreenCoordinates initialMousePos, ClickParams clickParams, string controlId) {
         public readonly ClientObjectReference Atom = atom;
@@ -88,7 +89,7 @@ internal sealed partial class MouseInputSystem : SharedMouseInputSystem {
 
         var pressed = _selectedEntity.ClickParams;
         var dragParams = CreateClickParams(viewport, args.RelativePixelPosition, iconPos, pressed.Right, pressed.Middle);
-        RaiseNetworkEvent(new AtomDraggedEvent(_selectedEntity.Atom, _selectedEntity.ControlId,
+        RaiseNetworkEventInOrder(new AtomDraggedEvent(_selectedEntity.Atom, _selectedEntity.ControlId,
             GetMouseOver(viewport, args.RelativePixelPosition, overAtom, dragParams, controlId), false));
     }
 
@@ -232,7 +233,7 @@ internal sealed partial class MouseInputSystem : SharedMouseInputSystem {
         _selectedEntity = new(atom, args.PointerLocation, clickParams, controlId);
         _lastCursor = (viewport, atom);
         if (!_replaySystem.Replaying)
-            RaiseNetworkEvent(new AtomPressedEvent(atom, controlId, clickParams));
+            RaiseNetworkEventInOrder(new AtomPressedEvent(atom, controlId, clickParams));
 
         return true;
     }
@@ -251,9 +252,9 @@ internal sealed partial class MouseInputSystem : SharedMouseInputSystem {
             if (!isDrag)
                 _replaySystem.AtomClicked(_selectedEntity.Atom);
         } else if (!isDrag) {
-            RaiseNetworkEvent(new AtomClickedEvent(_selectedEntity.Atom, _selectedEntity.ClickParams, release));
+            RaiseNetworkEventInOrder(new AtomClickedEvent(_selectedEntity.Atom, _selectedEntity.ClickParams, release));
         } else {
-            RaiseNetworkEvent(new AtomDraggedEvent(_selectedEntity.Atom, _selectedEntity.ControlId, release, true));
+            RaiseNetworkEventInOrder(new AtomDraggedEvent(_selectedEntity.Atom, _selectedEntity.ControlId, release, true));
         }
 
         _selectedEntity = null;
@@ -350,6 +351,14 @@ internal sealed partial class MouseInputSystem : SharedMouseInputSystem {
 
         // TODO: Take icon transformations into account for iconPos
         return new(screenLoc, false, false, false, false, false, iconPos.X, iconPos.Y);
+    }
+
+    /// <summary>
+    /// Raises an event that the server has to handle in the order it was raised in.
+    /// The server sorts the events of a tick by their sequence number, and those without one can end up in any order.
+    /// </summary>
+    private void RaiseNetworkEventInOrder(EntityEventArgs message) {
+        EntityManager.EntityNetManager?.SendSystemNetworkMessage(message, ++_lastSequence);
     }
 
     private bool HasMouseEventEnabled(ClientObjectReference atomRef, AtomMouseEvents mouseEvent) {
