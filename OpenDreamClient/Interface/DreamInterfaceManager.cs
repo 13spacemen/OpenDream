@@ -986,7 +986,8 @@ internal sealed partial class DreamInterfaceManager : IDreamInterfaceManager {
             return;
         }
 
-        attributes["id"] = controlId;
+        var id = DMFParser.GetIdInWindow(controlId);
+        attributes["id"] = id;
         var childDescriptor = parent.ElementDescriptor.CreateChildDescriptor(_serializationManager, attributes);
         if (childDescriptor == null) {
             // Otherwise a later browse() to this id quietly opens a popup window instead
@@ -995,6 +996,10 @@ internal sealed partial class DreamInterfaceManager : IDreamInterfaceManager {
         }
 
         parent.AddChild(childDescriptor);
+
+        // It's placed in the window as it is now, not at its size in the skin
+        if (parent is ControlWindow window && window.ChildControls.LastOrDefault(child => child.Id.Value == id) is { } control)
+            window.UpdateAnchorPosition(control);
     }
 
     public string WinGet(string controlId, string queryValue, bool forceJson = false, bool forceSnowflake = false) {

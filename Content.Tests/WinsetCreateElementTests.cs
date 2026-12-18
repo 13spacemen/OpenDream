@@ -58,6 +58,14 @@ public sealed class WinsetCreateElementTests : ContentUnitTest {
         Assert.That(descriptor!.Type.Value, Is.EqualTo("BROWSER"));
     }
 
+    // vgstation13's RPD makes its browser as "window.browser", and then sends its page to that
+    [TestCase("browser", "browser")]
+    [TestCase("browser_[0x210039a0].browser", "browser")]
+    [TestCase("mapwindow.tooltip123", "tooltip123")]
+    public void WindowIsNotPartOfTheId(string controlId, string expected) {
+        Assert.That(DMFParser.GetIdInWindow(controlId), Is.EqualTo(expected));
+    }
+
     /// <summary>
     /// A global winset's parameters, read the way the client's winset reads them
     /// </summary>
