@@ -237,17 +237,28 @@ public sealed class DreamAssocList(DreamObjectDefinition aListDef, int size) : D
     }
 
     public override DreamValue OperatorCombine(DreamValue b, DMProcState state) {
-        return OperatorAppend(b);
+        return Append(b, replaceValues: false);
     }
 
     public override DreamValue OperatorAppend(DreamValue b) {
-        if (b.TryGetValueAsIDreamList(out var bList)) {
-            foreach (var pair in bList.EnumeratePairs()) {
-                if (ElementHasAssociation(pair.Key)) {
-                    continue;
-                }
+        return Append(b, replaceValues: true);
+    }
 
-                Set(pair.Key, pair.Value);
+    /// <param name="b">The list or alist whose keys and values to add, or a single key</param>
+    /// <param name="replaceValues">Whether a list's values replace those of keys that are here already. An alist's never do, as in BYOND.</param>
+    private DreamValue Append(DreamValue b, bool replaceValues) {
+        if (b.TryGetValueAsIDreamList(out var bList)) {
+            replaceValues &= bList is DreamList;
+
+            // A copy of the keys: releasing a replaced value can run a Del() that changes the lists.
+            // Not EnumeratePairs(), which doesn't see what's in contents and other lists kept by the engine.
+            foreach (var key in bList.GetKeys()) {
+                var hasValue = bList.ElementHasAssociation(key);
+                if (ElementHasAssociation(key) && !(replaceValues && hasValue))
+                    continue;
+
+                using var value = hasValue ? bList.GetElement(key) : DreamValue.Null;
+                Set(key, value);
             }
         } else {
             Add(b);

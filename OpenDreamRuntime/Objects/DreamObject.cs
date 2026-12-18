@@ -392,9 +392,9 @@ public class DreamObject {
             }
         }
 
-        if (char.IsWhiteSpace(str[0])) // NOTE: This might result in slightly different behaviour (since C# may be more unicode-friendly about what "whitespace" means)
-            return true;
-        return char.IsUpper(str[0]);
+        // Only a lowercase letter makes a name improper. "12:01" and "(tick)" get no article.
+        // BYOND counts a letter as lowercase if it has an uppercase form, so not \u00DF.
+        return char.ToUpperInvariant(str[0]) == str[0];
     }
 
     public static bool StringStartsWithVowel(string str) {
@@ -411,18 +411,18 @@ public class DreamObject {
     /// </summary>
     /// <param name="article">The article to apply.</param>
     /// <param name="name">The raw name (optionally with propriety code) to apply the article to.</param>
-    /// <param name="gender">The gender of the atom, or null if not an atom.</param>
+    /// <param name="gender">The gender of the object, or null if it has none.</param>
+    /// <param name="isAtom">Whether the name is an atom's. A datum gets no article unless a macro asks for one, even if it has a gender.</param>
     /// <returns></returns>
-    public static string GetArticle(StringFormatEncoder.FormatSuffix article, string name, string? gender) {
+    public static string GetArticle(StringFormatEncoder.FormatSuffix article, string name, string? gender, bool isAtom) {
         bool isProper = StringIsProper(name);
         name = StringFormatDecoder.RemoveFormatting(name);
         return (isProper, article, gender) switch {
             // If proper: always nothing.
             (true, _, _) => "",
-            // Default: genderless datums are nothing, atoms are \the.
+            // Default: datums (including images) are nothing, atoms are \the.
             // Lowercase chosen because `json_encode` acts this way.
-            (false, StringFormatEncoder.FormatSuffix.StringifyWithArticle, null) => "",
-            (false, StringFormatEncoder.FormatSuffix.StringifyWithArticle, _) => "the ",
+            (false, StringFormatEncoder.FormatSuffix.StringifyWithArticle, _) => isAtom ? "the " : "",
             // \The
             (false, StringFormatEncoder.FormatSuffix.UpperDefiniteArticle, _) => "The ",
             // \the
@@ -438,7 +438,7 @@ public class DreamObject {
     }
 
     public string GetArticle(StringFormatEncoder.FormatSuffix article, ProcState? state = null) {
-        return GetArticle(article, GetRawName(state), GetGender());
+        return GetArticle(article, GetRawName(state), GetGender(), this is DreamObjectAtom);
     }
 
     /// <summary>
@@ -446,7 +446,7 @@ public class DreamObject {
     /// </summary>
     public virtual string GetDisplayName(StringFormatEncoder.FormatSuffix? article = null, ProcState? state = null) {
         var name = GetRawName(state);
-        var articleStr = article is { } article2 ? GetArticle(article2, name, GetGender()) : "";
+        var articleStr = article is { } article2 ? GetArticle(article2, name, GetGender(), this is DreamObjectAtom) : "";
         return $"{articleStr}{StringFormatDecoder.RemoveFormatting(name)}";
     }
 

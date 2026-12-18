@@ -14,10 +14,27 @@
 	F = filter(type="color", color="#ff0000")
 	var/list/color_matrix = F.color
 	ASSERT(color_matrix ~= list(1,0,0,0, 0,0,0,0, 0,0,0,0, 0,0,0,1, 0,0,0,0))
+	F.color = null
+	color_matrix = F.color
+	ASSERT(color_matrix ~= list(1,0,0,0, 0,1,0,0, 0,0,1,0, 0,0,0,1, 0,0,0,0))
 
 	F = filter(type="layer", transform=matrix(2, 0, 3, 0, 4, 5))
 	var/matrix/M = F:transform
 	ASSERT(M.a == 2 && M.c == 3 && M.e == 4 && M.f == 5)
+
+	// A layer filter's color is a matrix too, whatever it's given
+	F = filter(type="layer", color=list(-1,0,0, 0,-0.5,0, 0,0,-0.25, 1,0.5,0.25))
+	color_matrix = F.color
+	ASSERT(color_matrix ~= list(-1,0,0,0, 0,-0.5,0,0, 0,0,-0.25,0, 0,0,0,1, 1,0.5,0.25,0))
+	F = filter(type="layer", color="#ff0000")
+	color_matrix = F.color
+	ASSERT(color_matrix ~= list(1,0,0,0, 0,0,0,0, 0,0,0,0, 0,0,0,1, 0,0,0,0))
+	F.color = null
+	color_matrix = F.color
+	ASSERT(color_matrix ~= list(1,0,0,0, 0,1,0,0, 0,0,1,0, 0,0,0,1, 0,0,0,0))
+	F = filter(type="layer")
+	color_matrix = F.color
+	ASSERT(color_matrix ~= list(1,0,0,0, 0,1,0,0, 0,0,1,0, 0,0,0,1, 0,0,0,0))
 
 	// A standalone filter can be written
 	F = filter(type="blur", size=1)
