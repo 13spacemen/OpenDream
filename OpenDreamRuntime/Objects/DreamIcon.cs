@@ -217,10 +217,25 @@ public sealed class DreamIcon(DreamManager dreamManager, DreamResourceManager re
     /// Resize every frame to the given size when the icon is next generated
     /// </summary>
     public void Scale(int width, int height) {
+        // What was drawn on the icon so far is resized with it
+        if (_operations.Count > 0)
+            BakeOperations();
+
         Width = width;
         Height = height;
         _cachedDMI = null;
         _recipe = _recipe?.Append(new ScaleStep(width, height));
+    }
+
+    /// <summary>
+    /// Draw the operations so far into the frames, so a later change to the icon's size applies to their result
+    /// </summary>
+    private void BakeOperations() {
+        var baked = GenerateDMI();
+
+        _states.Clear();
+        _operations.Clear();
+        _pendingStates = baked;
     }
 
     /// <summary>

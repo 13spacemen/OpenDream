@@ -173,6 +173,8 @@ public static class DreamFilterHelpers {
         }
 
         if (fieldType == typeof(ColorMatrix)) {
+            if (value.IsNull)
+                return ColorMatrix.Identity;
             if (value.TryGetValueAsString(out var maybeColorString)) {
                 if (ColorHelpers.TryParseColor(maybeColorString, out Color basicColor))
                     return new ColorMatrix(basicColor);
