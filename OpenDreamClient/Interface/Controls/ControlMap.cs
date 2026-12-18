@@ -109,6 +109,7 @@ public sealed partial class ControlMap(ControlDescriptor controlDescriptor, Cont
         Viewport.OnKeyBindUp += OnViewportKeyBindEvent;
         Viewport.OnMouseMove += OnViewportMouseMoveEvent;
         Viewport.OnMouseExited += OnViewportMouseExitedEvent;
+        Viewport.OnMouseWheel += OnViewportMouseWheelEvent;
         Viewport.OnVisibilityChanged += (args) => {
             if (args.Visible) {
                 OnShowEvent();
@@ -166,6 +167,15 @@ public sealed partial class ControlMap(ControlDescriptor controlDescriptor, Cont
 
     private void OnViewportMouseExitedEvent(GUIMouseHoverEventArgs e) {
         UpdateAtomUnderMouse(null, Vector2.Zero, Vector2i.Zero);
+    }
+
+    private void OnViewportMouseWheelEvent(GUIMouseWheelEventArgs e) {
+        if (SecondaryView != null)
+            return;
+
+        _entitySystemManager.Resolve(ref _mouseInput);
+        _mouseInput.HandleMouseWheel(Viewport, e, Window != null ? $"{Window.Id.Value}.{Id.Value}" : Id.Value);
+        e.Handle();
     }
 
     public void OnShowEvent() {

@@ -173,8 +173,7 @@
 		object.MouseUp(location,control,params)
 
 	proc/MouseWheel(atom/object,delta_x,delta_y,location,control,params)
-		set opendream_unimplemented = TRUE
-		object.MouseWheel(delta_x,delta_y,location,control,params)
+		object?.MouseWheel(delta_x,delta_y,location,control,params)
 
 	proc/IsByondMember()
 		set opendream_unsupported = "OpenDream has no premium tier."

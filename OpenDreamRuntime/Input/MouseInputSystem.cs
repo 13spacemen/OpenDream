@@ -26,6 +26,7 @@ internal sealed partial class MouseInputSystem : SharedMouseInputSystem {
         SubscribeNetworkEvent<MouseEnteredEvent>(OnMouseEntered);
         SubscribeNetworkEvent<MouseExitedEvent>(OnMouseExited);
         SubscribeNetworkEvent<MouseMoveEvent>(OnMouseMove);
+        SubscribeNetworkEvent<MouseWheelEvent>(OnMouseWheel);
     }
 
     private void OnAtomClicked(AtomClickedEvent e, EntitySessionEventArgs sessionEvent) {
@@ -120,6 +121,56 @@ internal sealed partial class MouseInputSystem : SharedMouseInputSystem {
             loc,
             DreamValue.Null,
             new DreamValue(ConstructClickParams(e.Params))).Dispose();
+    }
+
+    private void OnMouseWheel(MouseWheelEvent e, EntitySessionEventArgs sessionEvent) {
+        var connection = _dreamManager.GetConnectionBySession(sessionEvent.SenderSession);
+        var atom = e.Atom != null
+            ? _dreamManager.GetFromClientReference(connection, e.Atom.Value) as DreamObjectAtom
+            : null;
+
+        if (atom == null) { // BYOND still calls it, with only the delta and the modifier keys
+            connection.Client?.SpawnProc("MouseWheel", usr: connection.Mob,
+                DreamValue.Null,
+                new DreamValue(e.Delta.X),
+                new DreamValue(e.Delta.Y),
+                DreamValue.Null,
+                DreamValue.Null,
+                new DreamValue(ConstructWheelParams(e.Params, false))).Dispose();
+            return;
+        }
+
+        var position = _atomManager.GetAtomPosition(atom);
+        _mapManager.TryGetTurfAt((position.X, position.Y), position.Z, out var turf);
+
+        connection.Client?.SpawnProc("MouseWheel", usr: connection.Mob,
+            new DreamValue(atom),
+            new DreamValue(e.Delta.X),
+            new DreamValue(e.Delta.Y),
+            new DreamValue(turf),
+            new DreamValue(e.ControlId),
+            new DreamValue(ConstructWheelParams(e.Params, true))).Dispose();
+    }
+
+    /// <summary>
+    /// The params of a turn of the mouse wheel, which has no mouse button in them
+    /// </summary>
+    private static string ConstructWheelParams(ClickParams clickParams, bool withPosition) {
+        List<string> wheelParams = new(6);
+
+        if (withPosition) {
+            wheelParams.Add($"icon-x={clickParams.IconX}");
+            wheelParams.Add($"icon-y={clickParams.IconY}");
+        }
+
+        if (clickParams.Ctrl) wheelParams.Add("ctrl=1");
+        if (clickParams.Shift) wheelParams.Add("shift=1");
+        if (clickParams.Alt) wheelParams.Add("alt=1");
+
+        if (withPosition)
+            wheelParams.Add($"screen-loc={clickParams.ScreenLoc.ToCoordinates()}");
+
+        return string.Join(';', wheelParams);
     }
 
     private void HandleAtomClick(IAtomMouseEvent e, DreamObjectAtom atom, EntitySessionEventArgs sessionEvent) {
