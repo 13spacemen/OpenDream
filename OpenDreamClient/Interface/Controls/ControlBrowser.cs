@@ -10,6 +10,7 @@ using Robust.Client.Graphics;
 using Robust.Client.UserInterface;
 using Robust.Client.UserInterface.Controls;
 using Robust.Client.WebView;
+using Robust.Shared.Asynchronous;
 using Robust.Shared.Console;
 using Robust.Shared.ContentPack;
 using Robust.Shared.Network;
@@ -36,6 +37,7 @@ internal sealed partial class ControlBrowser : InterfaceControl {
     [Dependency] private IClientNetManager _netManager = default!;
     [Dependency] private IDreamResourceManager _dreamResource = default!;
     [Dependency] private IClyde _clyde = default!;
+    [Dependency] private ITaskManager _taskManager = default!;
 
     private readonly ISawmill _sawmill = Logger.GetSawmill("opendream.browser");
 
@@ -92,10 +94,74 @@ internal sealed partial class ControlBrowser : InterfaceControl {
         }
 
         // Insert the values directly into JS and execute it (what could go wrong??)
-        _webView.ExecuteJavaScript($"{jsFunction}({string.Join(",", parts)})");
+        var script = $"{jsFunction}({string.Join(",", parts)})";
+        if (_waitingForPage != null)
+            _waitingForPage.Add(script);
+        else
+            _webView.ExecuteJavaScript(script);
     }
 
+    /// <summary>
+    /// What output() sent since the last browse(), until that page has loaded. Null once it has.
+    /// A page that is still on its way can't run anything. BYOND gives an open browser's new page what came after browse() too.
+    /// </summary>
+    private List<string>? _waitingForPage;
+
+    /// <summary>
+    /// The page on its way to this browser. Null once a script from here has reached it.
+    /// </summary>
+    private string? _loadingPage;
+
+    /// <summary>
+    /// The pages that browse() replaced while they were on their way. They can still report in for a moment.
+    /// </summary>
+    private readonly HashSet<string> _replacedPages = new();
+
+    /// <param name="canRunScripts">Whether a script from here has reached the page, see <see cref="PageLoadedScript"/></param>
+    private void OnPageLoaded(string page, bool canRunScripts) {
+        if (_isShutDown || _replacedPages.Contains(page))
+            return;
+
+        if (!canRunScripts) {
+            _loadingPage = page; // Not always the one browse() sent: that one may have moved on to another
+            _webView.ExecuteJavaScript("window.opendreamPageReached && opendreamPageReached()");
+            return;
+        }
+
+        _loadingPage = null;
+        _replacedPages.Clear();
+        if (_waitingForPage == null)
+            return;
+
+        var scripts = _waitingForPage;
+        _waitingForPage = null;
+        foreach (var script in scripts)
+            _webView.ExecuteJavaScript(script);
+    }
+
+    private const string PageLoadedRequestPath = "/opendream-page-loaded/";
+
+    /// <summary>
+    /// Says when a page's own scripts have run, so it can take output(), see <see cref="OnPageLoaded"/>.
+    /// For a moment after that CEF still gives scripts to the page before it. So the page says it again until one
+    /// reaches it, and then says that.
+    /// </summary>
+    private const string PageLoadedScript = "<script>if (window === top) document.addEventListener('DOMContentLoaded', function () {" +
+        "var url = '" + PageLoadedRequestPath + "' + location.pathname.slice(1), tries = 0;" +
+        "function say() { if (++tries > 200) clearInterval(timer); else fetch(url); }" +
+        "var timer = setInterval(say, 25);" +
+        "window.opendreamPageReached = function () {" +
+            "clearInterval(timer); delete window.opendreamPageReached; fetch(url + '?reached');" +
+        "};" +
+        "say();" +
+        "});</script>";
+
     public void SetFileSource(ResPath? filepath) {
+        if (_loadingPage != null)
+            _replacedPages.Add(_loadingPage);
+        _loadingPage = filepath?.CanonPath.TrimStart('/');
+        _waitingForPage = (filepath != null) ? new() : null;
+
         if (filepath != null) {
             UpdateScreenScript();
 
@@ -145,6 +211,16 @@ internal sealed partial class ControlBrowser : InterfaceControl {
             if (newUri is {Scheme: "http", Host: "127.0.0.1"}) {
                 Stream stream;
                 HttpStatusCode status;
+
+                if (newUri.AbsolutePath.StartsWith(PageLoadedRequestPath)) {
+                    var page = Uri.UnescapeDataString(newUri.AbsolutePath[PageLoadedRequestPath.Length..]);
+                    var canRunScripts = newUri.Query == "?reached";
+
+                    _taskManager.RunOnMainThread(() => OnPageLoaded(page, canRunScripts));
+                    context.DoRespondStream(Stream.Null, "text/plain");
+                    return;
+                }
+
                 var resource = new ResPath(newUri.AbsolutePath);
                 var path = HttpUtility.UrlDecode(resource.CanonPath); // files are saved in decoded form
 
@@ -247,7 +323,7 @@ internal sealed partial class ControlBrowser : InterfaceControl {
         "})();</script>";
 
     /// <summary>
-    /// Puts <see cref="_screenScript"/> and <see cref="ModifierKeysScript"/> at the top of a page.
+    /// Puts <see cref="_screenScript"/>, <see cref="ModifierKeysScript"/> and <see cref="PageLoadedScript"/> at the top of a page.
     /// CEF draws pages off-screen and only knows the size of this control, so without it a page takes that
     /// for the whole screen. tgui keeps its windows inside the screen, so every tgui window stayed as small
     /// as the window browse() first opened.
@@ -275,7 +351,7 @@ internal sealed partial class ControlBrowser : InterfaceControl {
             break;
         }
 
-        return new MemoryStream(Encoding.UTF8.GetBytes(html.Insert(insertAt, script + ModifierKeysScript)));
+        return new MemoryStream(Encoding.UTF8.GetBytes(html.Insert(insertAt, script + ModifierKeysScript + PageLoadedScript)));
     }
 
     /// <summary>
