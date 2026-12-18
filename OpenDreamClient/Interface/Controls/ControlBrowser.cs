@@ -235,9 +235,15 @@ internal sealed partial class ControlBrowser : InterfaceControl {
                 var path = HttpUtility.UrlDecode(resource.CanonPath); // files are saved in decoded form
 
                 if (path.StartsWith(ByondObjectPath)) {
-                    var call = path[ByondObjectPath.Length..];
+                    var key = $"{ByondObjectPath}{_byondObjectKey}/";
 
-                    _taskManager.RunOnMainThread(() => HandleByondObjectCall(call, newUri.Query));
+                    if (path.StartsWith(key)) {
+                        var call = path[key.Length..];
+                        _taskManager.RunOnMainThread(() => HandleByondObjectCall(call, newUri.Query));
+                    } else {
+                        _sawmill.Warning($"Ignoring a call to the BYOND object that isn't from its script: {newUri.AbsolutePath}");
+                    }
+
                     context.DoRespondStream(Stream.Null, "text/plain");
                     return;
                 }
@@ -313,7 +319,7 @@ internal sealed partial class ControlBrowser : InterfaceControl {
                      "})();</script>";
 
         lock (_screenScriptLock) {
-            _screenScript = script + ByondObjectScript;
+            _screenScript = script + ByondObjectScript.Replace("{key}", _byondObjectKey);
         }
     }
 
@@ -552,13 +558,20 @@ internal sealed partial class ControlBrowser : InterfaceControl {
     private const string ByondObjectPath = "/opendream-byond/";
 
     /// <summary>
+    /// Only the script with the BYOND object knows this, and only the game's own pages get that script. Without it any
+    /// image could make a call: a player can put one with any address on a piece of paper, for an admin to read.
+    /// </summary>
+    private readonly string _byondObjectKey = Guid.NewGuid().ToString("N");
+
+    /// <summary>
     /// The BYOND object that BYOND's own browser gives to pages: winset(), winget(), command() and topic().
     /// Its calls are fetched rather than followed as byond:// links, as a second link in a row cancels the first.
+    /// "{key}" stands for <see cref="_byondObjectKey"/>.
     /// </summary>
     private const string ByondObjectScript = "<script>(function () {" +
         "var waiting = {}, last = 0;" +
-        "function hyphenate(name) { return name.replace(/[A-Z]/g, function (c) { return '-' + c.toLowerCase(); }); }" +
-        "function call(name, params) { fetch('http://127.0.0.1" + ByondObjectPath + "' + name + '?' + params.toString()); }" +
+        "function hyphenate(name) { return name.replace(/([a-z])([A-Z])/g, function (_, a, b) { return a + '-' + b.toLowerCase(); }); }" +
+        "function call(name, params) { fetch('http://127.0.0.1" + ByondObjectPath + "{key}/' + name + '?' + params.toString()); }" +
         "function fields(params, rename) {" +
             "var result = new URLSearchParams();" +
             "for (var name in params) {" +
