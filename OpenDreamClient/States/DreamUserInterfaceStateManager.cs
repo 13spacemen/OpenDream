@@ -61,14 +61,19 @@ public sealed partial class DreamUserInterfaceStateManager {
     }
 
     /// <summary>
-    /// Has the launcher start a new client on the server in place of this one, if a launcher started this one
+    /// Has the launcher start a new client on the server in place of this one, if a launcher that can do so started this one
     /// </summary>
     private bool TryRedial() {
         if (_gameController.LaunchState is not { FromLauncher: true, Ss14Address: { } address })
             return false;
 
-        _gameController.Redial(address, "Connection lost; attempting reconnect");
-        return true;
+        try {
+            _gameController.Redial(address, "Connection lost; attempting reconnect");
+            return true;
+        } catch (Exception e) { // The launcher is too old, or failed to
+            Logger.GetSawmill("opendream").Error($"Failed to redial: {e}");
+            return false;
+        }
     }
 
     /// <summary>
