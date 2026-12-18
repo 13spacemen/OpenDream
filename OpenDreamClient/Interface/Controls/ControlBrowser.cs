@@ -7,9 +7,11 @@ using OpenDreamShared.Interface.Descriptors;
 using OpenDreamClient.Resources;
 using OpenDreamShared.Network.Messages;
 using Robust.Client.Graphics;
+using Robust.Client.Input;
 using Robust.Client.UserInterface;
 using Robust.Client.UserInterface.Controls;
 using Robust.Client.WebView;
+using Robust.Shared.Asynchronous;
 using Robust.Shared.Console;
 using Robust.Shared.ContentPack;
 using Robust.Shared.Network;
@@ -33,9 +35,12 @@ internal sealed partial class ControlBrowser : InterfaceControl {
     };
 
     [Dependency] private IResourceManager _resourceManager = default!;
+    [Dependency] private IInputManager _inputManager = default!;
+    [Dependency] private IUserInterfaceManager _userInterfaceManager = default!;
     [Dependency] private IClientNetManager _netManager = default!;
     [Dependency] private IDreamResourceManager _dreamResource = default!;
     [Dependency] private IClyde _clyde = default!;
+    [Dependency] private ITaskManager _taskManager = default!;
 
     private readonly ISawmill _sawmill = Logger.GetSawmill("opendream.browser");
 
@@ -143,6 +148,12 @@ internal sealed partial class ControlBrowser : InterfaceControl {
             Uri newUri = new Uri(context.Url);
 
             if (newUri is {Scheme: "http", Host: "127.0.0.1"}) {
+                if (newUri.AbsolutePath == AutoplayRequestPath) {
+                    _taskManager.RunOnMainThread(PressKeyForAutoplay);
+                    context.DoRespondStream(Stream.Null, "text/plain");
+                    return;
+                }
+
                 Stream stream;
                 HttpStatusCode status;
                 var resource = new ResPath(newUri.AbsolutePath);
@@ -246,6 +257,61 @@ internal sealed partial class ControlBrowser : InterfaceControl {
         "window.addEventListener('blur', function () { for (var flag in held) held[flag] = false; }, true);" +
         "})();</script>";
 
+    private const string AutoplayRequestPath = "/opendream-autoplay";
+
+    /// <summary>
+    /// Lets a page play sound and video without being clicked first, as BYOND does, see <see cref="AddScreenScript"/>.
+    /// CEF refuses play() until the user has clicked or pressed a key in the page, which never happens in a hidden
+    /// music player. A page that gets refused asks for a key press (<see cref="PressKeyForAutoplay"/>), then tries again.
+    /// </summary>
+    private const string AutoplayScript = "<script>(function () {" +
+        "var play = HTMLMediaElement.prototype.play, allowed = null;" +
+        "function askForKey() {" +
+            "return allowed = allowed || new Promise(function (resolve, reject) {" +
+                "function done(e) { clearInterval(timer); window.removeEventListener('keydown', done, true); if (e) { e.stopImmediatePropagation(); resolve(); } }" +
+                "window.addEventListener('keydown', done, true);" +
+                // CEF drops key presses until it has drawn the page once, so ask again until one arrives
+                "var tries = 0, ask = function () {" +
+                    "if (++tries > 40) { done(); allowed = null; reject(new DOMException('', 'NotAllowedError')); }" +
+                    "else fetch('" + AutoplayRequestPath + "');" +
+                "}, timer = setInterval(ask, 250);" +
+                "ask();" +
+            "});" +
+        "}" +
+        "HTMLMediaElement.prototype.play = function () {" +
+            "var media = this;" +
+            "return play.call(media).catch(function (error) {" +
+                "if (error.name !== 'NotAllowedError' || navigator.userActivation.hasBeenActive) throw error;" +
+                "return askForKey().then(function () { return play.call(media); });" +
+            "});" +
+        "};" +
+        // Media with the autoplay attribute doesn't go through play()
+        "window.addEventListener('canplay', function (e) {" +
+            "if (e.target.autoplay && e.target.paused && !navigator.userActivation.hasBeenActive) e.target.play().catch(function () {});" +
+        "}, true);" +
+        "})();</script>";
+
+    /// <summary>
+    /// Presses and releases a key that does nothing in this browser, so CEF takes the page for one the user has used.
+    /// Browsers only take keys while they have the keyboard focus, so this borrows it for the key press.
+    /// </summary>
+    private void PressKeyForAutoplay() {
+        if (_isShutDown)
+            return;
+
+        var focused = _userInterfaceManager.KeyboardFocused;
+        _webView.GrabKeyboardFocus();
+
+        var key = new KeyEventArgs(Keyboard.Key.F15, false, false, false, false, false, 0);
+        _inputManager.KeyDown(key);
+        _inputManager.KeyUp(key);
+
+        if (focused != null)
+            focused.GrabKeyboardFocus();
+        else
+            _webView.ReleaseKeyboardFocus();
+    }
+
     /// <summary>
     /// Puts <see cref="_screenScript"/> and <see cref="ModifierKeysScript"/> at the top of a page.
     /// CEF draws pages off-screen and only knows the size of this control, so without it a page takes that
@@ -260,6 +326,8 @@ internal sealed partial class ControlBrowser : InterfaceControl {
 
         if (script.Length == 0)
             return htmlStream;
+
+        script += AutoplayScript;
 
         string html;
         using (var reader = new StreamReader(htmlStream, Encoding.UTF8))
