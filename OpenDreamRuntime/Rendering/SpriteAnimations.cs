@@ -14,47 +14,48 @@ public sealed class SpriteAnimations {
     private static readonly TimeSpan KeepTime = TimeSpan.FromSeconds(1);
 
     /// <summary>The time of the last call</summary>
-    public TimeSpan LastTime { get; private set; }
-
-    /// <summary>Whether DM changed the appearance after the last call</summary>
-    public bool ChangedSince;
+    private TimeSpan _lastTime;
 
     private readonly List<Sequence> _sequences = new();
+
+    /// <summary>The last sequence to be started. It may be over.</summary>
+    private Sequence? _last;
 
     /// <param name="call">The call to add</param>
     /// <param name="start">Its start appearance, which stays registered for as long as it's needed</param>
     /// <param name="end">Its end appearance, likewise</param>
-    public void Add(in AnimateCall call, ImmutableAppearance start, ImmutableAppearance end) {
-        var last = (_sequences.Count > 0) ? _sequences[^1] : null;
+    /// <returns>The call for clients, with what it's chained to and what it goes from worked out</returns>
+    public AnimateCall Add(AnimateCall call, ImmutableAppearance start, ImmutableAppearance end) {
+        var isLastOver = _last == null || _last.End <= call.Time;
+        var isSameTick = _last != null && _lastTime == call.Time;
+        _lastTime = call.Time;
 
-        LastTime = call.Time;
-        ChangedSince = false;
-
-        if (call is { Chained: true, IsParallel: false, EndsOthersNow: false } && last != null && (last.Duration == TimeSpan.Zero || last.End > call.Time)) {
-            last.Calls.Add((call, start, end));
-            last.Duration += call.Duration;
-            return;
+        // One that only jumped to its end can still be the first step of a longer one
+        if (call is { Chained: true, IsParallel: false, EndsOthersNow: false } && (!isLastOver || (isSameTick && _last!.Duration == TimeSpan.Zero))) {
+            _last!.Calls.Add((call, start, end));
+            _last.Duration += call.Duration;
+            return call;
         }
 
+        // BYOND doesn't go on from what's showing if DM changed something since
+        var isChangedSince = !isLastOver && !isSameTick && !start.Equals(_last!.Calls[^1].End);
+        call = call with { Chained = false, Restart = isLastOver || isChangedSince };
         if (!call.IsParallel) {
+            // Of several in one tick, each has the same start as the one before it
+            if (call is { EndsOthersNow: false, Delay.Ticks: <= 0 } && !isLastOver && _last!.Calls[0] is var replaced && replaced.Call.Time == call.Time) {
+                call = call with { StartAppearanceId = replaced.Call.StartAppearanceId, Restart = true };
+                start = replaced.Start;
+            }
+
             foreach (var sequence in _sequences) {
                 if (sequence.ReplacedAt > call.ReplacesOthersAt)
                     sequence.ReplacedAt = call.ReplacesOthersAt;
             }
         }
 
-        _sequences.Add(new Sequence { Calls = { (call, start, end) }, Duration = call.Duration });
-    }
-
-    /// <summary>
-    /// If a call replaces one from the same tick, it has the same start as that one
-    /// </summary>
-    public ImmutableAppearance? GetReplacedStart(in AnimateCall call) {
-        if (call.Chained || call.EndsOthersNow || call.Delay > TimeSpan.Zero || _sequences.Count == 0)
-            return null;
-
-        var last = _sequences[^1];
-        return (last.Duration > TimeSpan.Zero && last.Calls[0].Call.Time == call.Time) ? last.Calls[0].Start : null;
+        _last = new Sequence { Calls = { (call, start, end) }, Duration = call.Duration };
+        _sequences.Add(_last);
+        return call;
     }
 
     /// <summary>

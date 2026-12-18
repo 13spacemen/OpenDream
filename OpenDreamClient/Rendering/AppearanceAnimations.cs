@@ -37,14 +37,10 @@ public sealed class AppearanceAnimations {
 
         if (call.EndsOthersNow) {
             Clear();
-        } else if (call is { Chained: true, IsParallel: false, Restart: false } && _last?.Duration == TimeSpan.Zero) {
-            // Only jumped to its end so far, and this may be what it loops
-            if (!_sequences.Contains(_last))
+        } else if (call.Chained && _last != null) {
+            if (!_sequences.Contains(_last)) // It only jumped to its end so far
                 _sequences.Add(_last);
 
-            _last.Add(step);
-            return;
-        } else if (call is { Chained: true, IsParallel: false } && _last?.IsFinished(call.Time) == false) {
             _last.Add(step);
             return;
         }

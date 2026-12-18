@@ -43,6 +43,9 @@ public sealed partial class ServerAppearanceSystem : SharedAppearanceSystem {
 
     private volatile int _maxLuminosity;
 
+    private readonly Dictionary<(int X, int Y, int Z), SpriteAnimations> _turfAnimations = new();
+    private uint _animateCallCount;
+
     [Dependency] private DreamManager _dreamManager = default!;
     [Dependency] private AtomManager _atomManager = default!;
     [Dependency] private IPlayerManager _playerManager = default!;
@@ -216,10 +219,35 @@ public sealed partial class ServerAppearanceSystem : SharedAppearanceSystem {
     }
 
     /// <summary>
+    /// Registers an animate() call and its appearances
+    /// </summary>
+    /// <returns>The call for clients</returns>
+    public AnimateCall AddAnimation(SpriteAnimations animations, AnimateCall call, ImmutableAppearance start, ImmutableAppearance end) {
+        start = AddAppearance(start);
+        end = AddAppearance(end);
+
+        return animations.Add(call with {
+            Number = ++_animateCallCount,
+            StartAppearanceId = start.MustGetId(),
+            EndAppearanceId = end.MustGetId()
+        }, start, end);
+    }
+
+    /// <summary>
     /// Has clients near a turf animate it
     /// </summary>
-    public void AnimateTurf(DreamObjectTurf turf, AnimateCall call) {
-        var animateEvent = new TurfAnimationEvent(_dreamManager.GetClientReference(turf), call);
+    public void AnimateTurf(DreamObjectTurf turf, AnimateCall call, ImmutableAppearance start, ImmutableAppearance end) {
+        foreach (var (position, otherAnimations) in _turfAnimations) {
+            if (!otherAnimations.Prune(call.Time))
+                _turfAnimations.Remove(position);
+        }
+
+        if (!_turfAnimations.TryGetValue((turf.X, turf.Y, turf.Z), out var animations)) {
+            animations = new();
+            _turfAnimations.Add((turf.X, turf.Y, turf.Z), animations);
+        }
+
+        var animateEvent = new TurfAnimationEvent(_dreamManager.GetClientReference(turf), AddAnimation(animations, call, start, end));
 
         RaiseNetworkEvent(animateEvent, Filter.Pvs(new MapCoordinates(turf.X, turf.Y, new(turf.Z))));
     }

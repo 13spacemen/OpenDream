@@ -14,6 +14,9 @@ namespace Content.Tests;
 public sealed class SpriteAnimationsTests {
     private static readonly ImmutableAppearance Appearance = new(MutableAppearance.Default, null);
 
+    /// <summary>Not what the last call left it as</summary>
+    private static readonly ImmutableAppearance ChangedAppearance = GetChangedAppearance();
+
     private SpriteAnimations _animations = default!;
     private uint _count;
 
@@ -48,6 +51,16 @@ public sealed class SpriteAnimationsTests {
     }
 
     [Test]
+    public void NothingIsChainedToAnOlderOne() {
+        Animate(0, 2, loop: -1);
+        Animate(0, 2, flags: AnimationFlags.AnimationParallel, chained: true);
+        AssertKept(5, 1);
+
+        Animate(5, 2, chained: true); // After the last one, which is over, and not after the loop
+        AssertKept(7.5, 3);
+    }
+
+    [Test]
     public void DelayedOnesReplaceOthersLater() {
         Animate(0, 100);
         Animate(1, 2, delay: 10);
@@ -63,16 +76,67 @@ public sealed class SpriteAnimationsTests {
         AssertKept(7, 2);
     }
 
-    private void Animate(double time, double duration, AnimationFlags flags = AnimationFlags.None, double delay = 0, int loop = 0, bool chained = false) {
+    [Test]
+    public void ContinuesWhatIsShown() {
+        Animate(0, 6);
+        Animate(3, 6);
+        Assert.That(Last.Restart, Is.False);
+
+        Animate(9, 6);
+        Assert.That(Last.Restart, Is.True, "The one before it ended on that very tick");
+
+        Animate(10, 6, start: ChangedAppearance);
+        Assert.That(Last.Restart, Is.True, "DM set something in between");
+        Assert.That(Last.StartAppearanceId, Is.EqualTo(4));
+    }
+
+    [Test]
+    public void SeveralInOneTickHaveTheSameStart() {
+        Animate(0, 6);
+        Animate(0, 5, start: ChangedAppearance);
+        Animate(0, 4);
+        Assert.That(Last.StartAppearanceId, Is.EqualTo(1));
+        Assert.That(Last.Restart, Is.True);
+
+        Animate(0, 4, delay: 1); // Comes after them
+        Assert.That(Last.StartAppearanceId, Is.EqualTo(4));
+        Assert.That(Last.Restart, Is.False);
+    }
+
+    [Test]
+    public void ChainedToAJump() {
+        Animate(0, 0, loop: -1);
+        Animate(0, 1, chained: true);
+        Assert.That(Last.Chained, Is.True);
+        AssertKept(1000, 1, 2);
+
+        Animate(1000, 0);
+        Animate(1001, 2, chained: true); // It's been there for a while
+        Assert.That(Last.Chained, Is.False);
+        AssertKept(1003.5, 4);
+    }
+
+    private static ImmutableAppearance GetChangedAppearance() {
+        using var appearance = Appearance.ToMutable();
+
+        appearance.Alpha = 100;
+        return new ImmutableAppearance(appearance, null);
+    }
+
+    private AnimateCall Last => _animations.GetCalls()[^1];
+
+    private void Animate(double time, double duration, AnimationFlags flags = AnimationFlags.None, double delay = 0, int loop = 0, bool chained = false,
+        ImmutableAppearance? start = null) {
         _animations.Add(new AnimateCall {
             Number = ++_count,
+            StartAppearanceId = _count,
             Time = TimeSpan.FromSeconds(time),
             Duration = TimeSpan.FromSeconds(duration),
             Flags = flags,
             Delay = TimeSpan.FromSeconds(delay),
             Loop = loop,
             Chained = chained
-        }, Appearance, Appearance);
+        }, start ?? Appearance, Appearance);
     }
 
     private void AssertKept(double time, params int[] numbers) {

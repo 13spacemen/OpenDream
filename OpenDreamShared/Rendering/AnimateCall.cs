@@ -16,7 +16,7 @@ namespace OpenDreamShared.Rendering;
 /// <param name="Loop">How many times to play this and what's chained to it, or -1 to never stop</param>
 /// <param name="Flags">The flags argument</param>
 /// <param name="Delay">How long to wait first. If it's negative, the animation begins partway through.</param>
-/// <param name="Chained">Plays after the one before it</param>
+/// <param name="Chained">Plays after the one before it. DM may ask for that when there's nothing to play after, but clients are told what it is.</param>
 /// <param name="Restart">Goes from the start appearance, even if something's still playing</param>
 [Serializable, NetSerializable]
 public readonly record struct AnimateCall(

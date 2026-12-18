@@ -18,7 +18,6 @@ public sealed partial class DMISpriteSystem : EntitySystem {
 
     private readonly HashSet<Entity<DMISpriteComponent>> _animatedSprites = new();
     private TimeSpan _nextAnimationPrune;
-    private uint _animateCallCount;
 
     public override void Initialize() {
         SubscribeLocalEvent<DMISpriteComponent, ComponentGetState>(GetComponentState);
@@ -52,9 +51,6 @@ public sealed partial class DMISpriteSystem : EntitySystem {
         // An equal appearance that's already registered, or a new one that gets registered once it's needed
         component.Appearance = _appearance.AddAppearance(appearance, registerAppearance: false);
         _lights.MovableChanged(ent, oldAppearance, component.Appearance);
-        if (component.Animations != null && oldAppearance?.Equals(component.Appearance) is not true)
-            component.Animations.ChangedSince = true;
-
         Dirty(ent, component);
         _changedSprites.Add(ent);
     }
@@ -69,28 +65,12 @@ public sealed partial class DMISpriteSystem : EntitySystem {
     public void Animate(Entity<DMISpriteComponent> ent, ImmutableAppearance start, AnimateCall call, Action<MutableAppearance> animate) {
         using var end = start.ToMutable();
 
-        // Like BYOND, this only goes on from what an earlier animation is showing if DM didn't set anything since then
-        var restart = ent.Comp.Animations is { ChangedSince: true } animations && animations.LastTime < call.Time;
-
-        if (ent.Comp.Animations?.GetReplacedStart(call) is { } replacedStart) {
-            start = replacedStart;
-            restart = true;
-        }
-
         animate(end);
         SetSpriteAppearance(ent, end);
 
-        var registeredStart = _appearance.AddAppearance(start);
-        var registeredEnd = _appearance.AddAppearance(ent.Comp.Appearance!);
-
         ent.Comp.Animations ??= new();
         ent.Comp.Animations.Prune(call.Time);
-        ent.Comp.Animations.Add(call with {
-            Number = ++_animateCallCount,
-            StartAppearanceId = registeredStart.MustGetId(),
-            EndAppearanceId = registeredEnd.MustGetId(),
-            Restart = restart
-        }, registeredStart, registeredEnd);
+        _appearance.AddAnimation(ent.Comp.Animations, call, start, ent.Comp.Appearance!);
         _animatedSprites.Add(ent);
     }
 

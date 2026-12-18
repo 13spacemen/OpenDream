@@ -577,7 +577,7 @@ public sealed partial class AtomManager {
     /// Changes an atom's or image's appearance with animate()
     /// </summary>
     /// <param name="atom">What to animate</param>
-    /// <param name="call">How to animate it, without the parts that this and <see cref="DMISpriteSystem.Animate"/> fill in</param>
+    /// <param name="call">How to animate it, as DM asked for it</param>
     /// <param name="animate">Changes the appearance</param>
     public void AnimateAppearance(DreamObject atom, AnimateCall call, Action<MutableAppearance> animate) {
         if (AppearanceSystem == null || DMISpriteSystem == null)
@@ -601,10 +601,7 @@ public sealed partial class AtomManager {
 
                 animate(end);
                 _dreamMapManager.SetTurfAppearance(turf, end);
-                AppearanceSystem.AnimateTurf(turf, call with {
-                    StartAppearanceId = AppearanceSystem.AddAppearance(start).MustGetId(),
-                    EndAppearanceId = AppearanceSystem.AddAppearance(end).MustGetId()
-                });
+                AppearanceSystem.AnimateTurf(turf, call, start, turf.OwnAppearance);
                 break;
             }
             case DreamObjectArea:
