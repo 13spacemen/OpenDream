@@ -1,4 +1,3 @@
-using System.Net;
 using JetBrains.Annotations;
 using OpenDreamClient.Interface;
 using OpenDreamClient.States.Connecting;
@@ -22,7 +21,7 @@ public sealed partial class DreamUserInterfaceStateManager {
     [Dependency] private IDreamInterfaceManager _interfaceManager = default!;
 
     /// <summary>The server <see cref="Reconnect"/> is getting back on, until it is</summary>
-    private DnsEndPoint? _reconnectingTo;
+    private (string Ip, ushort Port)? _reconnectingTo;
 
     public void Initialize() {
         _netManager.ConnectFailed += OnConnectFailed;
@@ -82,15 +81,17 @@ public sealed partial class DreamUserInterfaceStateManager {
             if (_netManager.ServerChannel is not { IsConnected: true } server)
                 return; // In a replay, or already reconnecting
 
-            _reconnectingTo = new DnsEndPoint(server.RemoteEndPoint.Address.ToString(), server.RemoteEndPoint.Port);
+            var ip = server.RemoteEndPoint.Address.ToString();
+            var port = (ushort) server.RemoteEndPoint.Port;
+            _reconnectingTo = (ip, port);
             _client.DisconnectFromServer("Reconnecting");
             _interfaceManager.ClearInterface();
-            _client.ConnectToServer(_reconnectingTo);
+            _client.ConnectToServer(ip, port);
         });
     }
 
     private void OnConnectFailed(object? sender, NetConnectFailArgs args) {
-        if (_reconnectingTo is not { } address)
+        if (_reconnectingTo is not var (ip, port))
             return;
 
         // The main menu is behind this, but it doesn't know the address
@@ -99,7 +100,7 @@ public sealed partial class DreamUserInterfaceStateManager {
             if (button is not tryAgain || _client.RunLevel != ClientRunLevel.Initialize)
                 _reconnectingTo = null;
             else if (!TryRedial()) // A server that restarted has a new key, which only the launcher can get for a login
-                _client.ConnectToServer(address);
+                _client.ConnectToServer(ip, port);
         });
     }
 }
