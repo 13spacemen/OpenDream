@@ -119,7 +119,7 @@ internal sealed partial class MouseInputSystem : SharedMouseInputSystem {
 
         // BYOND passes on what Windows counts: 120 for each notch, and less for a wheel or touchpad that scrolls smoothly
         var delta = (Vector2i)Vector2.Round(args.Delta * 120f);
-        if (delta == Vector2i.Zero)
+        if (delta.Y == 0) // BYOND ignores a wheel that only turns sideways, and games take a delta_y of 0 for a turn back
             return;
 
         // Sent whatever is under the mouse, as /client/MouseWheel() is called for anything, or for nothing
