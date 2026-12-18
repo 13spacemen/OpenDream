@@ -1236,12 +1236,11 @@ internal sealed partial class DreamInterfaceManager : IDreamInterfaceManager {
         //close windows if they're open, and clear all child ui elements
         foreach (var window in Windows.Values){
             window.CloseChildWindow();
-            foreach (var control in window.ChildControls) {
-                if (control is ControlMap) // A map other than the default one would go on drawing
-                    control.Shutdown();
-            }
-
             window.UIElement.RemoveAllChildren();
+
+            // Or a browser would keep its page and process, and a map other than the default one would go on drawing
+            foreach (var control in window.ChildControls)
+                control.Shutdown();
         }
 
         foreach (var macroSet in MacroSets.Values) {
