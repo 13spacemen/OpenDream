@@ -425,7 +425,7 @@ public struct DreamValue : IDisposable, IEquatable<DreamValue> {
     public string GetArticle(StringFormatEncoder.FormatSuffix article, ProcState? state = null) {
         switch (Type) {
             case DreamValueType.String:
-                return DreamObject.GetArticle(article, MustGetValueAsString(), null);
+                return DreamObject.GetArticle(article, MustGetValueAsString(), null, false);
             case DreamValueType.DreamObject: {
                 TryGetValueAsDreamObject(out var dreamObject);
                 return dreamObject?.GetArticle(article, state) ?? string.Empty;
@@ -481,6 +481,17 @@ public struct DreamValue : IDisposable, IEquatable<DreamValue> {
             default:
                 throw new NotImplementedException("Cannot stringify " + this);
         }
+    }
+
+    /// <summary>
+    /// Stringify, but an object is only its name, without the article that "[obj]" adds.
+    /// This is how BYOND writes one to a player, in stat(), as a choice in input() and as a key in json_encode().
+    /// </summary>
+    public string StringifyWithoutArticle() {
+        if (TryGetValueAsDreamObject(out var dreamObject))
+            return dreamObject?.GetDisplayName() ?? string.Empty;
+
+        return Stringify();
     }
 
     public override bool Equals(object? other) => other is DreamValue otherValue && Equals(otherValue);
