@@ -8,16 +8,9 @@ namespace OpenDreamRuntime.Procs.Native {
         [DreamProc("Add")]
         [DreamProcParameter("Item1")]
         public static DreamValue NativeProc_Add(NativeProc.Bundle bundle, DreamObject? src, DreamObject? usr) {
-            IDreamList list = (IDreamList)src!;
-
             foreach (var argument in bundle.Arguments) {
-                if (argument.TryGetValueAsDreamList(out var argumentList)) {
-                    foreach (DreamValue value in argumentList.Enumerate()) {
-                        list.Add(value);
-                    }
-                } else {
-                    list.Add(argument);
-                }
+                // Same as "list += argument", which keeps the associations of a list that's added
+                src!.OperatorAppend(argument).DecRef();
             }
 
             return DreamValue.Null;

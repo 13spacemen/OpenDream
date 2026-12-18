@@ -555,12 +555,13 @@ public class DreamList : DreamObject, IDreamList {
         if (b.TryGetValueAsDreamList(out var bList)) {
             var values = bList.GetKeys();
             var valueCount = values.Count; // Some lists return a reference to their internal values list which could change with each loop
+            var keepAssociations = GetType() == typeof(DreamList); // contents, overlays and the like hold none
             for (int i = 0; i < valueCount; i++) {
                 var value = values[i];
 
                 Add(value); // Always add the value
 
-                if (bList._associativeValues?.TryGetValue(value, out var assocValue) is true) { // Ensure the associated value is correct
+                if (keepAssociations && bList._associativeValues?.TryGetValue(value, out var assocValue) is true) { // Ensure the associated value is correct
                     _associativeValues ??= new();
 
                     ref var slot = ref CollectionsMarshal.GetValueRefOrAddDefault(_associativeValues, value, out _);

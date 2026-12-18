@@ -1,3 +1,6 @@
+using System.Net;
+using System.Security.Cryptography;
+using System.Text;
 using System.Threading.Tasks;
 using System.Web;
 using DMCompiler.Bytecode;
@@ -32,6 +35,9 @@ public sealed partial class DreamConnection {
     [ViewVariables] private readonly Dictionary<string, List<(string, string, string?, uint)>> _statPanels = new();
     [ViewVariables] private bool _currentlyUpdatingStat;
     [ViewVariables] public TimeSpan? LastClickTime { get; set; }
+
+    /// <summary>client.connection, which is also the type that world.IsBanned() gets</summary>
+    public const string ConnectionType = "seeker";
 
     [ViewVariables] public ICommonSession? Session { get; private set; }
     [ViewVariables] public DreamObjectClient? Client { get; private set; }
@@ -120,6 +126,27 @@ public sealed partial class DreamConnection {
         _entitySystemManager.TryGetEntitySystem(out _screenOverlaySystem);
         _entitySystemManager.TryGetEntitySystem(out _clientImagesSystem);
         _entitySystemManager.TryGetEntitySystem(out _verbSystem);
+    }
+
+    /// <summary>
+    /// The computer_id of the player with this key, for their client and for world.IsBanned()
+    /// </summary>
+    // FIXME: This is not secure! Whenever RT implements a more robust (heh) method of uniquely identifying computers, replace this impl with that.
+    public static string GetComputerId(string key) {
+        // Check on Robust.Shared.Network.NetUserData.HWId" if you want to seed from how RT does user identification.
+        // We don't use it here because it is probably not enough to ensure security, and (as of time of writing) only works on Windows machines.
+        byte[] hash = MD5.HashData(Encoding.UTF8.GetBytes(key));
+        string hashStr = Convert.ToHexString(hash).Substring(0, 15); // Extracting the first 15 digits to ensure it'll fit in a 64-bit number
+
+        return long.Parse(hashStr, System.Globalization.NumberStyles.HexNumber).ToString(); // Converts from hex to decimal. Output is in analogous format to BYOND's.
+    }
+
+    /// <summary>
+    /// The address of a player, for client.address and for world.IsBanned()
+    /// </summary>
+    public static string GetAddressText(IPAddress address) {
+        // An IPv4 player is ::ffff:1.2.3.4 to a server with net.dualstack on, which a ban on 1.2.3.4 wouldn't catch
+        return (address.IsIPv4MappedToIPv6 ? address.MapToIPv4() : address).ToString();
     }
 
     public void HandleConnection(ICommonSession session) {
@@ -342,7 +369,7 @@ public sealed partial class DreamConnection {
         }
 
         // Prune any remaining formatting
-        var message = value.Stringify();
+        var message = value.StringifyWithoutArticle();
         message = StringFormatDecoder.RemoveFormatting(message);
 
         OutputControl(message, null);
@@ -490,7 +517,7 @@ public sealed partial class DreamConnection {
             if (types.HasFlag(DreamValueType.Area) && !value.TryGetValueAsDreamObject<DreamObjectArea>(out _))
                 continue;
 
-            promptValues.Add(value.Stringify());
+            promptValues.Add(value.StringifyWithoutArticle());
         }
 
         if (promptValues.Count == 0)
@@ -502,7 +529,7 @@ public sealed partial class DreamConnection {
             Title = title,
             Message = message,
             CanCancel = (types & DreamValueType.Null) == DreamValueType.Null,
-            DefaultValue = defaultValue.Stringify(),
+            DefaultValue = defaultValue.StringifyWithoutArticle(),
             Values = promptValues.ToArray()
         };
 

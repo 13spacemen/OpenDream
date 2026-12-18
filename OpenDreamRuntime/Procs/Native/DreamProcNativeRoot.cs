@@ -1313,7 +1313,7 @@ internal static class DreamProcNativeRoot {
                 writer.WriteStartObject();
 
                 foreach (DreamValue listValue in list.Enumerate()) {
-                    var key = listValue.Stringify();
+                    var key = listValue.StringifyWithoutArticle();
 
                     if (list.ElementHasAssociation(listValue)) {
                         using var subValue = list.GetElement(listValue);
@@ -2707,7 +2707,7 @@ internal static class DreamProcNativeRoot {
             foreach (var item in list.Enumerate())
                 OutputToStatPanel(bundle, connection, name, item);
         } else {
-            string nameStr = name.Stringify();
+            string nameStr = name.StringifyWithoutArticle();
             string? atomRef = null;
             uint appearanceId = 0;
             if (value.TryGetValueAsDreamObject<DreamObjectAtom>(out var atom)) { // Atoms are clickable, and show their icon
@@ -2719,7 +2719,7 @@ internal static class DreamProcNativeRoot {
                     appearanceId = bundle.AtomManager.GetAppearanceId(appearance) ?? 0;
             }
 
-            connection.AddStatPanelLine(nameStr, value.Stringify(), atomRef, appearanceId);
+            connection.AddStatPanelLine(nameStr, value.StringifyWithoutArticle(), atomRef, appearanceId);
         }
     }
 
