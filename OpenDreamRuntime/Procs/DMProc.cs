@@ -1199,7 +1199,7 @@ public sealed class DMProcState : ProcState {
         } else if (owner.TryGetValueAsProc(out var ownerProc)) {
             return ownerProc.GetField(field);
         } else if (owner.TryGetValueAsAppearance(out var appearance)) {
-            if (!Proc.AtomManager.IsValidAppearanceVar(field))
+            if (field != "filters" && !Proc.AtomManager.IsValidAppearanceVar(field)) // It can be read, but not set
                 ThrowInvalidAppearanceVar(field);
 
             return Proc.AtomManager.GetAppearanceVar(appearance, field);

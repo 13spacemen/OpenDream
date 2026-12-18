@@ -49,6 +49,7 @@ namespace OpenDreamRuntime.Procs {
             private ProcState? _callProcNotify;
             private TaskCompletionSource<DreamValue>? _callTcs;
             private DreamValue? _callResult;
+            private DreamValue _heldCallResult = DreamValue.Null;
 
             private bool _inResume;
 
@@ -89,6 +90,11 @@ namespace OpenDreamRuntime.Procs {
             }
 
             public Task<DreamValue> Call(DreamProc proc, DreamObject? src, DreamObject? usr, params DreamValue[] arguments) {
+                if (proc is NativeProc nativeProc) { // These have no state, and return right away
+                    HoldCallResult(nativeProc.Call(Thread, src, usr, new DreamProcArguments(arguments)));
+                    return Task.FromResult(_heldCallResult);
+                }
+
                 _callTcs = new();
                 _callProcNotify = proc.CreateState(Thread, src, usr, new DreamProcArguments(arguments));
 
@@ -112,6 +118,18 @@ namespace OpenDreamRuntime.Procs {
             public override void ReturnedInto(DreamValue value) {
                 // We don't call `_callTcs.SetResult` here because we're about to be resumed and can do it there.
                 _callResult = value;
+
+                // The called proc's reference is released before our task gets to read the result, which would delete
+                // a list that nothing else holds. Keep one until our next call returns, or until we're done.
+                value.IncRef();
+                HoldCallResult(value);
+            }
+
+            private void HoldCallResult(DreamValue value) {
+                var oldResult = _heldCallResult;
+
+                _heldCallResult = value;
+                oldResult.DecRef();
             }
 
             public override void Cancel() {
@@ -133,6 +151,8 @@ namespace OpenDreamRuntime.Procs {
                 _callProcNotify = null;
                 _callTcs = null!;
                 _callResult = null;
+                _heldCallResult.DecRef();
+                _heldCallResult = DreamValue.Null;
                 _inResume = false;
                 _sleepStarted = false;
                 SleepFinished = false;
