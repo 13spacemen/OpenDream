@@ -304,10 +304,9 @@ internal sealed partial class DreamViewOverlay : Overlay {
         current.BlendMode = icon.Appearance.BlendMode;
         current.Flick = flick;
 
-        //reverse rotation transforms because of 180 flip from RenderTarget->world transform
         Matrix3x2 iconAppearanceTransformMatrix = new Matrix3x2(
-            icon.Appearance.Transform[0], -icon.Appearance.Transform[2],
-            -icon.Appearance.Transform[1], icon.Appearance.Transform[3],
+            icon.Appearance.Transform[0], icon.Appearance.Transform[1],
+            icon.Appearance.Transform[2], icon.Appearance.Transform[3],
             icon.Appearance.Transform[4], icon.Appearance.Transform[5]
         );
 
@@ -1015,10 +1014,10 @@ internal sealed partial class DreamViewOverlay : Overlay {
             var transform = ktItem.TransformToApply;
             var half = (Vector2)GetKeepTogetherSize(ktItem) / 2;
             var middle = (ktItem.Position - iconMetaData.Position) * IconSize + half;
-            var scale = new Vector2(new Vector2(transform.M11, transform.M12).Length(), new Vector2(transform.M21, transform.M22).Length());
+            var scale = new Vector2(new Vector2(transform.M11, transform.M21).Length(), new Vector2(transform.M12, transform.M22).Length());
             if (transform.M12 != 0 || transform.M21 != 0) // Any way round
                 half = new Vector2(half.Length());
-            half = half * scale + Vector2.Abs(transform.Translation) * Vector2.Max(scale, Vector2.One);
+            half = half * scale + Vector2.Abs(transform.Translation);
 
             needed = Vector2.Max(needed, Vector2.Max(half - middle, middle + half - size));
         }
@@ -1126,23 +1125,20 @@ internal sealed partial class DreamViewOverlay : Overlay {
         return FlipMatrix * Matrix3x2.CreateTranslation(renderPosition.X, renderTargetSize.Y - renderPosition.Y);
     }
 
+    /// <summary>
+    /// Places something that's drawn at Vector2.Zero onto a render target
+    /// </summary>
+    /// <param name="transform">Moves, turns and resizes it around its center</param>
+    /// <param name="pixelPosition">The position of its bottom left without the transform</param>
+    /// <param name="frameSize">Its size</param>
+    /// <param name="renderTargetSize">Size of the render target</param>
     public static Matrix3x2 CalculateDrawingMatrix(Matrix3x2 transform, Vector2 pixelPosition, Vector2i frameSize, Vector2i renderTargetSize) {
-        //extract scale component of transform
-        Vector2 scaleFactors = new Vector2(
-            MathF.Sqrt(MathF.Pow(transform.M11,2) + MathF.Pow(transform.M12,2)),
-            MathF.Sqrt(MathF.Pow(transform.M21,2) + MathF.Pow(transform.M22,2))
-        );
-        transform.M11 /= scaleFactors.X;
-        transform.M12 /= scaleFactors.X;
-        transform.M21 /= scaleFactors.Y;
-        transform.M22 /= scaleFactors.Y;
+        var center = (Vector2)frameSize / 2;
 
-        return
-            Matrix3x2.CreateTranslation(-frameSize/2)  //translate to origin
-            * transform                                       //rotate and translate
-            * Matrix3x2.CreateTranslation(frameSize/2)       //translate back to original position
-            * Matrix3x2.CreateScale(scaleFactors)               //scale
-            * CreateRenderTargetFlipMatrix(renderTargetSize, pixelPosition-((scaleFactors-Vector2.One)*frameSize/2)); //flip and apply scale-corrected translation
+        return Matrix3x2.CreateTranslation(-center)
+               * transform
+               * Matrix3x2.CreateTranslation(center)
+               * CreateRenderTargetFlipMatrix(renderTargetSize, pixelPosition);
     }
 }
 
