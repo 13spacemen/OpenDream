@@ -1,4 +1,5 @@
 using DMCompiler.Bytecode;
+using OpenDreamRuntime.Map;
 using OpenDreamRuntime.Procs.Native;
 using OpenDreamRuntime.Rendering;
 using OpenDreamRuntime.Resources;
@@ -66,6 +67,13 @@ public sealed class DreamObjectClient : DreamObject {
                 }
 
                 return true;
+            case "bounds":
+            case "bound_x":
+            case "bound_y":
+            case "bound_width":
+            case "bound_height":
+                value = GetBoundsVar(varName);
+                return true;
             case "computer_id":
                 value = new(DreamConnection.GetComputerId(Connection.Key));
                 return true;
@@ -106,6 +114,38 @@ public sealed class DreamObjectClient : DreamObject {
                 return true;
             default:
                 return base.TryGetVar(varName, out value);
+        }
+    }
+
+    /// <summary>
+    /// The part of the map the client sees, in pixels from (1, 1), or null when its eye isn't on the map
+    /// </summary>
+    private DreamValue GetBoundsVar(string varName) {
+        if (Connection.Eye is not { } eye)
+            return DreamValue.Null;
+
+        var position = AtomManager.GetAtomPosition(eye);
+        if (position.Z == 0)
+            return DreamValue.Null;
+
+        var box = DreamBounds.GetViewBox(View, position, DreamManager.WorldInstance.IconSize);
+
+        switch (varName) {
+            case "bound_x":
+                return new(box.Left + 1);
+            case "bound_y":
+                return new(box.Bottom + 1);
+            case "bound_width":
+                return new(box.Width);
+            case "bound_height":
+                return new(box.Height);
+            default: {
+                var bounds = ObjectTree.CreateList(5);
+                foreach (var number in (ReadOnlySpan<int>)[box.Left + 1, box.Bottom + 1, box.Width, box.Height, box.Z])
+                    bounds.Add(new(number));
+
+                return new(bounds);
+            }
         }
     }
 

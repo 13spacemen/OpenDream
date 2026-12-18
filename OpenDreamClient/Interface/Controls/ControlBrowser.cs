@@ -3,6 +3,7 @@ using System.Net;
 using System.Text;
 using System.Text.RegularExpressions;
 using System.Web;
+using OpenDreamShared.Dream;
 using OpenDreamShared.Interface.Descriptors;
 using OpenDreamClient.Resources;
 using OpenDreamShared.Network.Messages;
@@ -235,6 +236,20 @@ internal sealed partial class ControlBrowser : InterfaceControl {
                 var resource = new ResPath(newUri.AbsolutePath);
                 var path = HttpUtility.UrlDecode(resource.CanonPath); // files are saved in decoded form
 
+                if (path.StartsWith(ByondObjectPath)) {
+                    var key = $"{ByondObjectPath}{_byondObjectKey}/";
+
+                    if (path.StartsWith(key)) {
+                        var call = path[key.Length..];
+                        _taskManager.RunOnMainThread(() => HandleByondObjectCall(call, newUri.Query));
+                    } else {
+                        _sawmill.Warning($"Ignoring a call to the BYOND object that isn't from its script: {newUri.AbsolutePath}");
+                    }
+
+                    context.DoRespondStream(Stream.Null, "text/plain");
+                    return;
+                }
+
                 // The browser asks for a favicon on its own; a page without one isn't an error
                 var isUnrequestedFavicon = path == "/favicon.ico" &&
                                            !_resourceManager.UserData.Exists(_dreamResource.GetCacheFilePath(path));
@@ -270,7 +285,7 @@ internal sealed partial class ControlBrowser : InterfaceControl {
     }
 
     /// <summary>
-    /// The script that tells a page the size of the screen, see <see cref="AddScreenScript"/>.
+    /// The script that tells a page the size of the screen, see <see cref="AddScreenScript"/>, and <see cref="ByondObjectScript"/>.
     /// Read on CEF's IO thread, so it's worked out ahead of time on the game thread.
     /// Guarded by a lock, as the sandbox doesn't allow volatile fields.
     /// </summary>
@@ -306,7 +321,7 @@ internal sealed partial class ControlBrowser : InterfaceControl {
                      "})();</script>";
 
         lock (_screenScriptLock) {
-            _screenScript = script;
+            _screenScript = script + ByondObjectScript.Replace("{key}", _byondObjectKey);
         }
     }
 
@@ -540,6 +555,78 @@ internal sealed partial class ControlBrowser : InterfaceControl {
         // Execute the callback
         var json = jsonBuilder.ToString();
         _webView.ExecuteJavaScript($"{callback}({json})");
+    }
+
+    private const string ByondObjectPath = "/opendream-byond/";
+
+    /// <summary>
+    /// Only the script with the BYOND object knows this, and only the game's own pages get that script. Without it any
+    /// image could make a call: a player can put one with any address on a piece of paper, for an admin to read.
+    /// </summary>
+    private readonly string _byondObjectKey = Guid.NewGuid().ToString("N");
+
+    /// <summary>
+    /// The BYOND object that BYOND's own browser gives to pages: winset(), winget(), command() and topic().
+    /// Its calls are fetched rather than followed as byond:// links, as a second link in a row cancels the first.
+    /// "{key}" stands for <see cref="_byondObjectKey"/>.
+    /// </summary>
+    private const string ByondObjectScript = "<script>(function () {" +
+        "var waiting = {}, last = 0;" +
+        "function hyphenate(name) { return name.replace(/([a-z])([A-Z])/g, function (_, a, b) { return a + '-' + b.toLowerCase(); }); }" +
+        "function call(name, params) { fetch('http://127.0.0.1" + ByondObjectPath + "{key}/' + name + '?' + params.toString()); }" +
+        "function fields(params, rename) {" +
+            "var result = new URLSearchParams();" +
+            "for (var name in params) {" +
+                "var value = params[name];" +
+                "result.append(rename ? rename(name) : name, value === null || value === undefined ? '' : value);" +
+            "}" +
+            "return result;" +
+        "}" +
+        "window.BYOND = {" +
+            "winset: function (id, params) {" +
+                "call('winset', new URLSearchParams({ id: id || '', params: fields(params, hyphenate).toString() }));" +
+            "}," +
+            "winget: function (id, props) {" +
+                "return new Promise(function (resolve) {" +
+                    "waiting[++last] = resolve;" +
+                    "var names = (Array.isArray(props) ? props : String(props).split(',')).map(hyphenate).join(',');" +
+                    "call('winget', new URLSearchParams({ id: id || '', property: names, callback: 'BYOND.opendreamAnswer.bind(null,' + last + ')' }));" +
+                "});" +
+            "}," +
+            "command: function (command) { this.winset(null, { command: command }); }," +
+            "topic: function (params) { call('topic', fields(params)); }," +
+            "opendreamAnswer: function (id, result) { var resolve = waiting[id]; delete waiting[id]; if (resolve) resolve(result); }" +
+        "};" +
+        "document.addEventListener('DOMContentLoaded', function () {" +
+            "document.dispatchEvent(new Event('byond-ready')); window.dispatchEvent(new Event('byond-ready'));" +
+        "});" +
+        "})();</script>";
+
+    /// <summary>
+    /// Does what a page asked for through its BYOND object, see <see cref="ByondObjectScript"/>
+    /// </summary>
+    private void HandleByondObjectCall(string call, string query) {
+        if (_isShutDown)
+            return;
+
+        try {
+            switch (call) {
+                case "winset": {
+                    var parameters = HttpUtility.ParseQueryString(query);
+
+                    InterfaceManager.WinSet(parameters["id"], ParamsHelpers.ToWinsetParams(parameters["params"] ?? string.Empty));
+                    break;
+                }
+                case "winget":
+                    HandleEmbeddedWinget(query);
+                    break;
+                case "topic":
+                    _netManager.ClientSendMessage(new MsgTopic { Query = query });
+                    break;
+            }
+        } catch (Exception e) {
+            _sawmill.Error($"Exception in a page's BYOND.{call}(): {e}");
+        }
     }
 
     /// <summary>
