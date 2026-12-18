@@ -82,6 +82,14 @@ binds: # These are all the current engine keybinds.
   type: State
   key: Right
   canRepeat: true
+- function: TextCursorUp
+  type: State
+  key: Up
+  canRepeat: true
+- function: TextCursorDown
+  type: State
+  key: Down
+  canRepeat: true
 - function: TextCursorWordLeft
   type: State
   key: Left
@@ -110,6 +118,18 @@ binds: # These are all the current engine keybinds.
 - function: TextCursorSelectRight
   type: State
   key: Right
+  mod1: Shift
+  canRepeat: true
+  allowSubCombs: true
+- function: TextCursorSelectUp
+  type: State
+  key: Up
+  mod1: Shift
+  canRepeat: true
+  allowSubCombs: true
+- function: TextCursorSelectDown
+  type: State
+  key: Down
   mod1: Shift
   canRepeat: true
   allowSubCombs: true
@@ -143,12 +163,27 @@ binds: # These are all the current engine keybinds.
   key: BackSpace
   canRepeat: true
   priority: 1 # ensures that it hooks before a macro binding can interfere
+- function: TextWordBackspace
+  type: State
+  key: BackSpace
+  mod1: Control
+  canRepeat: true
+  allowSubCombs: true
+  priority: 1
 - function: TextSubmit
   type: State
   key: Return
 - function: TextSubmit
   type: State
   key: NumpadEnter
+- function: TextNewline
+  type: State
+  key: Return
+  canRepeat: true
+- function: TextNewline
+  type: State
+  key: NumpadEnter
+  canRepeat: true
 - function: TextSelectAll
   type: State
   key: A
@@ -195,6 +230,12 @@ binds: # These are all the current engine keybinds.
   key: Up
   priority: 1
   canRepeat: true
+- function: TextWordDelete
+  type: State
+  key: Delete
+  mod1: Control
+  canRepeat: true
+  allowSubCombs: true
 - function: TextDelete
   type: State
   key: Delete

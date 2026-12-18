@@ -81,7 +81,7 @@ public abstract class InterfaceControl : InterfaceElement {
                     : null);
 
                 if (inputTextColor is { } color) {
-                    lineEdit.Stylesheet = DreamStylesheet.Extend(DreamStylesheet.MakeThemedInputRule(color));
+                    lineEdit.Stylesheet = DreamStylesheet.Extend(DreamStylesheet.MakeThemedInputRule<LineEdit>(color));
                     lineEdit.AddStyleClass(DreamStylesheet.StyleClassThemedInput);
                 } else {
                     lineEdit.Stylesheet = null;
