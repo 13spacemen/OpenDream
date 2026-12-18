@@ -181,7 +181,7 @@ public sealed partial class AtomManager {
             case "mouse_over_pointer":
                 return true;
 
-            // Get/SetAppearanceVar doesn't handle filters right now
+            // SetAppearanceVar doesn't handle filters right now, though GetAppearanceVar does
             case "filters":
             default:
                 return false;
@@ -500,8 +500,19 @@ public sealed partial class AtomManager {
 
                 return new(list);
 
-            // TODO: filters
-            //       It's handled separately by whatever is calling GetAppearanceVar currently
+            // Atoms and images have their own list of these, which can be changed. This one is an appearance's.
+            case "filters":
+                var filters = _objectTree.CreateList(appearance.Filters.Length);
+
+                foreach (var filter in appearance.Filters) {
+                    var filterObject = _objectTree.CreateObject<DreamObjectFilter>(_objectTree.Filter);
+                    filterObject.Filter = filter;
+                    filters.Add(new(filterObject));
+                    filterObject.DecRef();
+                }
+
+                return new(filters);
+
             default:
                 throw new ArgumentException($"Invalid appearance var {varName}");
         }
