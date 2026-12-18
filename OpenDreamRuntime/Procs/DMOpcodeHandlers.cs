@@ -2722,7 +2722,7 @@ namespace OpenDreamRuntime.Procs {
             using var messageStack = state.Pop();
             using var receiverStack = state.Pop();
             string control = controlStack.GetValueAsString();
-            string message = messageStack.Stringify();
+            string message = messageStack.StringifyWithoutArticle();
             if (!receiverStack.TryGetValueAsDreamObject<DreamObject>(out var receiver))
                 return ProcStatus.Continue;
 
