@@ -7,9 +7,11 @@ using OpenDreamShared.Interface.Descriptors;
 using OpenDreamClient.Resources;
 using OpenDreamShared.Network.Messages;
 using Robust.Client.Graphics;
+using Robust.Client.Input;
 using Robust.Client.UserInterface;
 using Robust.Client.UserInterface.Controls;
 using Robust.Client.WebView;
+using Robust.Shared.Asynchronous;
 using Robust.Shared.Console;
 using Robust.Shared.ContentPack;
 using Robust.Shared.Network;
@@ -33,9 +35,12 @@ internal sealed partial class ControlBrowser : InterfaceControl {
     };
 
     [Dependency] private IResourceManager _resourceManager = default!;
+    [Dependency] private IInputManager _inputManager = default!;
+    [Dependency] private IUserInterfaceManager _userInterfaceManager = default!;
     [Dependency] private IClientNetManager _netManager = default!;
     [Dependency] private IDreamResourceManager _dreamResource = default!;
     [Dependency] private IClyde _clyde = default!;
+    [Dependency] private ITaskManager _taskManager = default!;
 
     private readonly ISawmill _sawmill = Logger.GetSawmill("opendream.browser");
 
@@ -92,10 +97,74 @@ internal sealed partial class ControlBrowser : InterfaceControl {
         }
 
         // Insert the values directly into JS and execute it (what could go wrong??)
-        _webView.ExecuteJavaScript($"{jsFunction}({string.Join(",", parts)})");
+        var script = $"{jsFunction}({string.Join(",", parts)})";
+        if (_waitingForPage != null)
+            _waitingForPage.Add(script);
+        else
+            _webView.ExecuteJavaScript(script);
     }
 
+    /// <summary>
+    /// What output() sent since the last browse(), until that page has loaded. Null once it has.
+    /// A page that is still on its way can't run anything. BYOND gives an open browser's new page what came after browse() too.
+    /// </summary>
+    private List<string>? _waitingForPage;
+
+    /// <summary>
+    /// The page on its way to this browser. Null once a script from here has reached it.
+    /// </summary>
+    private string? _loadingPage;
+
+    /// <summary>
+    /// The pages that browse() replaced while they were on their way. They can still report in for a moment.
+    /// </summary>
+    private readonly HashSet<string> _replacedPages = new();
+
+    /// <param name="canRunScripts">Whether a script from here has reached the page, see <see cref="PageLoadedScript"/></param>
+    private void OnPageLoaded(string page, bool canRunScripts) {
+        if (_isShutDown || _replacedPages.Contains(page))
+            return;
+
+        if (!canRunScripts) {
+            _loadingPage = page; // Not always the one browse() sent: that one may have moved on to another
+            _webView.ExecuteJavaScript("window.opendreamPageReached && opendreamPageReached()");
+            return;
+        }
+
+        _loadingPage = null;
+        _replacedPages.Clear();
+        if (_waitingForPage == null)
+            return;
+
+        var scripts = _waitingForPage;
+        _waitingForPage = null;
+        foreach (var script in scripts)
+            _webView.ExecuteJavaScript(script);
+    }
+
+    private const string PageLoadedRequestPath = "/opendream-page-loaded/";
+
+    /// <summary>
+    /// Says when a page's own scripts have run, so it can take output(), see <see cref="OnPageLoaded"/>.
+    /// For a moment after that CEF still gives scripts to the page before it. So the page says it again until one
+    /// reaches it, and then says that.
+    /// </summary>
+    private const string PageLoadedScript = "<script>if (window === top) document.addEventListener('DOMContentLoaded', function () {" +
+        "var url = '" + PageLoadedRequestPath + "' + location.pathname.slice(1), tries = 0;" +
+        "function say() { if (++tries > 200) clearInterval(timer); else fetch(url); }" +
+        "var timer = setInterval(say, 25);" +
+        "window.opendreamPageReached = function () {" +
+            "clearInterval(timer); delete window.opendreamPageReached; fetch(url + '?reached');" +
+        "};" +
+        "say();" +
+        "});</script>";
+
     public void SetFileSource(ResPath? filepath) {
+        if (_loadingPage != null)
+            _replacedPages.Add(_loadingPage);
+        _loadingPage = filepath?.CanonPath.TrimStart('/');
+        _waitingForPage = (filepath != null) ? new() : null;
+
         if (filepath != null) {
             UpdateScreenScript();
 
@@ -145,8 +214,24 @@ internal sealed partial class ControlBrowser : InterfaceControl {
             Uri newUri = new Uri(context.Url);
 
             if (newUri is {Scheme: "http", Host: "127.0.0.1"}) {
+                if (newUri.AbsolutePath == AutoplayRequestPath) {
+                    _taskManager.RunOnMainThread(PressKeyForAutoplay);
+                    context.DoRespondStream(Stream.Null, "text/plain");
+                    return;
+                }
+
                 Stream stream;
                 HttpStatusCode status;
+
+                if (newUri.AbsolutePath.StartsWith(PageLoadedRequestPath)) {
+                    var page = Uri.UnescapeDataString(newUri.AbsolutePath[PageLoadedRequestPath.Length..]);
+                    var canRunScripts = newUri.Query == "?reached";
+
+                    _taskManager.RunOnMainThread(() => OnPageLoaded(page, canRunScripts));
+                    context.DoRespondStream(Stream.Null, "text/plain");
+                    return;
+                }
+
                 var resource = new ResPath(newUri.AbsolutePath);
                 var path = HttpUtility.UrlDecode(resource.CanonPath); // files are saved in decoded form
 
@@ -248,8 +333,66 @@ internal sealed partial class ControlBrowser : InterfaceControl {
         "window.addEventListener('blur', function () { for (var flag in held) held[flag] = false; }, true);" +
         "})();</script>";
 
+    private const string AutoplayRequestPath = "/opendream-autoplay";
+
     /// <summary>
-    /// Puts <see cref="_screenScript"/> and <see cref="ModifierKeysScript"/> at the top of a page.
+    /// Lets a page play sound and video without being clicked first, as BYOND does, see <see cref="AddScreenScript"/>.
+    /// CEF refuses play() until the user has clicked or pressed a key in the page, which never happens in a hidden
+    /// music player. A page that gets refused asks for a key press (<see cref="PressKeyForAutoplay"/>), then tries again.
+    /// </summary>
+    private const string AutoplayScript = "<script>(function () {" +
+        "var play = HTMLMediaElement.prototype.play, allowed = null;" +
+        "function askForKey() {" +
+            "return allowed = allowed || new Promise(function (resolve, reject) {" +
+                "function stop() { clearInterval(timer); window.removeEventListener('keydown', onKey, true); }" +
+                "function onKey(e) { stop(); if (e.key === 'F15') e.stopImmediatePropagation(); resolve(); }" +
+                "window.addEventListener('keydown', onKey, true);" +
+                // CEF drops key presses until it has drawn the page once, so ask again until one arrives.
+                // A frame never sees the key: it goes to the page around it, and that allows the frame too.
+                "var tries = 0, ask = function () {" +
+                    "if (navigator.userActivation.hasBeenActive) { stop(); resolve(); }" +
+                    "else if (++tries > 40) { stop(); allowed = null; reject(new DOMException('', 'NotAllowedError')); }" +
+                    "else fetch('" + AutoplayRequestPath + "');" +
+                "}, timer = setInterval(ask, 250);" +
+                "ask();" +
+            "});" +
+        "}" +
+        "HTMLMediaElement.prototype.play = function () {" +
+            "var media = this;" +
+            "return play.call(media).catch(function (error) {" +
+                "if (error.name !== 'NotAllowedError' || navigator.userActivation.hasBeenActive) throw error;" +
+                "return askForKey().then(function () { return play.call(media); });" +
+            "});" +
+        "};" +
+        // Media with the autoplay attribute doesn't go through play()
+        "window.addEventListener('canplay', function (e) {" +
+            "if (e.target.autoplay && e.target.paused && !navigator.userActivation.hasBeenActive) e.target.play().catch(function () {});" +
+        "}, true);" +
+        "})();</script>";
+
+    /// <summary>
+    /// Presses and releases a key that does nothing in this browser, so CEF takes the page for one the user has used.
+    /// Browsers only take keys while they have the keyboard focus, so this borrows it for the key press.
+    /// </summary>
+    private void PressKeyForAutoplay() {
+        if (_isShutDown)
+            return;
+
+        var focused = _userInterfaceManager.KeyboardFocused;
+        _webView.GrabKeyboardFocus();
+
+        var key = new KeyEventArgs(Keyboard.Key.F15, false, false, false, false, false, 0);
+        _inputManager.KeyDown(key);
+        _inputManager.KeyUp(key);
+
+        if (focused != null)
+            focused.GrabKeyboardFocus();
+        else
+            _webView.ReleaseKeyboardFocus();
+    }
+
+    /// <summary>
+    /// Puts <see cref="_screenScript"/>, <see cref="ModifierKeysScript"/> and <see cref="PageLoadedScript"/> at the top of a page.
     /// CEF draws pages off-screen and only knows the size of this control, so without it a page takes that
     /// for the whole screen. tgui keeps its windows inside the screen, so every tgui window stayed as small
     /// as the window browse() first opened.
@@ -262,6 +405,8 @@ internal sealed partial class ControlBrowser : InterfaceControl {
 
         if (script.Length == 0)
             return htmlStream;
+
+        script += AutoplayScript;
 
         string html;
         using (var reader = new StreamReader(htmlStream, Encoding.UTF8))
@@ -277,7 +422,7 @@ internal sealed partial class ControlBrowser : InterfaceControl {
             break;
         }
 
-        return new MemoryStream(Encoding.UTF8.GetBytes(html.Insert(insertAt, script + ModifierKeysScript)));
+        return new MemoryStream(Encoding.UTF8.GetBytes(html.Insert(insertAt, script + ModifierKeysScript + PageLoadedScript)));
     }
 
     /// <summary>
