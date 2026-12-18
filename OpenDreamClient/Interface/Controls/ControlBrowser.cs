@@ -107,18 +107,31 @@ internal sealed partial class ControlBrowser : InterfaceControl {
     /// </summary>
     private List<string>? _waitingForPage;
 
-    private ResPath? _pagePath;
+    /// <summary>
+    /// The page on its way to this browser. Null once a script from here has reached it.
+    /// </summary>
+    private string? _loadingPage;
+
+    /// <summary>
+    /// The pages that browse() replaced while they were on their way. They can still report in for a moment.
+    /// </summary>
+    private readonly HashSet<string> _replacedPages = new();
 
     /// <param name="canRunScripts">Whether a script from here has reached the page, see <see cref="PageLoadedScript"/></param>
     private void OnPageLoaded(string page, bool canRunScripts) {
-        // Not for a page that browse() has replaced since
-        if (_isShutDown || _waitingForPage == null || _pagePath?.CanonPath.TrimStart('/') != page)
+        if (_isShutDown || _replacedPages.Contains(page))
             return;
 
         if (!canRunScripts) {
+            _loadingPage = page; // Not always the one browse() sent: that one may have moved on to another
             _webView.ExecuteJavaScript("window.opendreamPageReached && opendreamPageReached()");
             return;
         }
+
+        _loadingPage = null;
+        _replacedPages.Clear();
+        if (_waitingForPage == null)
+            return;
 
         var scripts = _waitingForPage;
         _waitingForPage = null;
@@ -144,7 +157,9 @@ internal sealed partial class ControlBrowser : InterfaceControl {
         "});</script>";
 
     public void SetFileSource(ResPath? filepath) {
-        _pagePath = filepath;
+        if (_loadingPage != null)
+            _replacedPages.Add(_loadingPage);
+        _loadingPage = filepath?.CanonPath.TrimStart('/');
         _waitingForPage = (filepath != null) ? new() : null;
 
         if (filepath != null) {
