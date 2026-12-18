@@ -1,6 +1,7 @@
 ﻿using System.IO;
 using System.Linq;
 using System.Net.Http;
+using System.Net.Sockets;
 using System.Threading.Tasks;
 using Byond.TopicSender;
 using OpenDreamRuntime.Objects;
@@ -11,15 +12,10 @@ namespace OpenDreamRuntime.Procs.Native;
 
 internal static class DreamProcNativeWorld {
     /// <summary>
-    /// Values stored by SetConfig() in the "ban", "keyban", "ipban" and "admin" config sets.
+    /// Values stored by SetConfig() in the "admin" config set. <see cref="WorldBanList"/> has the bans.
     /// BYOND keeps these in its own config files; here they last until the server shuts down.
     /// </summary>
     private static readonly Dictionary<string, Dictionary<string, string>> StoredConfigSets = new();
-
-    public static bool TryGetStoredConfig(string configSet, string param, [System.Diagnostics.CodeAnalysis.NotNullWhen(true)] out string? value) {
-        value = null;
-        return StoredConfigSets.TryGetValue(configSet, out var set) && set.TryGetValue(param, out value);
-    }
 
     [DreamProc("Export")]
     [DreamProcParameter("Addr", Type = DreamValue.DreamValueTypeFlag.String)]
@@ -44,7 +40,13 @@ internal static class DreamProcNativeWorld {
                 SendTimeout = tenSecondTimeout,
             });
 
-            var topicResponse = await topicClient.SendTopic(uri.Host, uri.Query[1..], Convert.ToUInt16(uri.Port));
+            TopicResponse topicResponse;
+            try {
+                topicResponse = await topicClient.SendTopic(uri.Host, uri.Query[1..], Convert.ToUInt16(uri.Port));
+            } catch (Exception e) when (e is SocketException or OperationCanceledException) {
+                return DreamValue.Null; // The server couldn't be reached or didn't answer in time
+            }
+
             switch (topicResponse.ResponseType) {
                 case TopicResponseType.FloatResponse:
                     return new DreamValue(topicResponse.FloatData!.Value);
@@ -65,10 +67,16 @@ internal static class DreamProcNativeWorld {
 
         // TODO: Definitely cache HttpClient.
         using var client = new HttpClient();
-        using var response = await client.GetAsync(uri);
-        var contentBytes = await response.Content.ReadAsByteArrayAsync();
+        using var response = await TryGet(client, uri);
 
         var list = state.ObjectTree.CreateList();
+        if (response == null) { // BYOND doesn't runtime without an answer, it gives these two
+            list.Set(new DreamValue("STATUS"), new DreamValue("0 (null)"));
+            list.Set(new DreamValue("CONTENT"), DreamValue.Null);
+            return new DreamValue(list);
+        }
+
+        var contentBytes = await response.Content.ReadAsByteArrayAsync();
         foreach (var header in response.Headers) {
             // TODO: How to handle headers with multiple values?
             list.Set(new DreamValue(header.Key), new DreamValue(header.Value.First()));
@@ -79,6 +87,15 @@ internal static class DreamProcNativeWorld {
         list.Set(new DreamValue("CONTENT"), new DreamValue(content));
 
         return new DreamValue(list);
+    }
+
+    /// <returns>Null if the server couldn't be reached or didn't answer in time</returns>
+    private static async Task<HttpResponseMessage?> TryGet(HttpClient client, Uri uri) {
+        try {
+            return await client.GetAsync(uri);
+        } catch (Exception e) when (e is HttpRequestException or TaskCanceledException) {
+            return null;
+        }
     }
 
     [DreamProc("Error")]
@@ -115,8 +132,17 @@ internal static class DreamProcNativeWorld {
                     return DreamValue.Null;
                 }
             case "ban":
-            case "keyban":
-            case "ipban":
+            case "keyban": // Deprecated names for the same bans
+            case "ipban": {
+                if (param.TryGetValueAsString(out var banName))
+                    return WorldBanList.Get(banName) is { } ban ? new DreamValue(ban) : DreamValue.Null;
+
+                var list = bundle.ObjectTree.CreateList();
+                foreach (var name in WorldBanList.GetNames())
+                    list.Add(new DreamValue(name));
+
+                return new(list);
+            }
             case "admin": {
                 StoredConfigSets.TryGetValue(configSet, out var set);
 
@@ -136,6 +162,20 @@ internal static class DreamProcNativeWorld {
             default:
                 throw new ArgumentException("Incorrect GetConfig config_set: " + configSet);
         }
+    }
+
+    [DreamProc("IsBanned")]
+    [DreamProcParameter("key", Type = DreamValue.DreamValueTypeFlag.String)]
+    [DreamProcParameter("address", Type = DreamValue.DreamValueTypeFlag.String)]
+    [DreamProcParameter("computer_id", Type = DreamValue.DreamValueTypeFlag.String)]
+    [DreamProcParameter("type", Type = DreamValue.DreamValueTypeFlag.String)]
+    public static DreamValue NativeProc_IsBanned(NativeProc.Bundle bundle, DreamObject? src, DreamObject? usr) {
+        bundle.GetArgument(0, "key").TryGetValueAsString(out var key);
+        bundle.GetArgument(1, "address").TryGetValueAsString(out var address);
+        bundle.GetArgument(2, "computer_id").TryGetValueAsString(out var computerId);
+
+        var ban = WorldBanList.Find(key ?? string.Empty, address ?? string.Empty, computerId ?? string.Empty);
+        return ban != null ? new(DreamProcNativeRoot.Params2List(bundle.ObjectTree, ban)) : DreamValue.Null;
     }
 
     [DreamProc("Profile")]
@@ -211,8 +251,11 @@ internal static class DreamProcNativeWorld {
                 Environment.SetEnvironmentVariable(param, valueString);
                 break;
             case "ban":
-            case "keyban":
+            case "keyban": // Deprecated names for the same bans
             case "ipban":
+                if (param != null) // A null value removes the ban
+                    WorldBanList.Set(param, value.TryGetValueAsString(out var banValue) ? banValue : null);
+                break;
             case "admin": {
                 if (param == null)
                     break;
