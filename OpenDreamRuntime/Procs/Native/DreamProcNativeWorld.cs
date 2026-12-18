@@ -1,6 +1,7 @@
 ﻿using System.IO;
 using System.Linq;
 using System.Net.Http;
+using System.Net.Sockets;
 using System.Threading.Tasks;
 using Byond.TopicSender;
 using OpenDreamRuntime.Objects;
@@ -44,7 +45,13 @@ internal static class DreamProcNativeWorld {
                 SendTimeout = tenSecondTimeout,
             });
 
-            var topicResponse = await topicClient.SendTopic(uri.Host, uri.Query[1..], Convert.ToUInt16(uri.Port));
+            TopicResponse topicResponse;
+            try {
+                topicResponse = await topicClient.SendTopic(uri.Host, uri.Query[1..], Convert.ToUInt16(uri.Port));
+            } catch (Exception e) when (e is SocketException or OperationCanceledException) {
+                return DreamValue.Null; // The server couldn't be reached or didn't answer in time
+            }
+
             switch (topicResponse.ResponseType) {
                 case TopicResponseType.FloatResponse:
                     return new DreamValue(topicResponse.FloatData!.Value);
