@@ -3,6 +3,7 @@ using System.Linq;
 using NUnit.Framework;
 using OpenDreamClient.Interface;
 using OpenDreamClient.Interface.Controls;
+using OpenDreamClient.Interface.Html;
 using OpenDreamShared.Interface.DMF;
 using Robust.Client.UserInterface;
 using Robust.Client.UserInterface.Controls;
@@ -107,5 +108,18 @@ public sealed class StatusBarTests : ContentUnitTest {
 
         window.SetProperty("statusbar", "true", manualWinset: true);
         Assert.That(IsStatusShown(window, "toolbox"), Is.True);
+    }
+
+    [Test]
+    // What BYOND shows for each of these names
+    [TestCase("<b>bold</b> <span class='x'>text</span>", "bold text")]
+    [TestCase("AT&amp;T &#39;q&#39; &lt;x&gt;", "AT&T 'q' <x>")]
+    [TestCase("&lt;b&gt;not a tag&lt;/b&gt;", "<b>not a tag</b>")]
+    [TestCase("&amp;amp;", "&amp;")]
+    [TestCase("a < b", "a < b")]
+    [TestCase("x <3 y> z", "x <3 y> z")]
+    [TestCase("Bob & co; AT&T", "Bob & co; AT&T")]
+    public void NameIsPlainText(string name, string expected) {
+        Assert.That(HtmlParser.GetPlainText(name), Is.EqualTo(expected));
     }
 }

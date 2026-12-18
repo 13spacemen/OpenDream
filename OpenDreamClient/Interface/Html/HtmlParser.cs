@@ -18,6 +18,10 @@ public static class HtmlParser {
     private static Regex? _attributeMatchRegex;
     private static Regex AttributeMatchRegex => _attributeMatchRegex ??= new Regex(@"[^\s=]+(?:\s*=\s*(?:""[^""]*""|'[^']*'|[^\s""'>]+))?");
 
+    private static Regex? _tagRegex, _entityRegex;
+    private static Regex TagRegex => _tagRegex ??= new Regex(@"<\s*/?[a-zA-Z!][^>]*>");
+    private static Regex EntityRegex => _entityRegex ??= new Regex(@"&(#?\w+);");
+
     /// <param name="styleSheet">The control's style parameter, for the classes in the text</param>
     public static void Parse(string text, FormattedMessage appendTo, StyleSheet? styleSheet = null) {
         StringBuilder currentText = new();
@@ -139,29 +143,7 @@ public static class HtmlParser {
                     string insideEntity = text.Substring(i + 1, end - (i + 1));
                     i = end;
 
-                    if (insideEntity.StartsWith('#')) {
-                        if (int.TryParse(insideEntity.Substring(1), out int result)) {
-                            currentText.Append((char)result);
-                        }
-                    } else {
-                        switch (insideEntity) {
-                            case "nbsp": currentText.Append("\u00A0"); break;
-                            case "lt": currentText.Append("<"); break;
-                            case "gt": currentText.Append(">"); break;
-                            case "amp": currentText.Append("&"); break;
-                            case "quot": currentText.Append("\""); break;
-                            case "apos": currentText.Append("'"); break;
-                            case "cent": currentText.Append("¢"); break;
-                            case "pound": currentText.Append("£"); break;
-                            case "yen": currentText.Append("¥"); break;
-                            case "euro": currentText.Append("€"); break;
-                            case "copyright": currentText.Append("©"); break;
-                            case "trademark": currentText.Append("®"); break;
-                            default:
-                                currentText.Append("&" + insideEntity + ";");
-                                break;
-                        }
-                    }
+                    AppendEntity(insideEntity, currentText);
 
                     break;
                 case '\n':
@@ -189,6 +171,48 @@ public static class HtmlParser {
         PushCurrentText();
         while (tags.TryPop(out _))
             appendTo.Pop();
+    }
+
+    /// <summary>
+    /// The text without its tags and with its entities decoded, for where there's no formatting (a window's status bar).
+    /// As in BYOND, a &lt; that doesn't start a tag is kept.
+    /// </summary>
+    public static string GetPlainText(string text) {
+        text = TagRegex.Replace(text, string.Empty);
+
+        return EntityRegex.Replace(text, entity => {
+            StringBuilder decoded = new();
+
+            AppendEntity(entity.Groups[1].Value, decoded);
+            return decoded.ToString();
+        });
+    }
+
+    /// <param name="insideEntity">What's between the &amp; and the ;</param>
+    private static void AppendEntity(string insideEntity, StringBuilder appendTo) {
+        if (insideEntity.StartsWith('#')) {
+            if (int.TryParse(insideEntity.Substring(1), out int result)) {
+                appendTo.Append((char)result);
+            }
+        } else {
+            switch (insideEntity) {
+                case "nbsp": appendTo.Append("\u00A0"); break;
+                case "lt": appendTo.Append("<"); break;
+                case "gt": appendTo.Append(">"); break;
+                case "amp": appendTo.Append("&"); break;
+                case "quot": appendTo.Append("\""); break;
+                case "apos": appendTo.Append("'"); break;
+                case "cent": appendTo.Append("¢"); break;
+                case "pound": appendTo.Append("£"); break;
+                case "yen": appendTo.Append("¥"); break;
+                case "euro": appendTo.Append("€"); break;
+                case "copyright": appendTo.Append("©"); break;
+                case "trademark": appendTo.Append("®"); break;
+                default:
+                    appendTo.Append("&" + insideEntity + ";");
+                    break;
+            }
+        }
     }
 
     /**
