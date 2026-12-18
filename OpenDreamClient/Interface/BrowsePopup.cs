@@ -28,7 +28,8 @@ internal sealed class BrowsePopup {
                     Anchor2 = new DMFPropertyPos(100, 100)
                 }
             }) {
-                Size = new DMFPropertySize(size)
+                Size = new DMFPropertySize(size),
+                StatusBar = new DMFPropertyBool(false)
             };
 
         WindowElement = new ControlWindow(popupWindowDescriptor);

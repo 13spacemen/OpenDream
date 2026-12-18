@@ -75,6 +75,14 @@ public abstract class PromptWindow : OSWindow {
         _closeAction?.Invoke(responseType, value);
     }
 
+    /// <summary>
+    /// Closes the prompt without an answer, when there's no longer a server to take one
+    /// </summary>
+    public void Dismiss() {
+        _promptFinished = true;
+        Close();
+    }
+
     private void PromptWindow_Closing(CancelEventArgs e) {
         //Don't allow closing if there hasn't been a response to the prompt
         if (!_promptFinished) {

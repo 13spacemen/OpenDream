@@ -39,6 +39,14 @@ public sealed partial class ControlWindow : InterfaceControl {
     private PanelContainer _background = default!;
     private PanelContainer _menuContainer = default!;
     private LayoutContainer _canvas = default!;
+    private PanelContainer _statusBar = default!;
+    private Label _statusLabel = default!;
+
+    /// <summary>The height of BYOND's status bar, which it adds below the size the skin gives a window</summary>
+    private const int StatusBarHeight = 19;
+
+    /// <summary>The size in pixels asked of the window system, until it reports the one the window got</summary>
+    private Vector2i? _requestedSize;
 
     private (OSWindow? osWindow, IClydeWindow? clydeWindow) _myWindow;
 
@@ -68,6 +76,19 @@ public sealed partial class ControlWindow : InterfaceControl {
             _menuContainer.Visible = false;
         }
 
+        // A pane has none, whatever it says: it passes its status on to the window it's in
+        var showStatusBar = WindowDescriptor.StatusBar.Value && !WindowDescriptor.IsPane.Value;
+        if (showStatusBar != _statusBar.Visible) {
+            _statusBar.Visible = showStatusBar;
+
+            // The window grows or shrinks by the bar, so that its contents keep their size
+            if (_myWindow.osWindow is { ClydeWindow: { } clydeWindow } osWindow) {
+                var size = _requestedSize ?? clydeWindow.Size;
+                var barHeight = (int)(StatusBarHeight * osWindow.UIScale);
+                ResizeWindow(osWindow, clydeWindow, size with { Y = size.Y + (showStatusBar ? barHeight : -barHeight) });
+            }
+        }
+
         UpdateColors();
 
         if(!WindowDescriptor.IsPane.Value)
@@ -89,6 +110,8 @@ public sealed partial class ControlWindow : InterfaceControl {
             _menuContainer.PanelOverride = new StyleBoxFlat(Color.White);
             _menuContainer.Stylesheet = null;
             _menuTheme = null;
+            _statusBar.PanelOverride = new StyleBoxFlat(DreamStylesheet.DefaultBackgroundColor);
+            _statusLabel.FontColorOverride = Color.Black;
             return;
         }
 
@@ -98,6 +121,9 @@ public sealed partial class ControlWindow : InterfaceControl {
         var textColor = WindowDescriptor.TextColor.Value;
         if (textColor == Color.Black || textColor == Color.Transparent)
             textColor = DreamStylesheet.ContrastingTextColor(background);
+
+        _statusBar.PanelOverride = new StyleBoxFlat(background);
+        _statusLabel.FontColorOverride = textColor;
 
         _menuContainer.PanelOverride = new StyleBoxFlat(background);
         if (_menuTheme != (background, textColor)) {
@@ -141,7 +167,7 @@ public sealed partial class ControlWindow : InterfaceControl {
         // the window NaN, and CEF takes the whole client down when a browser's is.
         var size = _sizeBeforeClosing ?? ControlDescriptor.Size.Vector;
         window.SetWidth = size.X == 0 ? DefaultSize.X : size.X;
-        window.SetHeight = size.Y == 0 ? DefaultSize.Y : size.Y;
+        window.SetHeight = (size.Y == 0 ? DefaultSize.Y : size.Y) + (_statusBar.Visible ? StatusBarHeight : 0);
 
         window.Closing += _ => {
             // A window can have a command set to be run when the player closes it
@@ -151,7 +177,7 @@ public sealed partial class ControlWindow : InterfaceControl {
 
             // Showing it again makes it anew. It's hidden until then, and comes back at the size it had.
             WindowDescriptor.IsVisible = new DMFPropertyBool(false);
-            _sizeBeforeClosing = new Vector2i((int)window.SetWidth, (int)window.SetHeight);
+            _sizeBeforeClosing = new Vector2i((int)window.SetWidth, (int)window.SetHeight - (_statusBar.Visible ? StatusBarHeight : 0));
             _sizeWhenShown = null;
             _myWindow = (null, _myWindow.clydeWindow);
         };
@@ -160,8 +186,23 @@ public sealed partial class ControlWindow : InterfaceControl {
 
         _myWindow = (window, _myWindow.clydeWindow);
         window.Create();
+        _requestedSize = null;
+        window.ClydeWindow!.Resized += _ => _requestedSize = null;
         UpdateWindowAttributes(_myWindow);
         return window;
+    }
+
+    /// <param name="osWindow">The window to resize</param>
+    /// <param name="clydeWindow">The same window, as the window system has it</param>
+    /// <param name="size">The new size in pixels, with the status bar if it's shown</param>
+    private void ResizeWindow(OSWindow osWindow, IClydeWindow clydeWindow, Vector2i size) {
+        _requestedSize = size;
+        osWindow.SetSize = size / osWindow.UIScale; // The window system tells us its new size only later
+
+        if (clydeWindow.IsVisible)
+            clydeWindow.Size = size;
+        else
+            _sizeWhenShown = size;
     }
 
     public void RegisterOnClydeWindow(IClydeWindow window) {
@@ -391,7 +432,7 @@ public sealed partial class ControlWindow : InterfaceControl {
     // UIControl contains the *contents* of the window, not the actual OS window itself.
     protected override Control CreateUIElement() {
         // The background panel paints the window's background-color, which matters for panes (they have no OS window)
-        var container = new PanelContainer {
+        var container = new WindowContents(this) {
             RectClipContent = true,
             Children = {
                 new BoxContainer {
@@ -404,6 +445,17 @@ public sealed partial class ControlWindow : InterfaceControl {
                         (_canvas = new LayoutContainer {
                             InheritChildMeasure = false,
                             VerticalExpand = true
+                        }),
+                        (_statusBar = new PanelContainer {
+                            Visible = false,
+                            SetHeight = StatusBarHeight,
+                            Children = {
+                                (_statusLabel = new Label {
+                                    ClipText = true,
+                                    Margin = new Thickness(4, 0),
+                                    StyleClasses = { DreamStylesheet.StyleClassStatusBar }
+                                })
+                            }
                         })
                     }
                 }
@@ -424,7 +476,8 @@ public sealed partial class ControlWindow : InterfaceControl {
     public override bool TryGetProperty(string property, [NotNullWhen(true)] out IDMFProperty? value) {
         switch (property) {
             case "size": // ControlWindow has its own getter for this because it doesn't use SetSize
-                value = new DMFPropertySize(UIElement.Size);
+                // Without the status bar, like the size the window is given
+                value = new DMFPropertySize(UIElement.Size - new Vector2(0, _statusBar.Visible ? StatusBarHeight : 0));
                 return true;
             case "inner-size":
                 value = new DMFPropertySize((int)_canvas.Width, (int)_canvas.Height);
@@ -470,17 +523,12 @@ public sealed partial class ControlWindow : InterfaceControl {
     public override void SetProperty(string property, string value, bool manualWinset = false) {
         switch (property) {
             case "size":
-                if (_myWindow.osWindow is {ClydeWindow: not null}) {
+                if (_myWindow.osWindow is {ClydeWindow: { } clydeWindow}) {
                     var size = new DMFPropertySize(value);
                     var uiScale = _myWindow.osWindow.UIScale;
-                    _myWindow.osWindow.SetSize = size.Vector; // The window system tells us its new size only later
                     size.X = (int)(size.X * uiScale); // TODO: RT should probably do this itself
-                    size.Y = (int)(size.Y * uiScale);
-
-                    if (_myWindow.osWindow.ClydeWindow.IsVisible)
-                        _myWindow.osWindow.ClydeWindow.Size = size.Vector;
-                    else
-                        _sizeWhenShown = size.Vector;
+                    size.Y = (int)((size.Y + (_statusBar.Visible ? StatusBarHeight : 0)) * uiScale);
+                    ResizeWindow(_myWindow.osWindow, clydeWindow, size.Vector);
                 }
 
                 return;
@@ -492,12 +540,23 @@ public sealed partial class ControlWindow : InterfaceControl {
         base.SetProperty(property, value, manualWinset);
     }
 
-    // TODO: This needs to bubble up through to parent windows
+    /// <summary>
+    /// Shows what the mouse is over in the status bar, and runs on-status.
+    /// A pane's status is also that of each window it's in, from the inside out.
+    /// </summary>
     public void SetStatus(string status) {
+        for (Control? control = UIElement; control != null; control = control.Parent) {
+            if (control is WindowContents contents)
+                contents.OwnerWindow.SetOwnStatus(status);
+        }
+    }
+
+    private void SetOwnStatus(string status) {
         if (_currentStatus == status)
             return;
 
         _currentStatus = status;
+        _statusLabel.Text = status;
 
         var onStatusCommand = WindowDescriptor.OnStatus.AsRaw();
         if (string.IsNullOrWhiteSpace(onStatusCommand))
@@ -505,5 +564,12 @@ public sealed partial class ControlWindow : InterfaceControl {
 
         onStatusCommand = onStatusCommand.Replace("[[*]]", new DMFPropertyString(status).AsArg());
         InterfaceManager.RunCommand(onStatusCommand);
+    }
+
+    /// <summary>
+    /// The <see cref="Control"/> of a window, so that the windows a control is in can be found from its parents
+    /// </summary>
+    private sealed class WindowContents(ControlWindow window) : PanelContainer {
+        public readonly ControlWindow OwnerWindow = window;
     }
 }

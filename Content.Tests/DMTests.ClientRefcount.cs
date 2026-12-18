@@ -51,4 +51,38 @@ public sealed partial class DMTests {
             Directory.SetCurrentDirectory(initialDirectory);
         }
     }
+
+    /// <summary>
+    /// A player who left and comes back gets their mob again, and sees through it as they did before.
+    /// Their eye was left null, so the map stayed black unless the mob's Login() set client.eye.
+    /// </summary>
+    [Test]
+    public void RejoiningClientSeesThroughItsMob() {
+        string initialDirectory = Directory.GetCurrentDirectory();
+        string? compiledFile = Compile(new DMCompiler.DMCompiler(), Path.Join(initialDirectory, TestsDirectory, "Refcount", "client_eye_statobj_held_once.dm"));
+        DreamObjectClient? client = null;
+
+        try {
+            Assert.That(compiledFile is not null && _dreamMan.LoadJson(compiledFile), "Failed to load the world");
+            _dreamMan.StartWorld();
+
+            // What's left in the world after a player disconnects: a mob with their key
+            var mob = (DreamObjectMob)_objectTree.CreateObject(_objectTree.Mob);
+            mob.InitSpawn(new());
+            mob.Key = "Rejoiner";
+
+            var connection = new DreamConnection("Rejoiner");
+            client = new DreamObjectClient(_objectTree.Client.ObjectDefinition, connection, null, null);
+            client.InitSpawn(new());
+
+            Assert.That(connection.Mob, Is.SameAs(mob));
+            Assert.That(connection.Eye, Is.SameAs(mob));
+        } finally {
+            client?.Delete();
+            GC.Collect();
+            _dreamMan.Update();
+            Cleanup(compiledFile);
+            Directory.SetCurrentDirectory(initialDirectory);
+        }
+    }
 }

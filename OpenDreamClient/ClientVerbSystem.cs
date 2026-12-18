@@ -84,7 +84,7 @@ public sealed partial class ClientVerbSystem : VerbSystem {
 
         var verbInfo = _verbs[verbId];
 
-        RaiseNetworkEvent(new ExecuteVerbEvent(src, verbId, await PromptVerbArguments(verbInfo)));
+        RaiseNetworkEvent(new ExecuteVerbEvent(src, verbId, await PromptVerbArguments(verbInfo, [])));
     }
 
     /// <summary>
@@ -92,13 +92,13 @@ public sealed partial class ClientVerbSystem : VerbSystem {
     /// </summary>
     /// <param name="src">The target of the verb</param>
     /// <param name="verbId">ID of the verb to execute</param>
-    /// <param name="arguments">Arguments to the verb</param>
+    /// <param name="arguments">Arguments to the verb. Asks the user for those that are missing.</param>
     /// <remarks>The server will not execute the verb if the arguments are invalid</remarks> // TODO: I think the server actually just errors, fix that
-    public void ExecuteVerb(ClientObjectReference src, int verbId, object?[] arguments) {
+    public async void ExecuteVerb(ClientObjectReference src, int verbId, IReadOnlyList<object?> arguments) {
         if (TryRunView3DVerb(verbId))
             return;
 
-        RaiseNetworkEvent(new ExecuteVerbEvent(src, verbId, arguments));
+        RaiseNetworkEvent(new ExecuteVerbEvent(src, verbId, await PromptVerbArguments(_verbs[verbId], arguments)));
     }
 
     public void StartRepeatingVerb(ClientObjectReference src, int verbId) {
@@ -342,12 +342,18 @@ public sealed partial class ClientVerbSystem : VerbSystem {
     /// Open prompt windows for the user to enter the arguments to a verb
     /// </summary>
     /// <param name="verbInfo">The verb to get arguments for</param>
+    /// <param name="given">The first arguments, which the user already gave</param>
     /// <returns>The values the user gives</returns>
-    private async Task<object?[]> PromptVerbArguments(VerbInfo verbInfo) {
+    private async Task<object?[]> PromptVerbArguments(VerbInfo verbInfo, IReadOnlyList<object?> given) {
         var argumentCount = verbInfo.Arguments.Length;
         var arguments = (argumentCount > 0) ? new object?[argumentCount] : Array.Empty<object?>();
 
         for (int i = 0; i < argumentCount; i++) {
+            if (i < given.Count) {
+                arguments[i] = given[i];
+                continue;
+            }
+
             var arg = verbInfo.Arguments[i];
             var tcs = new TaskCompletionSource<object?>();
 

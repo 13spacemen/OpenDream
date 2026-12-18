@@ -159,7 +159,10 @@ public sealed class ControlWindowLayoutTests : ContentUnitTest {
 
         window.SetProperty("is-visible", "true", manualWinset: true);
         Assert.That(window.WindowDescriptor.IsVisible.Value, Is.True);
-        Assert.That(window.CreateWindow().SetSize, Is.EqualTo(new Vector2(700, 500)));
+        Assert.That(window.CreateWindow().SetSize, Is.EqualTo(new Vector2(700, 500 + 19))); // The status bar goes below
+
+        window.CloseChildWindow();
+        Assert.That(window.CreateWindow().SetSize, Is.EqualTo(new Vector2(700, 500 + 19)), "It grew when it was closed again");
     }
 
     [Test]

@@ -438,43 +438,43 @@ internal sealed partial class DreamViewOverlay {
     };
 
     private void InitView3D() {
-        _configurationManager.OnValueChanged(OpenDreamCVars.View3D, value => {
+        _cvars.OnValueChanged(OpenDreamCVars.View3D, value => {
             _view3DEnabled = value;
             DirtyTileVisibility();
         }, true);
-        _configurationManager.OnValueChanged(OpenDreamCVars.View3DTilt, value => {
+        _cvars.OnValueChanged(OpenDreamCVars.View3DTilt, value => {
             _view3DTilt = value;
             DirtyTileVisibility();
         }, true);
-        _configurationManager.OnValueChanged(OpenDreamCVars.View3DDistance, value => {
+        _cvars.OnValueChanged(OpenDreamCVars.View3DDistance, value => {
             _view3DDistance = value;
             DirtyTileVisibility();
         }, true);
-        _configurationManager.OnValueChanged(OpenDreamCVars.View3DWallHeight, value => _view3DWallHeight = value, true);
-        _configurationManager.OnValueChanged(OpenDreamCVars.View3DUprightPlane, value => _view3DUprightPlane = value, true);
-        _configurationManager.OnValueChanged(OpenDreamCVars.View3DHeading, value => _view3DHeading = value, true);
-        _configurationManager.OnValueChanged(OpenDreamCVars.View3DFollow, value => _view3DFollow = value, true);
-        _configurationManager.OnValueChanged(OpenDreamCVars.View3DBoxes, _view3DBoxes.Parse, true);
-        _configurationManager.OnValueChanged(OpenDreamCVars.View3DGratings, _view3DGratings.Parse, true);
-        _configurationManager.OnValueChanged(OpenDreamCVars.View3DCurtains, _view3DCurtains.Parse, true);
-        _configurationManager.OnValueChanged(OpenDreamCVars.View3DFences, _view3DFences.Parse, true);
-        _configurationManager.OnValueChanged(OpenDreamCVars.View3DCards, _view3DCards.Parse, true);
-        _configurationManager.OnValueChanged(OpenDreamCVars.View3DFlat, _view3DLyingFlat.Parse, true);
-        _configurationManager.OnValueChanged(OpenDreamCVars.View3DClearWalls, _view3DClearWalls.Parse, true);
-        _configurationManager.OnValueChanged(OpenDreamCVars.View3DUprightLayer, value => _view3DUprightLayer = value, true);
-        _configurationManager.OnValueChanged(OpenDreamCVars.View3DWindowLayer, value => _view3DWindowLayer = value, true);
-        _configurationManager.OnValueChanged(OpenDreamCVars.View3DDoors, _view3DDoors.Parse, true);
-        _configurationManager.OnValueChanged(OpenDreamCVars.View3DTables, _view3DTables.Parse, true);
-        _configurationManager.OnValueChanged(OpenDreamCVars.View3DTableHeight, value => _view3DTableHeight = value, true);
-        _configurationManager.OnValueChanged(OpenDreamCVars.View3DTableFront, value => _view3DTableFront = value, true);
-        _configurationManager.OnValueChanged(OpenDreamCVars.View3DFullResolution, value => _view3DFullResolution = value, true);
-        _configurationManager.OnValueChanged(OpenDreamCVars.View3DFraming, value => {
+        _cvars.OnValueChanged(OpenDreamCVars.View3DWallHeight, value => _view3DWallHeight = value, true);
+        _cvars.OnValueChanged(OpenDreamCVars.View3DUprightPlane, value => _view3DUprightPlane = value, true);
+        _cvars.OnValueChanged(OpenDreamCVars.View3DHeading, value => _view3DHeading = value, true);
+        _cvars.OnValueChanged(OpenDreamCVars.View3DFollow, value => _view3DFollow = value, true);
+        _cvars.OnValueChanged(OpenDreamCVars.View3DBoxes, _view3DBoxes.Parse, true);
+        _cvars.OnValueChanged(OpenDreamCVars.View3DGratings, _view3DGratings.Parse, true);
+        _cvars.OnValueChanged(OpenDreamCVars.View3DCurtains, _view3DCurtains.Parse, true);
+        _cvars.OnValueChanged(OpenDreamCVars.View3DFences, _view3DFences.Parse, true);
+        _cvars.OnValueChanged(OpenDreamCVars.View3DCards, _view3DCards.Parse, true);
+        _cvars.OnValueChanged(OpenDreamCVars.View3DFlat, _view3DLyingFlat.Parse, true);
+        _cvars.OnValueChanged(OpenDreamCVars.View3DClearWalls, _view3DClearWalls.Parse, true);
+        _cvars.OnValueChanged(OpenDreamCVars.View3DUprightLayer, value => _view3DUprightLayer = value, true);
+        _cvars.OnValueChanged(OpenDreamCVars.View3DWindowLayer, value => _view3DWindowLayer = value, true);
+        _cvars.OnValueChanged(OpenDreamCVars.View3DDoors, _view3DDoors.Parse, true);
+        _cvars.OnValueChanged(OpenDreamCVars.View3DTables, _view3DTables.Parse, true);
+        _cvars.OnValueChanged(OpenDreamCVars.View3DTableHeight, value => _view3DTableHeight = value, true);
+        _cvars.OnValueChanged(OpenDreamCVars.View3DTableFront, value => _view3DTableFront = value, true);
+        _cvars.OnValueChanged(OpenDreamCVars.View3DFullResolution, value => _view3DFullResolution = value, true);
+        _cvars.OnValueChanged(OpenDreamCVars.View3DFraming, value => {
             _view3DFraming = value;
             DirtyTileVisibility();
         }, true);
-        _configurationManager.OnValueChanged(OpenDreamCVars.View3DShadows, value => _view3DShadows = value, true);
-        _configurationManager.OnValueChanged(OpenDreamCVars.View3DFog, value => _view3DFog = value, true);
-        _configurationManager.OnValueChanged(OpenDreamCVars.View3DOpenTurfs, ParseView3DOpenTurfs, true);
+        _cvars.OnValueChanged(OpenDreamCVars.View3DShadows, value => _view3DShadows = value, true);
+        _cvars.OnValueChanged(OpenDreamCVars.View3DFog, value => _view3DFog = value, true);
+        _cvars.OnValueChanged(OpenDreamCVars.View3DOpenTurfs, ParseView3DOpenTurfs, true);
         InitRelief3D();
     }
 

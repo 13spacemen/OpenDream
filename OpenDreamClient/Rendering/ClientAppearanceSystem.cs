@@ -1,5 +1,6 @@
 ﻿using System.Diagnostics.CodeAnalysis;
 using OpenDreamClient.Interface;
+using OpenDreamClient.Interface.Html;
 using OpenDreamShared.Dream;
 using SharedAppearanceSystem = OpenDreamShared.Rendering.SharedAppearanceSystem;
 using Robust.Client.GameObjects;
@@ -58,6 +59,7 @@ internal sealed partial class ClientAppearanceSystem : SharedAppearanceSystem {
     private readonly Dictionary<uint, DreamIcon> _turfIcons = new();
     private readonly Dictionary<DreamFilter, ShaderInstance> _filterShaders = new();
     private readonly HashSet<DreamFilter> _usedFilters = new();
+    private readonly Dictionary<(int X, int Y, int Z), DreamIcon> _animatedTurfIcons = new();
     private readonly Dictionary<(int X, int Y, int Z), Flick> _turfFlicks = new();
     private readonly Dictionary<EntityUid, Flick> _movableFlicks = new();
     private bool _receivedAllAppearancesMsg;
@@ -71,6 +73,7 @@ internal sealed partial class ClientAppearanceSystem : SharedAppearanceSystem {
     [Dependency] private IGameTiming _gameTiming = default!;
     [Dependency] private IClyde _clyde = default!;
     [Dependency] private DMISpriteSystem _spriteSystem = default!;
+    [Dependency] private ClientImagesSystem _imagesSystem = default!;
     [Dependency] private IPlayerManager _playerManager = default!;
     [Dependency] private SharedMapSystem _mapManager = default!;
     [Dependency] private MapSystem _mapSystem = default!;
@@ -83,7 +86,7 @@ internal sealed partial class ClientAppearanceSystem : SharedAppearanceSystem {
 
         SubscribeNetworkEvent<NewAppearancesEvent>(OnNewAppearances);
         SubscribeNetworkEvent<RemoveAppearancesEvent>(OnRemoveAppearances);
-        SubscribeNetworkEvent<AnimationEvent>(OnAnimation);
+        SubscribeNetworkEvent<TurfAnimationEvent>(OnTurfAnimation);
         SubscribeNetworkEvent<FlickEvent>(OnFlick);
         SubscribeLocalEvent<DMISpriteComponent, WorldAABBEvent>(OnWorldAABB);
     }
@@ -93,6 +96,7 @@ internal sealed partial class ClientAppearanceSystem : SharedAppearanceSystem {
         _appearances.Clear();
         _appearanceLoadCallbacks.Clear();
         _turfIcons.Clear();
+        _animatedTurfIcons.Clear();
         foreach (var instance in _filterShaders.Values)
             instance.Dispose();
         _filterShaders.Clear();
@@ -102,6 +106,14 @@ internal sealed partial class ClientAppearanceSystem : SharedAppearanceSystem {
     }
 
     public override void Update(float frameTime) {
+        foreach (var (position, icon) in _animatedTurfIcons) {
+            if (icon.IsAnimated)
+                continue;
+
+            icon.Dispose();
+            _animatedTurfIcons.Remove(position);
+        }
+
         foreach (var (flickKey, flick) in _turfFlicks) {
             if (flick.GetAnimationFrame(_gameTiming) == -1)
                 _turfFlicks.Remove(flickKey);
@@ -199,6 +211,15 @@ internal sealed partial class ClientAppearanceSystem : SharedAppearanceSystem {
         return icon;
     }
 
+    /// <returns>The icon of the turf at a position, which is its own while it's animated</returns>
+    public DreamIcon GetTurfIcon(uint turfId, int x, int y, int z) {
+        if (!_animatedTurfIcons.TryGetValue((x, y, z), out var icon))
+            return GetTurfIcon(turfId);
+
+        icon.SetAppearance(turfId);
+        return icon;
+    }
+
     private void OnNewAppearances(NewAppearancesEvent e) {
         var decompressed = MsgAllAppearances.DecompressAppearances(new(e.Data));
         var count = decompressed.ReadInt32();
@@ -226,32 +247,16 @@ internal sealed partial class ClientAppearanceSystem : SharedAppearanceSystem {
         }
     }
 
-    private void OnAnimation(AnimationEvent e) {
-        if(e.Entity == NetEntity.Invalid && e.TurfId is not null) { //it's a turf or area
-            if(_turfIcons.TryGetValue(e.TurfId.Value, out var turfIcon))
-                LoadAppearance(e.TurfId.Value, targetAppearance => {
-                    turfIcon.StartAppearanceAnimation(targetAppearance, null, e.Duration, e.Easing, e.Loop, e.Flags, e.Delay, e.ChainAnim);
-                });
-        } else { //image or movable
-            EntityUid ent = _entityManager.GetEntity(e.Entity);
-            if (!_entityManager.TryGetComponent<DMISpriteComponent>(ent, out var sprite))
-                return;
+    private void OnTurfAnimation(TurfAnimationEvent e) {
+        var position = (e.Turf.TurfX, e.Turf.TurfY, e.Turf.TurfZ);
 
-            if (e.StartAppearanceId is not { } startAppearanceId) {
-                LoadAppearance(e.TargetAppearanceId, targetAppearance => {
-                    sprite.Icon.StartAppearanceAnimation(targetAppearance, null, e.Duration, e.Easing, e.Loop, e.Flags, e.Delay, e.ChainAnim);
-                });
-
-                return;
-            }
-
-            // The server registers the start appearance before the target, so they're usually loaded together
-            LoadAppearance(startAppearanceId, startAppearance => {
-                LoadAppearance(e.TargetAppearanceId, targetAppearance => {
-                    sprite.Icon.StartAppearanceAnimation(targetAppearance, startAppearance, e.Duration, e.Easing, e.Loop, e.Flags, e.Delay, e.ChainAnim);
-                });
-            });
+        // Turfs that look the same share an icon, but this one looks different for now
+        if (!_animatedTurfIcons.TryGetValue(position, out var icon)) {
+            icon = new DreamIcon(_spriteSystem.RenderTargetPool, _interfaceManager, _gameTiming, _clyde, this, e.Call.EndAppearanceId);
+            _animatedTurfIcons.Add(position, icon);
         }
+
+        icon.Animate(e.Call);
     }
 
     private void OnFlick(FlickEvent e) {
@@ -434,6 +439,35 @@ internal sealed partial class ClientAppearanceSystem : SharedAppearanceSystem {
         }
 
         return "<unknown>";
+    }
+
+    /// <summary>
+    /// What a window's status bar shows when the mouse is over an atom: its name, as plain text.
+    /// The name is part of the appearance, so this takes nothing from the server.
+    /// </summary>
+    public string GetStatusText(ClientObjectReference reference) {
+        if (!TryGetAppearance(reference, out var appearance))
+            return string.Empty;
+
+        var name = GetOverridingImageName(reference) ?? appearance.Name;
+        return HtmlParser.GetPlainText(StringFormatDecoder.RemoveFormatting(name));
+    }
+
+    /// <summary>
+    /// The name of the image that replaces this atom's looks (image.override). As in BYOND it replaces the name too, if it has one.
+    /// </summary>
+    private string? GetOverridingImageName(ClientObjectReference reference) {
+        var entity = reference.Type == ClientObjectReference.RefType.Entity ? _entityManager.GetEntity(reference.Entity) : EntityUid.Invalid;
+        if (!_imagesSystem.TryGetClientImages(entity, new(reference.TurfX, reference.TurfY, reference.TurfZ), out var images))
+            return null;
+
+        string? name = null;
+        foreach (var image in images) { // The last one is the one that's drawn
+            if (_entityManager.TryGetComponent(_entityManager.GetEntity(image), out DMISpriteComponent? sprite) && sprite.Icon.Appearance is {Override: true} appearance)
+                name = appearance.Name;
+        }
+
+        return string.IsNullOrEmpty(name) ? null : name;
     }
 
     public Flick? GetTurfFlick(int x, int y, int z) {

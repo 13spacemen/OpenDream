@@ -29,9 +29,16 @@ internal class InfoPanel : Control {
 
 internal sealed class StatPanel : InfoPanel {
     private sealed class StatEntry {
-        public readonly RichTextLabel NameLabel = new();
-        public readonly RichTextLabel ValueLabel = new();
+        public readonly RichTextLabel NameLabel = new() { VerticalAlignment = VAlignment.Top };
 
+        /// <summary>The value, after its icon if it's an atom. A click on either clicks the atom.</summary>
+        public readonly BoxContainer ValueCell;
+
+        private readonly RichTextLabel _valueLabel = new() {
+            VerticalAlignment = VAlignment.Top,
+            HorizontalExpand = true
+        };
+        private readonly StatIcon _valueIcon = new();
         private readonly ControlInfo _owner;
         private readonly IEntitySystemManager _entitySystemManager;
         private readonly FormattedMessage _nameText = new();
@@ -47,8 +54,14 @@ internal sealed class StatPanel : InfoPanel {
 
             // TODO: Change color when the mouse is hovering (if clickable)
             //       I couldn't find a way to do this without recreating the FormattedMessage
-            ValueLabel.MouseFilter = MouseFilterMode.Stop;
-            ValueLabel.OnKeyBindDown += OnKeyBindDown;
+            ValueCell = new BoxContainer {
+                Orientation = BoxContainer.LayoutOrientation.Horizontal,
+                MouseFilter = MouseFilterMode.Stop,
+                Children = { _valueIcon, _valueLabel }
+            };
+            ValueCell.OnKeyBindDown += OnKeyBindDown;
+            ValueCell.OnMouseEntered += _ => _owner.Window?.SetStatus(_atomRef != null ? _valueText.ToString() : string.Empty);
+            ValueCell.OnMouseExited += _ => _owner.Window?.SetStatus(string.Empty);
             if (_owner.InfoDescriptor.TextColor.Value != Color.Black) {
                 _textColor = _owner.InfoDescriptor.TextColor.Value;
             }
@@ -56,11 +69,12 @@ internal sealed class StatPanel : InfoPanel {
 
         public void Clear() {
             _atomRef = null;
+            _valueIcon.SetAppearance(0);
             _nameText.Clear();
             _valueText.Clear();
 
             NameLabel.SetMessage(_nameText);
-            ValueLabel.SetMessage(_valueText);
+            _valueLabel.SetMessage(_valueText);
         }
 
         public void SetTextColor(Color textColor) {
@@ -71,12 +85,13 @@ internal sealed class StatPanel : InfoPanel {
             UpdateLabels();
         }
 
-        public void SetLabels(string name, string value, string? atomRef) {
+        public void SetLabels(string name, string value, string? atomRef, uint appearanceId) {
             // TODO: Tabs should align with each other.
             //       Probably should be done by RT, but it just ignores them currently.
             _name = name.Replace("\t", "    ");
             _value = value.Replace("\t", "    ");
             _atomRef = atomRef;
+            _valueIcon.SetAppearance(appearanceId);
 
             UpdateLabels();
         }
@@ -101,7 +116,7 @@ internal sealed class StatPanel : InfoPanel {
             }
 
             NameLabel.SetMessage(_nameText);
-            ValueLabel.SetMessage(_valueText);
+            _valueLabel.SetMessage(_valueText);
         }
 
         private void OnKeyBindDown(GUIBoundKeyEventArgs e) {
@@ -146,14 +161,14 @@ internal sealed class StatPanel : InfoPanel {
         }
     }
 
-    public void UpdateLines(List<(string Name, string Value, string? AtomRef)> lines) {
+    public void UpdateLines(List<(string Name, string Value, string? AtomRef, uint AppearanceId)> lines) {
         for (int i = 0; i < Math.Max(_entries.Count, lines.Count); i++) {
             var entry = GetEntry(i);
 
             if (i < lines.Count) {
                 var line = lines[i];
 
-                entry.SetLabels(line.Name, line.Value, line.AtomRef);
+                entry.SetLabels(line.Name, line.Value, line.AtomRef, line.AppearanceId);
             } else {
                 entry.Clear();
             }
@@ -167,7 +182,7 @@ internal sealed class StatPanel : InfoPanel {
                 var entry = new StatEntry(_owner, _entitySystemManager);
 
                 _grid.AddChild(entry.NameLabel);
-                _grid.AddChild(entry.ValueLabel);
+                _grid.AddChild(entry.ValueCell);
                 _entries.Add(entry);
             }
         }
@@ -282,6 +297,21 @@ public sealed partial class ControlInfo : InterfaceControl {
     private readonly Dictionary<string, StatPanel> _statPanels = new();
     private readonly SortedDictionary<string, VerbPanel> _verbPanels = new();
 
+    /// <summary>
+    /// The panel on top. TabContainer only knows the index of its tab, which changes as panels come and go.
+    /// </summary>
+    private InfoPanel? _topPanel;
+
+    /// <summary>
+    /// Whether the game or the player chose the panel on top, rather than it being the first one
+    /// </summary>
+    private bool _topPanelChosen;
+
+    /// <summary>
+    /// The panel the game has set client.statpanel to, until it's on top. Games can do so before the Stat() that adds it.
+    /// </summary>
+    private string? _chosenPanel;
+
     private bool _defaultPanelSent;
     private bool _shownByGame;
     private (Color, Color?)? _tabTheme;
@@ -364,20 +394,22 @@ public sealed partial class ControlInfo : InterfaceControl {
     }
 
     public void SelectStatPanel(string statPanelName) {
-        if (_statPanels.TryGetValue(statPanelName, out var panel))
-            _tabControl.CurrentTab = panel.GetPositionInParent();
+        _chosenPanel = statPanelName;
+        ShowTopPanel();
     }
 
     public void UpdateStatPanels(MsgUpdateStatPanels pUpdateStatPanels) {
         //Remove any panels the packet doesn't contain
         foreach (KeyValuePair<string, StatPanel> existingPanel in _statPanels) {
             if (!pUpdateStatPanels.StatPanels.ContainsKey(existingPanel.Key)) {
+                SetTab(0); // Its index has to stay within the tabs that are left
                 _tabControl.RemoveChild(existingPanel.Value);
                 _statPanels.Remove(existingPanel.Key);
             }
         }
 
         UpdateShownByGame();
+        ShowTopPanel();
 
         foreach (var updatingPanel in pUpdateStatPanels.StatPanels) {
             if (!_statPanels.TryGetValue(updatingPanel.Key, out var panel)) {
@@ -388,14 +420,8 @@ public sealed partial class ControlInfo : InterfaceControl {
         }
 
         // Tell the server we're ready to receive data
-        if (!_defaultPanelSent && _tabControl.ChildCount > 0) {
-            var msg = new MsgSelectStatPanel() {
-                StatPanel = _tabControl.GetActualTabTitle(0)
-            };
-
-            _netManager.ClientSendMessage(msg);
-            _defaultPanelSent = true;
-        }
+        if (!_defaultPanelSent && _tabControl.ChildCount > 0)
+            SendTopPanel();
     }
 
     public bool HasVerbPanel(string name) {
@@ -406,7 +432,7 @@ public sealed partial class ControlInfo : InterfaceControl {
         var panel = new VerbPanel(name);
         panel.UpdateElementDescriptor(InfoDescriptor);
         _verbPanels.Add(name, panel);
-        SortPanels();
+        AddPanel(panel, _statPanels.Count + _verbPanels.Keys.TakeWhile(other => other != name).Count());
     }
 
     private StatPanel CreateStatPanel(string name) {
@@ -414,29 +440,78 @@ public sealed partial class ControlInfo : InterfaceControl {
         panel.Margin = new Thickness(20, 2);
         panel.UpdateElementDescriptor(InfoDescriptor);
         _statPanels.Add(name, panel);
-        SortPanels();
+        AddPanel(panel, _statPanels.Count - 1);
         return panel;
     }
 
-    private void SortPanels() {
-        _tabControl.Children.Clear();
+    private void AddPanel(InfoPanel panel, int position) {
+        _tabControl.AddChild(panel);
+        panel.SetPositionInParent(position);
         UpdateShownByGame();
-        foreach (var (_, statPanel) in _statPanels) {
-            _tabControl.AddChild(statPanel);
+        ShowTopPanel();
+    }
+
+    /// <summary>
+    /// Puts the panel the game chose on top if it's there. Otherwise the one on top stays, or the first one replaces it
+    /// if it's gone.
+    /// </summary>
+    private void ShowTopPanel() {
+        if (_tabControl.ChildCount == 0)
+            return;
+
+        InfoPanel? top = null;
+        if (_chosenPanel != null) {
+            top = _statPanels.GetValueOrDefault(_chosenPanel) ?? (InfoPanel?)_verbPanels.GetValueOrDefault(_chosenPanel);
+            if (top != null) {
+                _chosenPanel = null;
+                _topPanelChosen = true;
+            }
         }
 
-        foreach (var (_, verbPanel) in _verbPanels) {
-            _tabControl.AddChild(verbPanel);
+        // Verb panels can be there before the first stat panels, which go before them.
+        // One that's only on top because it was the first gives way.
+        if (top == null && _topPanel?.Parent == _tabControl && (_topPanelChosen || _topPanel is StatPanel))
+            top = _topPanel;
+
+        if (top == null) {
+            top = (InfoPanel)_tabControl.GetChild(0);
+            _topPanelChosen = false;
         }
+
+        SetTab(top.GetPositionInParent());
+        foreach (var panel in _tabControl.Children)
+            panel.Visible = panel == top; // TabContainer only does this when the index changes
+
+        if (top == _topPanel)
+            return;
+
+        _topPanel = top;
+        if (_defaultPanelSent)
+            SendTopPanel();
+    }
+
+    /// <summary>
+    /// Changes the tab that's showing without taking it for the player's choice
+    /// </summary>
+    private void SetTab(int tabIndex) {
+        _tabControl.OnTabChanged -= OnSelectionChanged;
+        _tabControl.CurrentTab = tabIndex;
+        _tabControl.OnTabChanged += OnSelectionChanged;
     }
 
     private void OnSelectionChanged(int tabIndex) {
-        InfoPanel panel = (InfoPanel)_tabControl.GetChild(tabIndex);
-        var msg = new MsgSelectStatPanel() {
-            StatPanel = panel.PanelName
-        };
+        _topPanel = (InfoPanel)_tabControl.GetChild(tabIndex);
+        _chosenPanel = null;
+        _topPanelChosen = true;
+        SendTopPanel();
+    }
 
-        _netManager.ClientSendMessage(msg);
+    /// <summary>
+    /// Tells the server which panel to send the lines of
+    /// </summary>
+    private void SendTopPanel() {
+        _defaultPanelSent = true;
+        _netManager.ClientSendMessage(new MsgSelectStatPanel { StatPanel = _topPanel!.PanelName });
     }
 
     /// <summary>

@@ -9,6 +9,9 @@ internal sealed partial class DMISpriteComponent : SharedDMISpriteComponent {
     [ViewVariables] public DreamIcon Icon { get; set; }
     [ViewVariables] public ScreenLocation? ScreenLocation { get; set; }
 
+    /// <summary>The last animate() call that was played</summary>
+    [ViewVariables] public AnimateCall LastAnimateCall { get; set; }
+
     /// <summary>The server tick of this atom's last glided move, for automatic gliding (see <see cref="AtomGlideSystem"/>)</summary>
     [ViewVariables] public GameTick LastMoveTick { get; set; }
 

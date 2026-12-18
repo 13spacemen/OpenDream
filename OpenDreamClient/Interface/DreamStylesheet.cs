@@ -23,6 +23,11 @@ public static class DreamStylesheet {
     /// </summary>
     public const string StyleClassThemedInput = "DMFThemedInput";
 
+    /// <summary>
+    /// Style class for the text of a window's status bar
+    /// </summary>
+    public const string StyleClassStatusBar = "DMFStatusBar";
+
     private static StyleRule[] _baseRules = [];
 
     /// <summary>
@@ -278,6 +283,10 @@ public static class DreamStylesheet {
             Element<Label>().Class(ControlButton.StyleClassDMFButton)
                 .Prop(Label.StylePropertyAlignMode, Label.AlignMode.Center)
                 .Prop(Label.StylePropertyFont, notoSansFont8),
+
+            // DMF window's status bar
+            Element<Label>().Class(StyleClassStatusBar)
+                .Prop(Label.StylePropertyFont, notoSansFont10),
 
             // CheckBox unchecked
             Element<TextureRect>().Class(CheckBox.StyleClassCheckBox)

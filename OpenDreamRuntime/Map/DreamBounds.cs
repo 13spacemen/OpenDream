@@ -1,5 +1,6 @@
 using OpenDreamRuntime.Objects;
 using OpenDreamRuntime.Objects.Types;
+using OpenDreamShared.Dream;
 
 namespace OpenDreamRuntime.Map;
 
@@ -38,6 +39,12 @@ public static class DreamBounds {
                 box = default;
                 return false;
         }
+    }
+
+    /// <summary>The part of the map in view around an eye. It can reach past the edges of the map.</summary>
+    public static Box GetViewBox(ViewRange view, (int X, int Y, int Z) eye, int iconSize) {
+        return new((eye.X - 1 - view.CenterX) * iconSize, (eye.Y - 1 - view.CenterY) * iconSize,
+            view.Width * iconSize, view.Height * iconSize, eye.Z);
     }
 
     /// <summary>The turfs a box covers, row by row from the bottom left</summary>

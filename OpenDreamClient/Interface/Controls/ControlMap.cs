@@ -31,6 +31,11 @@ public sealed partial class ControlMap(ControlDescriptor controlDescriptor, Cont
     private ClientObjectReference? _atomUnderMouse;
 
     /// <summary>
+    /// The control argument of the mouse procs, as in "mapwindow.map"
+    /// </summary>
+    private string FullId => Window != null ? $"{Window.Id.Value}.{Id.Value}" : Id.Value;
+
+    /// <summary>
     /// What this map shows if it isn't the default one: only the screen objects whose screen_loc names it,
     /// like a camera console's view. Null for the default map.
     /// </summary>
@@ -109,6 +114,7 @@ public sealed partial class ControlMap(ControlDescriptor controlDescriptor, Cont
         Viewport.OnKeyBindUp += OnViewportKeyBindEvent;
         Viewport.OnMouseMove += OnViewportMouseMoveEvent;
         Viewport.OnMouseExited += OnViewportMouseExitedEvent;
+        Viewport.OnMouseWheel += OnViewportMouseWheelEvent;
         Viewport.OnVisibilityChanged += (args) => {
             if (args.Visible) {
                 OnShowEvent();
@@ -150,22 +156,32 @@ public sealed partial class ControlMap(ControlDescriptor controlDescriptor, Cont
             e.Function == EngineKeyFunctions.UIRightClick || e.Function == OpenDreamKeyFunctions.MouseMiddle) {
             _entitySystemManager.Resolve(ref _mouseInput);
 
-            if (_mouseInput.HandleViewportEvent(Viewport, e, ControlDescriptor)) {
+            if (_mouseInput.HandleViewportEvent(Viewport, e, ControlDescriptor, FullId)) {
                 e.Handle();
             }
         }
     }
 
     private void OnViewportMouseMoveEvent(GUIMouseMoveEventArgs e) {
-        if (_mouseInput == null || SecondaryView != null)
+        if (SecondaryView != null || (_mouseInput == null && !_entitySystemManager.TryGetEntitySystem(out _mouseInput)))
             return;
 
         var underMouse = _mouseInput.GetAtomUnderMouse(Viewport, e.RelativePixelPosition, e.GlobalPixelPosition);
+        _mouseInput.HandleMouseDrag(Viewport, e, underMouse?.Atom, underMouse?.IconPosition ?? Vector2i.Zero, FullId);
         UpdateAtomUnderMouse(underMouse?.Atom, e.RelativePixelPosition, underMouse?.IconPosition ?? Vector2i.Zero);
     }
 
     private void OnViewportMouseExitedEvent(GUIMouseHoverEventArgs e) {
         UpdateAtomUnderMouse(null, Vector2.Zero, Vector2i.Zero);
+    }
+
+    private void OnViewportMouseWheelEvent(GUIMouseWheelEventArgs e) {
+        if (SecondaryView != null)
+            return;
+
+        _entitySystemManager.Resolve(ref _mouseInput);
+        _mouseInput.HandleMouseWheel(Viewport, e, Window != null ? $"{Window.Id.Value}.{Id.Value}" : Id.Value);
+        e.Handle();
     }
 
     public void OnShowEvent() {
@@ -199,11 +215,23 @@ public sealed partial class ControlMap(ControlDescriptor controlDescriptor, Cont
         }
     }
 
+    public override void SetProperty(string property, string value, bool manualWinset = false) {
+        switch (property) {
+            case "focus":
+                // The map takes no keyboard input of its own. Without a focused control, every key goes to the macros.
+                if (new DMFPropertyBool(value).Value)
+                    IoCManager.Resolve<IUserInterfaceManager>().ReleaseKeyboardFocus();
+                break;
+            default:
+                base.SetProperty(property, value, manualWinset);
+                break;
+        }
+    }
+
     private void UpdateAtomUnderMouse(ClientObjectReference? atom, Vector2 relativePos, Vector2i iconPos) {
         if (!_atomUnderMouse.Equals(atom)) {
             _entitySystemManager.Resolve(ref _appearanceSystem);
-            var name = (atom != null) ? _appearanceSystem.GetNameUnformatted(atom.Value) : string.Empty;
-            Window?.SetStatus(name);
+            Window?.SetStatus(atom != null ? _appearanceSystem.GetStatusText(atom.Value) : string.Empty);
 
             if (_atomUnderMouse != null)
                 _mouseInput?.HandleAtomMouseExited(Viewport, _atomUnderMouse.Value);

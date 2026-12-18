@@ -69,7 +69,7 @@ public sealed partial class DummyDreamInterfaceManager : IDreamInterfaceManager 
     /// </summary>
     public event Action<string>? CommandRun;
 
-    public void RunCommand(string fullCommand, bool repeating = false) {
+    public void RunCommand(string fullCommand, bool repeating = false, bool typed = false) {
         CommandRun?.Invoke(fullCommand);
     }
 

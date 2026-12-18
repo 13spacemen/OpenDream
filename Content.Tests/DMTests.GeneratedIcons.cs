@@ -1,4 +1,5 @@
 using System.IO;
+using System.Linq;
 using NUnit.Framework;
 using OpenDreamRuntime;
 using OpenDreamRuntime.Objects;
@@ -23,6 +24,7 @@ public sealed partial class DMTests {
             // Any world will do; this one sits next to hanoi.dmi
             Assert.That(compiledFile is not null && _dreamMan.LoadJson(compiledFile), "Failed to load a world");
             CheckGeneratedIconReuse();
+            CheckInsertedDelays();
         } finally {
             Cleanup(compiledFile);
             Directory.SetCurrentDirectory(initialDirectory);
@@ -73,5 +75,39 @@ public sealed partial class DMTests {
         original.ApplyOperation(new DreamIconOperationBlendColor(BlendType.Add, 0, 0, Color.FromHex("#00ff00")));
         Assert.That(copy.GenerateDMI(), Is.SameAs(red));
         Assert.That(original.GenerateDMI(), Is.SameAs(changedDMI));
+    }
+
+    /// <summary>
+    /// The delays of animation frames after <c>icon.Insert()</c>, which DM can't read. The expected ones are BYOND's.
+    /// </summary>
+    private void CheckInsertedDelays() {
+        var resourceManager = IoCManager.Resolve<DreamResourceManager>();
+        var hanoi = (IconResource)resourceManager.LoadResource("hanoi.dmi"); // Its first state has one frame
+        var icon = new DreamIcon(_dreamMan, resourceManager);
+
+        void CheckInsert(int? dir, int? frame, float? delay, params double[] expected) {
+            DreamValue Argument(float? value) => value == null ? DreamValue.Null : new DreamValue(value.Value);
+
+            icon.Insert(hanoi, new DreamValue("state"), Argument(dir), Argument(frame), Argument(delay));
+            foreach (var frames in icon.GenerateDMI().DMI.States["state"].Directions.Values)
+                Assert.That(frames.Select(f => f.Delay.TotalMilliseconds / 100), Is.EqualTo(expected));
+        }
+
+        // Frames put in one by one, with and without a delay
+        CheckInsert(null, 1, 3, 3);
+        CheckInsert(null, 2, 5, 3, 5);
+        CheckInsert(null, 3, 2.5f, 3, 5, 2.5);
+        CheckInsert(null, 3, null, 3, 5, 5);
+        CheckInsert(null, 3, 8, 3, 5, 8);
+        CheckInsert(null, 1, 0, 5, 5, 8);
+        CheckInsert((int)AtomDirection.South, 1, -3, 3, 5, 8);
+
+        // Only the first direction changes them, and new frames repeat them
+        CheckInsert((int)AtomDirection.North, 2, 9, 3, 5, 8);
+        CheckInsert((int)AtomDirection.North, 5, 9, 3, 5, 8, 3, 5);
+
+        // Every frame
+        CheckInsert(null, null, 2, 2, 2, 2, 2, 2);
+        CheckInsert(null, null, null, 1, 1, 1, 1, 1);
     }
 }

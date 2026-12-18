@@ -529,10 +529,10 @@ public sealed class DMIResource : DreamResource {
         var stateImage = image.Clone(clone => {
             var frame = frames[0];
 
-            clone.Crop(new Rectangle(frame.X, frame.Y, frame.X + description.Width, frame.Y + description.Height));
+            clone.Crop(new Rectangle(frame.X, frame.Y, description.Width, description.Height));
         });
 
-        var hotspot = state.Hotspot ?? (0, stateImage.Height - 1); // Default to the top-left
+        var hotspot = state.Hotspot ?? (stateImage.Width / 2, stateImage.Height / 2); // BYOND centers it on the mouse
         var cursor = clyde.CreateCursor(stateImage, hotspot);
         return cursor;
     }

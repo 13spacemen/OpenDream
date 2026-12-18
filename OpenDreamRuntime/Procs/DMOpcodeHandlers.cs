@@ -14,6 +14,7 @@ using OpenDreamRuntime.Procs.Native;
 using OpenDreamRuntime.Rendering;
 using OpenDreamRuntime.Resources;
 using OpenDreamShared.Dream;
+using OpenDreamShared.Rendering;
 using Robust.Shared.Random;
 using FormatSuffix = DMCompiler.Bytecode.StringFormatEncoder.FormatSuffix;
 using BlendType = OpenDreamRuntime.Objects.DreamIconOperationBlend.BlendType;
@@ -2221,7 +2222,7 @@ namespace OpenDreamRuntime.Procs {
                 loopArg.TryGetValueAsInteger(out int loop);
                 easingArg.TryGetValueAsInteger(out int easing);
                 flagsArg.TryGetValueAsInteger(out int flagsInt);
-                delayArg.TryGetValueAsInteger(out int delay);
+                delayArg.TryGetValueAsFloat(out float delay);
 
                 if (!timeArg.TryGetValueAsFloat(out float time)) {
                     // A non-number time arg results in the animation happening instantly
@@ -2235,8 +2236,16 @@ namespace OpenDreamRuntime.Procs {
                     chainAnim = false;
 
                 var atomManager = state.Proc.AtomManager;
-                var duration = TimeSpan.FromMilliseconds(time * 100);
-                atomManager.AnimateAppearance(obj, duration, (AnimationEasing)easing, loop, flags, delay, chainAnim, appearance => {
+                var call = new AnimateCall {
+                    Duration = TimeSpan.FromMilliseconds(time * 100),
+                    Easing = (AnimationEasing)easing,
+                    Loop = loop,
+                    Flags = flags,
+                    Delay = TimeSpan.FromMilliseconds(delay * 100),
+                    Chained = chainAnim
+                };
+
+                atomManager.AnimateAppearance(obj, call, appearance => {
                     bool isRelative = flags.HasFlag(AnimationFlags.AnimationRelative);
 
                     foreach (var arg in arguments) {
@@ -2294,6 +2303,14 @@ namespace OpenDreamRuntime.Procs {
                                     break;
                                 }
                             }
+                        }
+
+                        if (arg.Key == "appearance") { // Sets most of the other vars, in its own way
+                            obj.SetVariable(arg.Key, animateValue);
+                            using var newAppearance = atomManager.MustGetAppearance(obj).ToMutable();
+
+                            appearance.CopyFrom(newAppearance);
+                            continue;
                         }
 
                         obj.SetVariableValue(arg.Key, animateValue);
@@ -2722,7 +2739,10 @@ namespace OpenDreamRuntime.Procs {
             using var messageStack = state.Pop();
             using var receiverStack = state.Pop();
             string control = controlStack.GetValueAsString();
-            string message = messageStack.StringifyWithoutArticle();
+            // An HTML file is sent as its page, for a browser to show
+            string message = messageStack.TryGetValueAsDreamResource(out var file) && file.IsHtml
+                ? file.ReadAsString() ?? string.Empty
+                : messageStack.StringifyWithoutArticle();
             if (!receiverStack.TryGetValueAsDreamObject<DreamObject>(out var receiver))
                 return ProcStatus.Continue;
 

@@ -13,9 +13,13 @@ public abstract partial class SharedDMISpriteComponent : Component {
         public readonly uint? AppearanceId;
         public readonly ScreenLocation ScreenLocation;
 
-        public DMISpriteComponentState(uint? appearanceId, ScreenLocation screenLocation) {
+        /// <summary>Every animate() call that has something left to play</summary>
+        public readonly AnimateCall[]? Animations;
+
+        public DMISpriteComponentState(uint? appearanceId, ScreenLocation screenLocation, AnimateCall[]? animations) {
             AppearanceId = appearanceId;
             ScreenLocation = screenLocation;
+            Animations = animations;
         }
     }
 }

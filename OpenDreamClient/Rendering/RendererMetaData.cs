@@ -23,6 +23,17 @@ internal sealed class RendererMetaData : IComparable<RendererMetaData> {
     public string? RenderSource;
     public string? RenderTarget;
     public List<RendererMetaData>? KeepTogetherGroup;
+
+    /// <summary>
+    /// Part of the KEEP_TOGETHER group of something it's on
+    /// </summary>
+    public bool InKeepTogetherGroup;
+
+    /// <summary>
+    /// <see cref="TextureOverride"/> is this icon's KEEP_TOGETHER group, with everything already blended together
+    /// </summary>
+    public bool IsFinishedGroup;
+
     public VisFlags VisFlags;
     public bool IsVisContent;
     public AppearanceFlags AppearanceFlags;
@@ -30,6 +41,12 @@ internal sealed class RendererMetaData : IComparable<RendererMetaData> {
     public MouseOpacity MouseOpacity;
     public AtomDirection? InheritedDir; //shown instead of its own dir (VIS_INHERIT_DIR)
     public Texture? TextureOverride;
+
+    /// <summary>
+    /// For a plane master with a color matrix: how much of each pixel its plane's sprites cover
+    /// </summary>
+    public Texture? PlaneCoverage;
+
     public string? Maptext;
     public Vector2i? MaptextSize;
     public ParticleSystem? Particles;
@@ -261,6 +278,8 @@ internal sealed class RendererMetaData : IComparable<RendererMetaData> {
         RenderSource = "";
         RenderTarget = "";
         KeepTogetherGroup = null; //don't actually need to allocate this 90% of the time
+        InKeepTogetherGroup = false;
+        IsFinishedGroup = false;
         VisFlags = VisFlags.None;
         IsVisContent = false;
         AppearanceFlags = AppearanceFlags.None;
@@ -274,6 +293,7 @@ internal sealed class RendererMetaData : IComparable<RendererMetaData> {
         WithoutFilters = false;
         ShadowMasked = false;
         ShowsLightmap = false;
+        PlaneCoverage = null;
         Kind3D = View3DKind.None;
         Box3D = View3DBox.Wall;
         HalfCorner3D = AtomDirection.None;

@@ -42,13 +42,51 @@ public sealed class WinsetParamsTests {
     }
 
     [Test]
+    public void SpacesSeparateParameters() {
+        // vgstation13's Tab macro. Only the macro set used to change, so the command bar never got the focus.
+        var winsets = Parse("mainwindow.macro=macro hotkey_toggle.is-checked=false input.focus=true");
+
+        Assert.That(winsets, Is.EqualTo(new Dictionary<string, string> {
+            ["mainwindow.macro"] = "macro",
+            ["hotkey_toggle.is-checked"] = "false",
+            ["input.focus"] = "true"
+        }));
+
+        winsets = Parse("a.text=\"foo bar\" a.is-checked = true;b.text=c%20d+e b.image='my icon.png' b.size=1x1");
+
+        Assert.That(winsets, Is.EqualTo(new Dictionary<string, string> {
+            ["a.text"] = "\"foo bar\"",
+            ["a.is-checked"] = "true",
+            ["b.text"] = "c d e",
+            ["b.image"] = "'my icon.png'",
+            ["b.size"] = "1x1"
+        }));
+    }
+
+    [Test]
+    public void SpacesEndUnquotedValues() {
+        var winsets = Parse("text=foo bar;is-checked=true");
+
+        Assert.That(winsets["text"], Is.EqualTo("foo"));
+        Assert.That(winsets["is-checked"], Is.EqualTo("true"));
+    }
+
+    [TestCase("toggle.is-checked=true ? a.text=b a.size=1x1 : a.text=c", "toggle.is-checked")]
+    [TestCase("window.macro!=macro ? window.macro=macro input.focus=true : window.macro=hotkeymode", "window.macro!")]
+    public void ConditionalsStayWhole(string winset, string key) {
+        Assert.That(Parse(winset), Is.EqualTo(new Dictionary<string, string> {
+            [key] = winset.Substring(key.Length + 1)
+        }));
+    }
+
+    [Test]
     public void ElementValuesLoseTheirQuotes() {
         // tgui tells the server its window closed with winset(client, id, "on-close=\"uiclose [id]\"")
-        var winsets = Parse("on-close=\"uiclose tgui-window-1\";title=\"say \\\"hi\\\"\";size=480x480;text=\"a\" \"b\"");
+        var winsets = Parse("on-close=\"uiclose tgui-window-1\";title=\"say \\\"hi\\\"\";size=480x480");
 
         Assert.That(DMFParser.ElementWinSetValue(winsets["on-close"]), Is.EqualTo("uiclose tgui-window-1"));
         Assert.That(DMFParser.ElementWinSetValue(winsets["title"]), Is.EqualTo("say \"hi\""));
         Assert.That(DMFParser.ElementWinSetValue(winsets["size"]), Is.EqualTo("480x480"));
-        Assert.That(DMFParser.ElementWinSetValue(winsets["text"]), Is.EqualTo("\"a\" \"b\""));
+        Assert.That(DMFParser.ElementWinSetValue("\"a\" \"b\""), Is.EqualTo("\"a\" \"b\""));
     }
 }

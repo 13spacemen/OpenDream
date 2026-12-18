@@ -46,13 +46,46 @@ internal sealed class DreamPlane(IRenderTexture mainRenderTarget) : IDisposable 
     /// </summary>
     /// <param name="skipShadowMasked">Leave out the map sprites line-of-sight shadows can hide (opendream.pixel_shadows)</param>
     public void Draw(DreamViewOverlay overlay, DrawingHandleWorld handle, Box2 worldAABB, bool skipShadowMasked = false) {
-        // Draw all icons
-        handle.RenderInRenderTarget(mainRenderTarget, () => {
+        DrawSprites(overlay, handle, worldAABB, mainRenderTarget, skipShadowMasked);
+
+        if (Master != null && Enabled && !Master.ColorMatrixToApply.Equals(ColorMatrix.Identity)) {
+            var coverage = overlay.BeginPlaneCoverage(mainRenderTarget.Size);
+
+            DrawSprites(overlay, handle, worldAABB, coverage, skipShadowMasked);
+            overlay.EndPlaneCoverage();
+            Master.PlaneCoverage = coverage.Texture;
+        }
+
+        if (_temporaryRenderTarget != null) {
+            // Draw again, but with the color applied
+            handle.RenderInRenderTarget(_temporaryRenderTarget, () => {
+                if (Master == null || !Enabled)
+                    return;
+
+                Master.TextureOverride = mainRenderTarget.Texture;
+                var texture = Master.GetTexture(overlay, handle);
+                Master.TextureOverride = null;
+                Master.PlaneCoverage = null; // It has the matrix now
+                if (texture == null)
+                    return;
+
+                handle.UseShader(overlay.GetBlendAndColorShader(Master, useOverlayMode: true));
+                handle.SetTransform(DreamViewOverlay.CreateRenderTargetFlipMatrix(_temporaryRenderTarget.Size, Master.MainIcon?.TextureRenderOffset ?? Vector2.Zero));
+                handle.DrawTextureRect(texture, new Box2(Vector2.Zero, texture.Size), Master.ColorToApply);
+            }, new Color());
+        }
+    }
+
+    /// <summary>
+    /// Clears a render target, then draws all the plane's icons onto it
+    /// </summary>
+    private void DrawSprites(DreamViewOverlay overlay, DrawingHandleWorld handle, Box2 worldAABB, IRenderTexture target, bool skipShadowMasked) {
+        handle.RenderInRenderTarget(target, () => {
             if (!Enabled) // Inside the RenderInRenderTarget() to ensure it gets cleared
                 return;
 
             // The render target may have more pixels than the view (see DreamViewOverlay.ViewScale)
-            var size = overlay.BeginPlaneDraw(mainRenderTarget.Size);
+            var size = overlay.BeginPlaneDraw(target.Size);
             overlay.BeginGround3D(handle, size, this);
 
             foreach (var sprite in Sprites) {
@@ -73,24 +106,6 @@ internal sealed class DreamPlane(IRenderTexture mainRenderTarget) : IDisposable 
             overlay.EndGround3D(handle, size);
             overlay.EndPlaneDraw(handle);
         }, new Color());
-
-        if (_temporaryRenderTarget != null) {
-            // Draw again, but with the color applied
-            handle.RenderInRenderTarget(_temporaryRenderTarget, () => {
-                if (Master == null || !Enabled)
-                    return;
-
-                Master.TextureOverride = mainRenderTarget.Texture;
-                var texture = Master.GetTexture(overlay, handle);
-                Master.TextureOverride = null;
-                if (texture == null)
-                    return;
-
-                handle.UseShader(overlay.GetBlendAndColorShader(Master, useOverlayMode: true));
-                handle.SetTransform(DreamViewOverlay.CreateRenderTargetFlipMatrix(_temporaryRenderTarget.Size, Master.MainIcon?.TextureRenderOffset ?? Vector2.Zero));
-                handle.DrawTextureRect(texture, new Box2(Vector2.Zero, texture.Size), Master.ColorToApply);
-            }, new Color());
-        }
     }
 
     /// <summary>
