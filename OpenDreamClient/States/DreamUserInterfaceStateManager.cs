@@ -4,6 +4,9 @@ using OpenDreamClient.States.Connecting;
 using OpenDreamClient.States.MainMenu;
 using Robust.Client;
 using Robust.Client.State;
+using Robust.Client.UserInterface;
+using Robust.Client.UserInterface.Controls;
+using Robust.Client.UserInterface.CustomControls;
 using Robust.Shared.Network;
 using Robust.Shared.Timing;
 
@@ -19,12 +22,15 @@ public sealed partial class DreamUserInterfaceStateManager {
     [Dependency] private IBaseClient _client = default!;
     [Dependency] private IClientNetManager _netManager = default!;
     [Dependency] private IDreamInterfaceManager _interfaceManager = default!;
+    [Dependency] private IClipboardManager _clipboardManager = default!;
 
     /// <summary>The server <see cref="Reconnect"/> is getting back on, until it is</summary>
     private (string Ip, ushort Port)? _reconnectingTo;
 
     public void Initialize() {
+        // Not done by the states themselves, as a refused connection switches from one to another
         _netManager.ConnectFailed += OnConnectFailed;
+
         _client.RunLevelChanged += ((_, args) => {
             switch (args.NewLevel) {
                 case ClientRunLevel.InGame:
@@ -96,16 +102,55 @@ public sealed partial class DreamUserInterfaceStateManager {
     }
 
     private void OnConnectFailed(object? sender, NetConnectFailArgs args) {
-        if (_reconnectingTo is not var (ip, port))
+        if (_reconnectingTo is not var (ip, port)) {
+            ShowConnectFailed($"Failed to connect: {args.Reason}");
             return;
+        }
 
         // The main menu is behind this, but it doesn't know the address
-        const string tryAgain = "Try again";
-        _interfaceManager.OpenAlert("Reconnect", $"Failed to reconnect: {args.Reason}", tryAgain, "Cancel", null, (_, button) => {
-            if (button is not tryAgain || _client.RunLevel != ClientRunLevel.Initialize)
-                _reconnectingTo = null;
-            else if (!TryRedial()) // A server that restarted has a new key, which only the launcher can get for a login
-                _client.ConnectToServer(ip, port);
+        _reconnectingTo = null;
+        ShowConnectFailed($"Failed to reconnect: {args.Reason}", () => {
+            if (_client.RunLevel != ClientRunLevel.Initialize || TryRedial())
+                return; // A server that restarted has a new key, which only the launcher can get for a login
+
+            _reconnectingTo = (ip, port);
+            _client.ConnectToServer(ip, port);
         });
+    }
+
+    /// <summary>
+    /// Opens a pop-up with the reason, which can be as long as the server's admins made it when it's for a ban.
+    /// IUserInterfaceManager.Popup() doesn't wrap its text, so a long line would open it mostly off the screen.
+    /// </summary>
+    /// <param name="text">What went wrong</param>
+    /// <param name="tryAgain">What a "Try again" button does. Without it there is no such button.</param>
+    private void ShowConnectFailed(string text, Action? tryAgain = null) {
+        var label = new RichTextLabel { MaxWidth = 600 };
+        label.SetMessage(text, Color.White);
+
+        var copyButton = new Button { Text = "Copy" };
+        copyButton.OnPressed += _ => _clipboardManager.SetText(text);
+
+        var buttons = new BoxContainer {
+            Orientation = BoxContainer.LayoutOrientation.Horizontal,
+            HorizontalAlignment = Control.HAlignment.Right,
+            Children = { copyButton }
+        };
+
+        var window = new DefaultWindow { Title = "Alert!" };
+        if (tryAgain != null) {
+            var tryAgainButton = new Button { Text = "Try again" };
+            tryAgainButton.OnPressed += _ => {
+                window.Close();
+                tryAgain();
+            };
+            buttons.AddChild(tryAgainButton);
+        }
+
+        window.Contents.AddChild(new BoxContainer {
+            Orientation = BoxContainer.LayoutOrientation.Vertical,
+            Children = { label, buttons }
+        });
+        window.OpenCentered();
     }
 }
