@@ -93,16 +93,29 @@ internal sealed partial class DreamResourceManager : IDreamResourceManager {
         _netManager.RegisterNetMessage<MsgNotifyResourceUpdate>(RxResourceUpdateNotification);
         _netManager.RegisterNetMessage<MsgLookupIcon3D>();
         _netManager.RegisterNetMessage<MsgLookupIcon3DResponse>(RxLookupIcon3DResponse);
+        _netManager.Disconnect += (_, _) => ForgetResources();
     }
 
     public void SetReplaySource(Func<int, byte[]?>? source) {
         _replaySource = source;
+        ForgetResources();
+    }
+
+    /// <summary>
+    /// Forgets every resource loaded or asked for. The next server has its own resource IDs,
+    /// and doesn't know what this one was still sending.
+    /// </summary>
+    private void ForgetResources() {
         _resourceCache.Clear();
         _loadingResources.Clear();
         _resourcePathToIdCache.Clear();
         _pendingResourceLookups.Clear();
         _icon3DIds.Clear();
         _pendingIcon3DLookups.Clear();
+
+        lock (_activeBrowseRscRequests) {
+            _activeBrowseRscRequests.Clear();
+        }
     }
 
     public void LookupIcon3DAsync(int iconResourceId, Action<int> onResult) {

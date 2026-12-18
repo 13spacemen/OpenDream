@@ -70,6 +70,7 @@ internal sealed partial class MouseInputSystem : SharedMouseInputSystem {
 
     public override void Shutdown() {
         CommandBinds.Unregister<MouseInputSystem>();
+        _contextMenu.Orphan();
     }
 
     public bool HandleViewportEvent(ScalingViewport viewport, GUIBoundKeyEventArgs args, ControlDescriptor descriptor) {
