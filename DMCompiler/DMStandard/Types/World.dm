@@ -72,8 +72,6 @@
 	proc/IsSubscribed(player, type)
 		set opendream_unsupported = "OpenDream does not have a premium tier"
 	proc/IsBanned(key,address,computer_id,type)
-		set opendream_unimplemented = TRUE
-		return FALSE;
 
 	proc/Error(exception)
 

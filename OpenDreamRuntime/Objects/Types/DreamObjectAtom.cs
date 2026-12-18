@@ -114,8 +114,9 @@ public class DreamObjectAtom(DreamObjectDefinition objectDefinition) : DreamObje
                 if (!AtomManager.TryCreateAppearanceFrom(value, out var newAppearance))
                     return; // Ignore attempts to set an invalid appearance
 
-                // The dir does not get changed
-                newAppearance.Direction = AtomManager.MustGetAppearance(this).Direction;
+                // The dir does not get changed, except by a /mutable_appearance
+                if (!DreamObjectImage.GivesDirection(value))
+                    newAppearance.Direction = AtomManager.MustGetAppearance(this).Direction;
 
                 AtomManager.SetAtomAppearance(this, newAppearance);
                 newAppearance.Dispose();
