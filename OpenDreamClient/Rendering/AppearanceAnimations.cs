@@ -213,7 +213,7 @@ public sealed class AppearanceAnimations {
             if (now < begin)
                 return false;
 
-            return Duration <= TimeSpan.Zero || (loop >= 0 && now - begin >= Duration * Math.Max(loop, 1));
+            return now - begin >= AnimateCall.GetPlayTime(Duration, loop);
         }
 
         /// <summary>
@@ -275,7 +275,7 @@ public sealed class AppearanceAnimations {
 
             var time = now - begin;
             if (Duration > TimeSpan.Zero && time >= Duration) {
-                if (loop < 0 || time < Duration * loop) {
+                if (time < AnimateCall.GetPlayTime(Duration, loop)) {
                     time = new(time.Ticks % Duration.Ticks);
                     from = End; // It goes from its end to its first step from the second time on
                 } else {

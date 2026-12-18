@@ -39,6 +39,12 @@ public sealed class SpriteAnimationsTests {
     }
 
     [Test]
+    public void InfinityLoops() {
+        Animate(0, 600, loop: int.MaxValue); // These take longer than a TimeSpan can be
+        AssertKept(100000, 1);
+    }
+
+    [Test]
     public void ChainsAreKeptWhole() {
         Animate(0, 2);
         Animate(1, 2, chained: true);

@@ -32,6 +32,8 @@ public readonly record struct AnimateCall(
     bool Chained,
     bool Restart
 ) {
+    private static readonly TimeSpan MaxPlayTime = TimeSpan.FromDays(36500);
+
     public bool IsParallel => (Flags & (AnimationFlags.AnimationParallel | AnimationFlags.AnimationEndNow)) == AnimationFlags.AnimationParallel;
     public bool EndsOthersNow => (Flags & AnimationFlags.AnimationEndNow) != 0;
     public bool IsLinearTransform => (Flags & AnimationFlags.AnimationLinearTransform) != 0;
@@ -41,4 +43,16 @@ public readonly record struct AnimateCall(
 
     /// <summary>When this takes the place of the calls before it, if it isn't parallel or chained to them</summary>
     public TimeSpan ReplacesOthersAt => (Delay > TimeSpan.Zero) ? Begin : Time;
+
+    /// <param name="duration">How long a call and what's chained to it take once</param>
+    /// <param name="loop">The call's <see cref="Loop"/></param>
+    /// <returns>How long all the loops take, or <see cref="TimeSpan.MaxValue"/> if nobody will see the end</returns>
+    public static TimeSpan GetPlayTime(TimeSpan duration, int loop) {
+        if (duration <= TimeSpan.Zero)
+            return TimeSpan.Zero;
+
+        // loop = INFINITY is some 2 billion times, which can be longer than a TimeSpan holds
+        var times = Math.Max(loop, 1);
+        return (loop < 0 || duration > MaxPlayTime / times) ? TimeSpan.MaxValue : duration * times;
+    }
 }

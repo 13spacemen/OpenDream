@@ -194,6 +194,13 @@ public sealed class AppearanceAnimationsTests {
         Assert.That(_animations.IsEmpty);
     }
 
+    [Test]
+    public void InfinityLoops() {
+        Animate(0, 6000, a => a.PixelOffset = new(200, 0), loop: int.MaxValue); // These take longer than a TimeSpan can be
+        AssertPixelX(3000, 100);
+        AssertPixelX(6000 * 5 + 3000, 200);
+    }
+
     [TestCase(-1, 2)]
     [TestCase(2, 1)]
     public void LoopsFromAJump(int loop, int timesLeft) {

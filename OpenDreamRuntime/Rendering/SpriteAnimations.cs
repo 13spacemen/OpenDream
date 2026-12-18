@@ -80,10 +80,9 @@ public sealed class SpriteAnimations {
         public TimeSpan End {
             get {
                 var first = Calls[0].Call;
-                if (first.Loop < 0 && Duration > TimeSpan.Zero)
-                    return TimeSpan.MaxValue;
+                var playTime = AnimateCall.GetPlayTime(Duration, first.Loop);
 
-                return first.Begin + Duration * Math.Max(first.Loop, 1);
+                return (playTime == TimeSpan.MaxValue) ? playTime : first.Begin + playTime;
             }
         }
     }
