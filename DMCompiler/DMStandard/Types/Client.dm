@@ -54,11 +54,11 @@
 	var/glide_size as opendream_unimplemented
 	var/virtual_eye as opendream_unimplemented|opendream_nocompiletimeset
 	
-	var/list/bounds as opendream_unimplemented|opendream_readonly
-	var/bound_x as opendream_unimplemented|opendream_readonly
-	var/bound_y as opendream_unimplemented|opendream_readonly
-	var/bound_width as opendream_unimplemented|opendream_readonly
-	var/bound_height as opendream_unimplemented|opendream_readonly
+	var/list/bounds as opendream_readonly
+	var/bound_x as opendream_readonly
+	var/bound_y as opendream_readonly
+	var/bound_width as opendream_readonly
+	var/bound_height as opendream_readonly
 
 	proc/New(TopicData)
 		// Search every mob for one with our ckey

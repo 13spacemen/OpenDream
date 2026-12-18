@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Collections.Specialized;
 using System.Text;
 using System.Web;
+using OpenDreamShared.Interface.DMF;
 
 namespace OpenDreamShared.Dream;
 
@@ -42,6 +43,27 @@ public static class ParamsHelpers {
         }
 
         return result;
+    }
+
+    /// <summary>
+    /// Makes winset params of url-encoded names and values, with every value in quotes so that all of it is used,
+    /// whatever is in it
+    /// </summary>
+    public static string ToWinsetParams(string urlEncoded) {
+        var parameters = HttpUtility.ParseQueryString(urlEncoded);
+        var result = new StringBuilder();
+
+        foreach (var name in parameters.AllKeys) {
+            if (string.IsNullOrEmpty(name))
+                continue;
+
+            if (result.Length > 0)
+                result.Append(';');
+
+            result.Append(name).Append('=').Append(new DMFPropertyString(parameters[name]).AsArg());
+        }
+
+        return result.ToString();
     }
 
     private static IEnumerable<string> SplitOutsideQuotes(string text, params char[] separators) {
