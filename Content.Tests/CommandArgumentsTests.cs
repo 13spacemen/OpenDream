@@ -73,6 +73,19 @@ public sealed class CommandArgumentsTests {
         Assert.That(Parse("\"hi 5", true, Text, Num), Is.EqualTo(new object[] { "hi 5" }));
     }
 
+    [Test]
+    public void MissingOptionalArguments() { // The player is only asked for these if a required one comes after them
+        const DreamValueType optional = Text | DreamValueType.Null;
+
+        Assert.That(Parse("", true, optional), Is.EqualTo(new object?[] { null }));
+        Assert.That(Parse("", true, optional, Num | DreamValueType.Null), Is.EqualTo(new object?[] { null, null }));
+        Assert.That(Parse("\"a\" ", true, Text, optional), Is.EqualTo(new object?[] { "a", null }));
+        Assert.That(Parse("", true, DreamValueType.CommandText | DreamValueType.Null), Is.EqualTo(new object?[] { null }));
+        Assert.That(Parse("", true, Text, optional), Is.Empty);
+        Assert.That(Parse("", true, optional, Text), Is.Empty);
+        Assert.That(Parse("\"a\"", true, Text, optional, Text), Is.EqualTo(new object[] { "a" }));
+    }
+
     [TestCase("\"a\" b", "b", Text)]
     [TestCase("\"a\" \"b\"", "\"b\"", Text)]
     [TestCase("a b", "a", Text, Text)]

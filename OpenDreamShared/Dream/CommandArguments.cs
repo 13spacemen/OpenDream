@@ -13,7 +13,8 @@ public static class CommandArguments {
     /// <param name="text">Everything after the verb's name and the space that follows it</param>
     /// <param name="verbArgs">The arguments that the verb takes</param>
     /// <param name="requireQuotes">Whether a text argument must start with a quote. BYOND lets the last one go without.</param>
-    /// <param name="values">The arguments that were given. Can be fewer than the verb takes.</param>
+    /// <param name="values">The arguments that were given. Can be fewer than the verb takes: the player is asked for the rest.
+    /// Those at the end that can be null aren't asked for, and are null here.</param>
     /// <param name="invalid">What wasn't understood, when this returns false</param>
     public static bool TryParse(string text, VerbSystem.VerbArg[] verbArgs, bool requireQuotes, out List<object?> values, out string invalid) {
         values = new(verbArgs.Length);
@@ -22,15 +23,17 @@ public static class CommandArguments {
         int pos = 0;
         for (int i = 0; i < verbArgs.Length; i++) {
             var types = verbArgs[i].Types;
-            if ((types & DreamValueType.CommandText) != 0) { // Takes all that is left as it is
-                if (pos < text.Length)
-                    values.Add(text[pos..]);
+            if ((types & DreamValueType.CommandText) != 0 && pos < text.Length) { // Takes all that is left as it is
+                values.Add(text[pos..]);
                 return true;
             }
 
             SkipSpaces(text, ref pos);
-            if (pos == text.Length)
+            if (pos == text.Length) {
+                if (verbArgs.Skip(i).All(arg => (arg.Types & DreamValueType.Null) != 0))
+                    values.AddRange(new object?[verbArgs.Length - i]);
                 return true;
+            }
 
             if ((types & (DreamValueType.Text | DreamValueType.Message)) != 0) {
                 if (text[pos] == '"') {

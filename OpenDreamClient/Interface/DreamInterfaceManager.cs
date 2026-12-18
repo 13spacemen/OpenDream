@@ -705,12 +705,8 @@ internal sealed partial class DreamInterfaceManager : IDreamInterfaceManager {
                 if (ret is not var (verbId, verbSrc, verbInfo))
                     return;
 
-                if (string.IsNullOrWhiteSpace(arguments)) { // No args given; Let the verb system handle the possible prompting
-                    if (repeating) {
-                        verbSystem.StartRepeatingVerb(verbSrc, verbId);
-                    } else {
-                        verbSystem.ExecuteVerb(verbSrc, verbId);
-                    }
+                if (repeating && string.IsNullOrWhiteSpace(arguments)) {
+                    verbSystem.StartRepeatingVerb(verbSrc, verbId);
                 } else if (CommandArguments.TryParse(ExpandCommandWingets(arguments), verbInfo.Arguments, typed, out var values, out var invalid)) {
                     verbSystem.ExecuteVerb(verbSrc, verbId, values);
                 } else {
