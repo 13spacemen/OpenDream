@@ -84,6 +84,13 @@ public sealed class DreamObjectImage : DreamObject {
         mutableAppearance.Dispose();
     }
 
+    /// <summary>
+    /// Whether assigning this to an appearance var changes the dir too.<br/>
+    /// Only a /mutable_appearance does that. An atom, an image or the appearance of either doesn't.
+    /// </summary>
+    public static bool GivesDirection(DreamValue value) =>
+        value.TryGetValueAsDreamObject<DreamObjectImage>(out var image) && image.IsMutableAppearance;
+
     // A mutable appearance has these at compile time only
     private bool IsCompileTimeOnly(string varName) =>
         IsMutableAppearance && varName is "pixloc" or "vis_locs" or "vis_flags";
@@ -151,9 +158,10 @@ public sealed class DreamObjectImage : DreamObject {
                 if (!AtomManager.TryCreateAppearanceFrom(value, out var newAppearance))
                     return; // Ignore attempts to set an invalid appearance
 
-                // The dir does not get changed
-                var originalAppearance = AtomManager.MustGetAppearance(this);
-                newAppearance.Direction = originalAppearance.Direction;
+                // The dir does not get changed, except by or on a /mutable_appearance
+                if (!IsMutableAppearance && !GivesDirection(value))
+                    newAppearance.Direction = AtomManager.MustGetAppearance(this).Direction;
+
                 AtomManager.SetAtomAppearance(this, newAppearance);
                 newAppearance.Dispose();
                 break;
