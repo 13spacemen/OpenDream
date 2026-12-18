@@ -546,6 +546,13 @@ public sealed partial class AtomManager {
         return appearance is not null;
     }
 
+    /// <summary>
+    /// The ID that clients have or will get this appearance by. One that's new this tick is only given it here or at the end of the tick.
+    /// </summary>
+    public uint? GetAppearanceId(ImmutableAppearance appearance) {
+        return AppearanceSystem?.AddAppearance(appearance).MustGetId();
+    }
+
     public void UpdateAppearance(DreamObject atom, Action<MutableAppearance> update) {
         ImmutableAppearance immutableAppearance = MustGetAppearance(atom);
         using var appearance = immutableAppearance.ToMutable(); // Clone the appearance

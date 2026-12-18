@@ -29,9 +29,16 @@ internal class InfoPanel : Control {
 
 internal sealed class StatPanel : InfoPanel {
     private sealed class StatEntry {
-        public readonly RichTextLabel NameLabel = new();
-        public readonly RichTextLabel ValueLabel = new();
+        public readonly RichTextLabel NameLabel = new() { VerticalAlignment = VAlignment.Top };
 
+        /// <summary>The value, after its icon if it's an atom. A click on either clicks the atom.</summary>
+        public readonly BoxContainer ValueCell;
+
+        private readonly RichTextLabel _valueLabel = new() {
+            VerticalAlignment = VAlignment.Top,
+            HorizontalExpand = true
+        };
+        private readonly StatIcon _valueIcon = new();
         private readonly ControlInfo _owner;
         private readonly IEntitySystemManager _entitySystemManager;
         private readonly FormattedMessage _nameText = new();
@@ -47,8 +54,14 @@ internal sealed class StatPanel : InfoPanel {
 
             // TODO: Change color when the mouse is hovering (if clickable)
             //       I couldn't find a way to do this without recreating the FormattedMessage
-            ValueLabel.MouseFilter = MouseFilterMode.Stop;
-            ValueLabel.OnKeyBindDown += OnKeyBindDown;
+            ValueCell = new BoxContainer {
+                Orientation = BoxContainer.LayoutOrientation.Horizontal,
+                MouseFilter = MouseFilterMode.Stop,
+                Children = { _valueIcon, _valueLabel }
+            };
+            ValueCell.OnKeyBindDown += OnKeyBindDown;
+            ValueCell.OnMouseEntered += _ => _owner.Window?.SetStatus(_atomRef != null ? _valueText.ToString() : string.Empty);
+            ValueCell.OnMouseExited += _ => _owner.Window?.SetStatus(string.Empty);
             if (_owner.InfoDescriptor.TextColor.Value != Color.Black) {
                 _textColor = _owner.InfoDescriptor.TextColor.Value;
             }
@@ -56,11 +69,12 @@ internal sealed class StatPanel : InfoPanel {
 
         public void Clear() {
             _atomRef = null;
+            _valueIcon.SetAppearance(0);
             _nameText.Clear();
             _valueText.Clear();
 
             NameLabel.SetMessage(_nameText);
-            ValueLabel.SetMessage(_valueText);
+            _valueLabel.SetMessage(_valueText);
         }
 
         public void SetTextColor(Color textColor) {
@@ -71,12 +85,13 @@ internal sealed class StatPanel : InfoPanel {
             UpdateLabels();
         }
 
-        public void SetLabels(string name, string value, string? atomRef) {
+        public void SetLabels(string name, string value, string? atomRef, uint appearanceId) {
             // TODO: Tabs should align with each other.
             //       Probably should be done by RT, but it just ignores them currently.
             _name = name.Replace("\t", "    ");
             _value = value.Replace("\t", "    ");
             _atomRef = atomRef;
+            _valueIcon.SetAppearance(appearanceId);
 
             UpdateLabels();
         }
@@ -101,7 +116,7 @@ internal sealed class StatPanel : InfoPanel {
             }
 
             NameLabel.SetMessage(_nameText);
-            ValueLabel.SetMessage(_valueText);
+            _valueLabel.SetMessage(_valueText);
         }
 
         private void OnKeyBindDown(GUIBoundKeyEventArgs e) {
@@ -146,14 +161,14 @@ internal sealed class StatPanel : InfoPanel {
         }
     }
 
-    public void UpdateLines(List<(string Name, string Value, string? AtomRef)> lines) {
+    public void UpdateLines(List<(string Name, string Value, string? AtomRef, uint AppearanceId)> lines) {
         for (int i = 0; i < Math.Max(_entries.Count, lines.Count); i++) {
             var entry = GetEntry(i);
 
             if (i < lines.Count) {
                 var line = lines[i];
 
-                entry.SetLabels(line.Name, line.Value, line.AtomRef);
+                entry.SetLabels(line.Name, line.Value, line.AtomRef, line.AppearanceId);
             } else {
                 entry.Clear();
             }
@@ -167,7 +182,7 @@ internal sealed class StatPanel : InfoPanel {
                 var entry = new StatEntry(_owner, _entitySystemManager);
 
                 _grid.AddChild(entry.NameLabel);
-                _grid.AddChild(entry.ValueLabel);
+                _grid.AddChild(entry.ValueCell);
                 _entries.Add(entry);
             }
         }

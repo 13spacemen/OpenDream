@@ -2702,17 +2702,24 @@ internal static class DreamProcNativeRoot {
         return NativeProc_splittext(bundle, src, usr);
     }
 
-    private static void OutputToStatPanel(DreamRefManager refManager, DreamConnection connection, DreamValue name, DreamValue value) {
+    private static void OutputToStatPanel(NativeProc.Bundle bundle, DreamConnection connection, DreamValue name, DreamValue value) {
         if (name.IsNull && value.TryGetValueAsDreamList(out var list)) {
             foreach (var item in list.Enumerate())
-                OutputToStatPanel(refManager, connection, name, item);
+                OutputToStatPanel(bundle, connection, name, item);
         } else {
             string nameStr = name.StringifyWithoutArticle();
             string? atomRef = null;
-            if (value.TryGetValueAsDreamObject<DreamObjectAtom>(out _)) // Atoms are clickable
-                atomRef = refManager.GetRefString(value);
+            uint appearanceId = 0;
+            if (value.TryGetValueAsDreamObject<DreamObjectAtom>(out var atom)) { // Atoms are clickable, and show their icon
+                atomRef = bundle.RefManager.GetRefString(value);
 
-            connection.AddStatPanelLine(nameStr, value.StringifyWithoutArticle(), atomRef);
+                // One the player can't see is only listed by name
+                if (bundle.AtomManager.TryGetAppearance(atom, out var appearance) &&
+                    appearance.Invisibility <= (connection.Mob?.SeeInvisible ?? 0))
+                    appearanceId = bundle.AtomManager.GetAppearanceId(appearance) ?? 0;
+            }
+
+            connection.AddStatPanelLine(nameStr, value.StringifyWithoutArticle(), atomRef, appearanceId);
         }
     }
 
@@ -2724,7 +2731,7 @@ internal static class DreamProcNativeRoot {
         DreamValue value = bundle.GetArgument(1, "Value");
 
         if (usr is DreamObjectMob { Connection: {} usrConnection })
-            OutputToStatPanel(bundle.RefManager, usrConnection, name, value);
+            OutputToStatPanel(bundle, usrConnection, name, value);
 
         return DreamValue.Null;
     }
@@ -2741,7 +2748,7 @@ internal static class DreamProcNativeRoot {
         if (usr is DreamObjectMob { Connection: {} connection }) {
             connection.SetOutputStatPanel(panel);
             if (!name.IsNull || !value.IsNull) {
-                OutputToStatPanel(bundle.RefManager, connection, name, value);
+                OutputToStatPanel(bundle, connection, name, value);
             }
 
             return new DreamValue(connection.SelectedStatPanel == panel ? 1 : 0);
