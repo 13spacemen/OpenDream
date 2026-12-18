@@ -288,6 +288,11 @@ public sealed partial class ControlInfo : InterfaceControl {
     private InfoPanel? _topPanel;
 
     /// <summary>
+    /// Whether the game or the player chose the panel on top, rather than it being the first one
+    /// </summary>
+    private bool _topPanelChosen;
+
+    /// <summary>
     /// The panel the game has set client.statpanel to, until it's on top. Games can do so before the Stat() that adds it.
     /// </summary>
     private string? _chosenPanel;
@@ -442,15 +447,22 @@ public sealed partial class ControlInfo : InterfaceControl {
         InfoPanel? top = null;
         if (_chosenPanel != null) {
             top = _statPanels.GetValueOrDefault(_chosenPanel) ?? (InfoPanel?)_verbPanels.GetValueOrDefault(_chosenPanel);
-            if (top != null)
+            if (top != null) {
                 _chosenPanel = null;
+                _topPanelChosen = true;
+            }
         }
 
-        // Verb panels can be there before the first stat panels, which go before them
-        if (top == null && _topPanel?.Parent == _tabControl && (_defaultPanelSent || _topPanel is StatPanel))
+        // Verb panels can be there before the first stat panels, which go before them.
+        // One that's only on top because it was the first gives way.
+        if (top == null && _topPanel?.Parent == _tabControl && (_topPanelChosen || _topPanel is StatPanel))
             top = _topPanel;
 
-        top ??= (InfoPanel)_tabControl.GetChild(0);
+        if (top == null) {
+            top = (InfoPanel)_tabControl.GetChild(0);
+            _topPanelChosen = false;
+        }
+
         SetTab(top.GetPositionInParent());
         foreach (var panel in _tabControl.Children)
             panel.Visible = panel == top; // TabContainer only does this when the index changes
@@ -475,6 +487,7 @@ public sealed partial class ControlInfo : InterfaceControl {
     private void OnSelectionChanged(int tabIndex) {
         _topPanel = (InfoPanel)_tabControl.GetChild(tabIndex);
         _chosenPanel = null;
+        _topPanelChosen = true;
         SendTopPanel();
     }
 

@@ -105,6 +105,24 @@ public sealed class StatPanelSelectionTests : ContentUnitTest {
         Assert.That(_sent, Is.EqualTo(new[] { "Status" }));
     }
 
+    /// <summary>A player can join before the game has any stat panels</summary>
+    [Test]
+    public void StatPanelsReplaceAVerbPanelNobodyChose() {
+        _info.CreateVerbPanel("OOC");
+        Stat();
+        AssertOnTop("OOC");
+
+        _info.CreateVerbPanel("Admin");
+        Stat("Status", "MC");
+        AssertOnTop("Status");
+
+        // The same once they're all gone
+        Stat();
+        AssertOnTop("Admin");
+        Stat("Status");
+        AssertOnTop("Status");
+    }
+
     /// <summary>vgstation13 does this when a turf is alt-clicked</summary>
     [Test]
     public void PanelChosenBeforeItIsAddedGoesOnTop() {
