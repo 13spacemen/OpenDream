@@ -157,7 +157,7 @@ public sealed partial class ControlMap(ControlDescriptor controlDescriptor, Cont
     }
 
     private void OnViewportMouseMoveEvent(GUIMouseMoveEventArgs e) {
-        if (_mouseInput == null || SecondaryView != null)
+        if (SecondaryView != null || (_mouseInput == null && !_entitySystemManager.TryGetEntitySystem(out _mouseInput)))
             return;
 
         var underMouse = _mouseInput.GetAtomUnderMouse(Viewport, e.RelativePixelPosition, e.GlobalPixelPosition);
@@ -202,8 +202,7 @@ public sealed partial class ControlMap(ControlDescriptor controlDescriptor, Cont
     private void UpdateAtomUnderMouse(ClientObjectReference? atom, Vector2 relativePos, Vector2i iconPos) {
         if (!_atomUnderMouse.Equals(atom)) {
             _entitySystemManager.Resolve(ref _appearanceSystem);
-            var name = (atom != null) ? _appearanceSystem.GetNameUnformatted(atom.Value) : string.Empty;
-            Window?.SetStatus(name);
+            Window?.SetStatus(atom != null ? _appearanceSystem.GetStatusText(atom.Value) : string.Empty);
 
             if (_atomUnderMouse != null)
                 _mouseInput?.HandleAtomMouseExited(Viewport, _atomUnderMouse.Value);

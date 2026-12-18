@@ -1,4 +1,5 @@
 ﻿using System.Diagnostics.CodeAnalysis;
+using System.Text.RegularExpressions;
 using OpenDreamClient.Interface;
 using OpenDreamShared.Dream;
 using SharedAppearanceSystem = OpenDreamShared.Rendering.SharedAppearanceSystem;
@@ -52,6 +53,8 @@ internal sealed partial class ClientAppearanceSystem : SharedAppearanceSystem {
             return _animationFrame;
         }
     }
+
+    private static readonly Regex HtmlTagRegex = new("</?[a-zA-Z][^>]*>");
 
     private Dictionary<uint, ImmutableAppearance> _appearances = new();
     private readonly Dictionary<uint, List<Action<ImmutableAppearance>>> _appearanceLoadCallbacks = new();
@@ -434,6 +437,17 @@ internal sealed partial class ClientAppearanceSystem : SharedAppearanceSystem {
         }
 
         return "<unknown>";
+    }
+
+    /// <summary>
+    /// What a window's status bar shows when the mouse is over an atom: its name, as plain text.
+    /// The name is part of the appearance, so this takes nothing from the server.
+    /// </summary>
+    public string GetStatusText(ClientObjectReference reference) {
+        if (!TryGetAppearance(reference, out var appearance))
+            return string.Empty;
+
+        return HtmlTagRegex.Replace(StringFormatDecoder.RemoveFormatting(appearance.Name), string.Empty);
     }
 
     public Flick? GetTurfFlick(int x, int y, int z) {
