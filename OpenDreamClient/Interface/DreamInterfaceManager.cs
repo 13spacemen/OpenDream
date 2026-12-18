@@ -1,8 +1,10 @@
 ﻿using System.IO;
 using System.Text;
 using System.Globalization;
+using System.Text.RegularExpressions;
 using OpenDreamShared;
 using OpenDreamShared.Network.Messages;
+using OpenDreamClient.Input;
 using OpenDreamClient.Interface.Controls;
 using OpenDreamShared.Interface.Descriptors;
 using OpenDreamShared.Interface.DMF;
@@ -10,6 +12,7 @@ using OpenDreamClient.Interface.Prompts;
 using OpenDreamClient.Resources;
 using OpenDreamClient.Rendering;
 using OpenDreamClient.Resources.ResourceTypes;
+using OpenDreamClient.States;
 using OpenDreamShared.Dream;
 using Robust.Client;
 using Robust.Client.Graphics;
@@ -50,6 +53,7 @@ internal sealed partial class DreamInterfaceManager : IDreamInterfaceManager {
     [Dependency] private ITimerManager _timerManager = default!;
     [Dependency] private IUriOpener _uriOpener = default!;
     [Dependency] private IGameController _gameController = default!;
+    [Dependency] private DreamUserInterfaceStateManager _stateManager = default!;
     [Dependency] private IResourceCache _resourceCache = default!;
     [Dependency] private IConfigurationManager _configurationManager = default!;
 
@@ -88,6 +92,7 @@ internal sealed partial class DreamInterfaceManager : IDreamInterfaceManager {
     public int IconSize { get; private set; }
 
     private ViewRange _view = new(5);
+    private readonly List<PromptWindow> _openPrompts = new();
 
     public void LoadInterfaceFromSource(string source) {
         Reset();
@@ -310,8 +315,7 @@ internal sealed partial class DreamInterfaceManager : IDreamInterfaceManager {
             button1, button2, button3,
             onClose);
 
-        alert.Owner = _clyde.MainWindow;
-        alert.Show();
+        ShowPrompt(alert);
     }
 
     private void RxPrompt(MsgPrompt pPrompt) {
@@ -349,7 +353,6 @@ internal sealed partial class DreamInterfaceManager : IDreamInterfaceManager {
                 browser.SetShownByGame(false);
             }
         } else if (pBrowse.HtmlSource != null) {
-            var htmlFileName = $"browse_{pBrowse.Window}_{_random.Next()}"; // TODO: Possible collisions and explicit file names
             ControlBrowser? outputBrowser = referencedElement as ControlBrowser;
 
             if (outputBrowser == null) {
@@ -380,10 +383,15 @@ internal sealed partial class DreamInterfaceManager : IDreamInterfaceManager {
                 return;
             }
 
-            var cacheFile = _dreamResource.CreateCacheFile(htmlFileName + ".html", pBrowse.HtmlSource);
-            outputBrowser.SetFileSource(cacheFile);
+            ShowPage(outputBrowser, pBrowse.Window, pBrowse.HtmlSource);
             outputBrowser.SetShownByGame(true);
         }
+    }
+
+    private void ShowPage(ControlBrowser browser, string? name, string html) {
+        var fileName = $"browse_{name}_{_random.Next()}.html"; // TODO: Possible collisions and explicit file names
+
+        browser.SetFileSource(_dreamResource.CreateCacheFile(fileName, html));
     }
 
     private void RxWinSet(MsgWinSet message) {
@@ -501,16 +509,24 @@ internal sealed partial class DreamInterfaceManager : IDreamInterfaceManager {
         ShowPopupMenus = showPopupMenus;
         if (cursorResource != 0)
             _dreamResource.LoadResourceAsync<DMIResource>(cursorResource, resource => {
-                //TODO should trigger a cursor update immediately
                 Cursors = new(_clyde, resource);
+                OnCursorsChanged();
             });
         else {
             Cursors = new(_clyde); //reset to default
+            OnCursorsChanged();
         }
+    }
+
+    private void OnCursorsChanged() {
+        if (_entitySystemManager.TryGetEntitySystem(out MouseInputSystem? mouseInput))
+            mouseInput.RefreshMouseCursor();
     }
 
     private void ShowPrompt(PromptWindow prompt) {
         prompt.Owner = _clyde.MainWindow;
+        _openPrompts.Add(prompt);
+        prompt.Closed += () => _openPrompts.Remove(prompt);
         prompt.Show();
     }
 
@@ -632,10 +648,14 @@ internal sealed partial class DreamInterfaceManager : IDreamInterfaceManager {
         }
     }
 
-    public void RunCommand(string fullCommand, bool repeating = false) {
+    public void RunCommand(string fullCommand, bool repeating = false, bool typed = false) {
         switch (fullCommand) {
             case not null when fullCommand.StartsWith(".quit"):
                 _gameController.Shutdown(".quit used");
+                break;
+
+            case not null when fullCommand.StartsWith(".reconnect"):
+                _stateManager.Reconnect();
                 break;
 
             case not null when fullCommand.StartsWith(".screenshot"):
@@ -694,8 +714,9 @@ internal sealed partial class DreamInterfaceManager : IDreamInterfaceManager {
             default: {
                 fullCommand = TurnMovementForView3D(fullCommand!, repeating);
 
-                string[] argsRaw = fullCommand.Split(' ', 2, StringSplitOptions.TrimEntries);
-                string command = argsRaw[0].ToLowerInvariant(); // Case-insensitive
+                int nameEnd = fullCommand.AsSpan().IndexOfAny(' ', '\t');
+                string command = (nameEnd == -1 ? fullCommand : fullCommand[..nameEnd]).ToLowerInvariant(); // Case-insensitive
+                string arguments = nameEnd == -1 ? string.Empty : fullCommand[(nameEnd + 1)..];
 
                 if (!_entitySystemManager.TryGetEntitySystem(out ClientVerbSystem? verbSystem))
                     return;
@@ -703,97 +724,15 @@ internal sealed partial class DreamInterfaceManager : IDreamInterfaceManager {
                 if (ret is not var (verbId, verbSrc, verbInfo))
                     return;
 
-                if (argsRaw.Length == 1) { // No args given; Let the verb system handle the possible prompting
-                    if (repeating) {
-                        verbSystem.StartRepeatingVerb(verbSrc, verbId);
-                    } else {
-                        verbSystem.ExecuteVerb(verbSrc, verbId);
-                    }
-                } else { // Attempt to parse the given arguments
-                    List<string> args = new List<string>();
-                    StringBuilder currentArg = new();
-                    bool stringCapture = false;
-                    for (int i = 0; i < argsRaw[1].Length; i++) {
-                        if (argsRaw[1][i] == '"') {
-                            currentArg.Append('"');
-                            if (stringCapture) {
-                                var result = HandleEmbeddedWinget(null, currentArg.ToString(), out var hadWinget);
-
-                                // 64x64 or 64,64 gets split into two "64 64" args
-                                if (hadWinget && result.Split(['x', ',']) is {Length: 2} wingetSplit &&
-                                    float.TryParse(wingetSplit[0], out _) && float.TryParse(wingetSplit[1], out _)) {
-                                    args.Add(wingetSplit[0]);
-                                    args.Add(wingetSplit[1]);
-                                } else {
-                                    args.Add(result);
-                                }
-
-                                currentArg.Clear();
-                            }
-
-                            stringCapture = !stringCapture;
-                            continue;
-                        }
-
-                        if (argsRaw[1][i] == ' ' && !stringCapture) {
-                            var result = HandleEmbeddedWinget(null, currentArg.ToString(), out var hadWinget);
-
-                            // 64x64 or 64,64 gets split into two "64 64" args
-                            if (hadWinget && result.Split(['x', ',']) is {Length: 2} wingetSplit &&
-                                float.TryParse(wingetSplit[0], out _) && float.TryParse(wingetSplit[1], out _)) {
-                                args.Add(wingetSplit[0]);
-                                args.Add(wingetSplit[1]);
-                            } else {
-                                args.Add(result);
-                            }
-
-                            currentArg.Clear();
-                            continue;
-                        }
-
-                        currentArg.Append(argsRaw[1][i]);
-                    }
-
-                    if (currentArg.ToString() is { } arg && !string.IsNullOrEmpty(arg)) {
-                        var result = HandleEmbeddedWinget(null, arg, out var hadWinget);
-
-                        // 64x64 or 64,64 gets split into two "64 64" args
-                        if (hadWinget && result.Split(['x', ',']) is {Length: 2} wingetSplit &&
-                            float.TryParse(wingetSplit[0], out _) && float.TryParse(wingetSplit[1], out _)) {
-                            args.Add(wingetSplit[0]);
-                            args.Add(wingetSplit[1]);
-                        } else {
-                            args.Add(result);
-                        }
-                    }
-
-                    if (args.Count != verbInfo.Arguments.Length) {
-                        _sawmill.Error(
-                            $"Attempted to call a verb with {verbInfo.Arguments.Length} argument(s) with only {args.Count}: {fullCommand}");
-                        return;
-                    }
-
-                    var arguments = new object?[verbInfo.Arguments.Length];
-                    for (int i = 0; i < verbInfo.Arguments.Length; i++) {
-                        DreamValueType argumentType = verbInfo.Arguments[i].Types;
-
-                        if (argumentType is DreamValueType.Text or DreamValueType.Message or DreamValueType.CommandText) {
-                            arguments[i] = args[i];
-                        } else if (argumentType == DreamValueType.Num) {
-                            if (!float.TryParse(args[i], out var numArg)) {
-                                _sawmill.Error(
-                                    $"Invalid number argument \"{args[i]}\"; ignoring command ({fullCommand})");
-                                return;
-                            }
-
-                            arguments[i] = numArg;
-                        } else {
-                            _sawmill.Error($"Parsing verb args of type {argumentType} is unimplemented; ignoring command ({fullCommand})");
-                            return;
-                        }
-                    }
-
-                    verbSystem.ExecuteVerb(verbSrc, verbId, arguments);
+                if (repeating && string.IsNullOrWhiteSpace(arguments)) {
+                    verbSystem.StartRepeatingVerb(verbSrc, verbId);
+                } else if (CommandArguments.TryParse(ExpandCommandWingets(arguments), verbInfo.Arguments, typed, out var values, out var invalid)) {
+                    verbSystem.ExecuteVerb(verbSrc, verbId, values);
+                } else {
+                    _sawmill.Info($"Ignoring command with an invalid argument \"{invalid}\": {fullCommand}");
+                    DefaultOutput?.Output(
+                        $"Sorry, the following is not valid: {invalid}\nusage: {CommandArguments.GetUsage(verbInfo)}".Replace("&", "&amp;").Replace("<", "&lt;"),
+                        null);
                 }
 
                 break;
@@ -814,6 +753,23 @@ internal sealed partial class DreamInterfaceManager : IDreamInterfaceManager {
         if (ret is not var (verbId, verbSrc, _))
             return;
         verbSystem.StopRepeatingVerb(verbSrc, verbId);
+    }
+
+    /// <summary>
+    /// Puts the values of any [[element.param]] into a command's arguments: text in quotes, and sizes as two numbers
+    /// </summary>
+    private string ExpandCommandWingets(string arguments) {
+        return Regex.Replace(arguments, @"\[\[(.+?)\]\]", match => {
+            var query = match.Groups[1].Value;
+            if (query.Contains('.') && !query.Contains(" as ")) {
+                int end = match.Index + match.Length;
+                bool isQuoted = match.Index > 0 && arguments[match.Index - 1] == '"' && end < arguments.Length && arguments[end] == '"';
+
+                query += isQuoted ? " as escaped" : " as arg";
+            }
+
+            return HandleEmbeddedWinget(null, $"[[{query}]]", out _);
+        });
     }
 
     public string HandleEmbeddedWinget(string? controlId, string value, out bool hadWinget) {
@@ -885,7 +841,8 @@ internal sealed partial class DreamInterfaceManager : IDreamInterfaceManager {
                         if(conditionalElement is null)
                             _sawmill.Error($"Invalid element on ternary condition \"{elementId}\"");
                         else
-                            if(conditionalElement.TryGetProperty(parsed.Attribute, out var conditionalCheckValue) && conditionalCheckValue.Equals(parsed.Value)) {
+                            // In "a.b!=c ? ..." the '!' is read as the end of the attribute's name
+                            if(conditionalElement.TryGetProperty(parsed.Attribute.TrimEnd('!'), out var conditionalCheckValue) && conditionalCheckValue.Equals(parsed.Value) != parsed.Attribute.EndsWith('!')) {
                                 foreach(DMFWinSet statement in parsed.TrueStatements) {
                                     string statementElementId = statement.Element ?? elementId;
                                     InterfaceElement? statementElement = FindElementWithId(statementElementId);
@@ -1172,6 +1129,16 @@ internal sealed partial class DreamInterfaceManager : IDreamInterfaceManager {
             interfaceElement = DefaultOutput;
         }
 
+        // Without a JavaScript function, what's sent to a browser is its new page, or clears it
+        if (interfaceElement is ControlBrowser browser && data == null) {
+            if (value.Length == 0)
+                browser.SetFileSource(null);
+            else
+                ShowPage(browser, browser.Id.Value, value);
+
+            return;
+        }
+
         interfaceElement?.Output(value, data);
     }
 
@@ -1213,6 +1180,9 @@ internal sealed partial class DreamInterfaceManager : IDreamInterfaceManager {
     public void ClearInterface() {
         Reset();
 
+        foreach (var prompt in _openPrompts.ToArray())
+            prompt.Dismiss();
+
         DefaultWindow?.UIElement.Orphan();
         DefaultWindow = null;
         DefaultOutput = null;
@@ -1225,12 +1195,16 @@ internal sealed partial class DreamInterfaceManager : IDreamInterfaceManager {
         //close windows if they're open, and clear all child ui elements
         foreach (var window in Windows.Values){
             window.CloseChildWindow();
-            foreach (var control in window.ChildControls) {
-                if (control is ControlMap) // A map other than the default one would go on drawing
-                    control.Shutdown();
-            }
-
             window.UIElement.RemoveAllChildren();
+
+            // Or a browser would keep its page and process, and a map other than the default one would go on drawing
+            foreach (var control in window.ChildControls)
+                control.Shutdown();
+        }
+
+        foreach (var macroSet in MacroSets.Values) {
+            foreach (var macro in macroSet.Macros.Values)
+                macro.Shutdown();
         }
 
         Windows.Clear();
@@ -1349,10 +1323,8 @@ public sealed class CursorHolder(IClyde clyde) {
     public readonly bool AllStateSet;
 
     public CursorHolder(IClyde clyde, DMIResource resource) : this(clyde) {
-        var allCursor = resource.GetStateAsImage(clyde, "all");
-
-        if (allCursor is not null) { //all overrides all possible states
-            BaseCursor = allCursor;
+        if (resource.Description.States.ContainsKey("all")) { //all overrides all possible states
+            BaseCursor = resource.GetStateAsImage(clyde, "all");
             DragCursor = BaseCursor;
             DropCursor = BaseCursor;
             OverCursor = BaseCursor;
@@ -1397,7 +1369,14 @@ public interface IDreamInterfaceManager {
 
     public void OpenAlert(string title, string message, string button1, string? button2, string? button3, Action<DreamValueType, object?>? onClose);
     public void Prompt(DreamValueType types, string title, string message, string defaultValue, Action<DreamValueType, object?>? onClose);
-    public void RunCommand(string fullCommand, bool isRepeating = false);
+
+    /// <summary>
+    /// Runs a client command, or a verb with the arguments after its name
+    /// </summary>
+    /// <param name="fullCommand">The command and its arguments</param>
+    /// <param name="isRepeating">Whether to run it every tick, until the key is let go of</param>
+    /// <param name="typed">Whether the player wrote all of it. A text argument then has to start with a quote.</param>
+    public void RunCommand(string fullCommand, bool isRepeating = false, bool typed = false);
     public void StopRepeatingCommand(string command);
     public void WinSet(string? controlId, string winsetParams);
     public string WinGet(string controlId, string queryValue, bool forceJson = false, bool forceSnowflake = false);

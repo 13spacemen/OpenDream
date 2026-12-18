@@ -3,6 +3,7 @@ blend_mode none;
 
 uniform lowp mat4 colorMatrix;
 uniform lowp vec4 offsetVector; // The final row of the 4x5 matrix it kinda is
+uniform bool isPlaneMaster; // Or anything else that keeps its colors where it's see-through
 uniform sampler2D behind; // What's drawn so far, the size of the render target
 
 void fragment() {
@@ -27,7 +28,7 @@ void fragment() {
                 oldColor[2] * colorMatrix[3][2] + 
                 oldColor[3] * colorMatrix[3][3];
     COLOR = zFromSrgb(COLOR + offsetVector);
-    COLOR.rgb *= COLOR.a;
+    COLOR.rgb *= isPlaneMaster ? 1.0 : COLOR.a;
 
     // Blended like blendoverlay.swsl, but only where there's something behind it. Nothing's left for the engine to blend
     // or color.

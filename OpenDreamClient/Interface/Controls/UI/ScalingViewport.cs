@@ -16,6 +16,7 @@ public sealed partial class ScalingViewport : Control, IViewportControl {
     public delegate void MouseMoveHandler(GUIMouseMoveEventArgs args);
 
     public event MouseMoveHandler? OnMouseMove;
+    public event Action<GUIMouseWheelEventArgs>? OnMouseWheel;
 
     [Dependency] private IClyde _clyde = default!;
     [Dependency] private IInputManager _inputManager = default!;
@@ -312,6 +313,10 @@ public sealed partial class ScalingViewport : Control, IViewportControl {
 
     protected override void MouseMove(GUIMouseMoveEventArgs args) {
         OnMouseMove?.Invoke(args);
+    }
+
+    protected override void MouseWheel(GUIMouseWheelEventArgs args) {
+        OnMouseWheel?.Invoke(args);
     }
 }
 

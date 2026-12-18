@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Collections.Specialized;
 using System.Text;
 using System.Web;
+using OpenDreamShared.Interface.DMF;
 
 namespace OpenDreamShared.Dream;
 
@@ -10,7 +11,8 @@ public static class ParamsHelpers {
     /// <summary>
     /// Enumerates every parameter of a winset() string. These are list2params() strings, except that a value in
     /// double quotes may contain ';', '&amp;' and '=', and is kept exactly as written (quotes included).
-    /// Like BYOND, spaces around a key or value are ignored, so "background-color = #fff" works.
+    /// Like BYOND, spaces around a key or value are ignored, so "background-color = #fff" works. A space after a value
+    /// ends it, and another parameter can follow without a ';', as in "mainwindow.macro=macro input.focus=true".
     /// A repeated parameter is only given once, with its last value.
     /// </summary>
     public static List<KeyValuePair<string, string>> EnumerateWinsetParams(string winsetParams) {
@@ -19,19 +21,40 @@ public static class ParamsHelpers {
 
         foreach (var rawSegment in SplitOutsideQuotes(winsetParams, ';', '&')) {
             // Trimmed before decoding, so an encoded space (%20) is kept
-            var segment = rawSegment.Trim();
-            if (segment.Length == 0)
+            var remaining = rawSegment.Trim();
+            if (remaining.Length == 0)
                 continue;
 
-            string key, value;
-            var equalsPos = IndexOfOutsideQuotes(segment, '=');
-            if (equalsPos == -1) { // "a;b" sets a and b to ""
-                key = DecodeOutsideQuotes(segment);
-                value = string.Empty;
-            } else {
-                key = DecodeOutsideQuotes(segment.Substring(0, equalsPos).TrimEnd());
-                value = DecodeOutsideQuotes(segment.Substring(equalsPos + 1).TrimStart());
+            if (IndexOfOutsideQuotes(remaining, '=') == -1) { // "a;b" sets a and b to ""
+                Add(remaining, string.Empty);
+                continue;
             }
+
+            // What's left without a '=', such as the second word of an unquoted value, means nothing
+            while (IndexOfOutsideQuotes(remaining, '=') is var equalsPos and not -1) {
+                var valueStart = remaining.Substring(equalsPos + 1).TrimStart();
+
+                int valueLength;
+                if (IndexOfOutsideQuotes(valueStart, '?') != -1) // A conditional, "a=b ? c=d e=f", is read whole by the DMF parser
+                    valueLength = -1;
+                else if (valueStart.StartsWith('\'') && valueStart.IndexOf('\'', 1) is var closingQuote and not -1) // A file name
+                    valueLength = closingQuote + 1;
+                else
+                    valueLength = IndexOfOutsideQuotes(valueStart, ' ');
+
+                if (valueLength == -1)
+                    valueLength = valueStart.Length;
+
+                Add(remaining.Substring(0, equalsPos).TrimEnd(), valueStart.Substring(0, valueLength));
+                remaining = valueStart.Substring(valueLength).TrimStart();
+            }
+        }
+
+        return result;
+
+        void Add(string rawKey, string rawValue) {
+            var key = DecodeOutsideQuotes(rawKey);
+            var value = DecodeOutsideQuotes(rawValue);
 
             if (index.TryGetValue(key, out var existing)) {
                 result[existing] = new(key, value);
@@ -40,8 +63,27 @@ public static class ParamsHelpers {
                 result.Add(new(key, value));
             }
         }
+    }
 
-        return result;
+    /// <summary>
+    /// Makes winset params of url-encoded names and values, with every value in quotes so that all of it is used,
+    /// whatever is in it
+    /// </summary>
+    public static string ToWinsetParams(string urlEncoded) {
+        var parameters = HttpUtility.ParseQueryString(urlEncoded);
+        var result = new StringBuilder();
+
+        foreach (var name in parameters.AllKeys) {
+            if (string.IsNullOrEmpty(name))
+                continue;
+
+            if (result.Length > 0)
+                result.Append(';');
+
+            result.Append(name).Append('=').Append(new DMFPropertyString(parameters[name]).AsArg());
+        }
+
+        return result.ToString();
     }
 
     private static IEnumerable<string> SplitOutsideQuotes(string text, params char[] separators) {

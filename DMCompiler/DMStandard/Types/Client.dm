@@ -54,11 +54,11 @@
 	var/glide_size as opendream_unimplemented
 	var/virtual_eye as opendream_unimplemented|opendream_nocompiletimeset
 	
-	var/list/bounds as opendream_unimplemented|opendream_readonly
-	var/bound_x as opendream_unimplemented|opendream_readonly
-	var/bound_y as opendream_unimplemented|opendream_readonly
-	var/bound_width as opendream_unimplemented|opendream_readonly
-	var/bound_height as opendream_unimplemented|opendream_readonly
+	var/list/bounds as opendream_readonly
+	var/bound_x as opendream_readonly
+	var/bound_y as opendream_readonly
+	var/bound_width as opendream_readonly
+	var/bound_height as opendream_readonly
 
 	proc/New(TopicData)
 		// Search every mob for one with our ckey
@@ -146,11 +146,9 @@
 		object.DblClick(location,control,params)
 
 	proc/MouseDown(atom/object, location, control, params)
-		set opendream_unimplemented = TRUE
 		object.MouseDown(location, control, params)
 
 	proc/MouseDrag(atom/src_object,over_object,src_location,over_location,src_control,over_control,params)
-		set opendream_unimplemented = TRUE
 		src_object.MouseDrag(over_object,src_location,over_location,src_control,over_control,params)
 
 	proc/MouseDrop(atom/src_object,over_object,src_location,over_location,src_control,over_control,params)
@@ -169,12 +167,10 @@
 		object.MouseMove(location,control,params)
 
 	proc/MouseUp(atom/object,location,control,params)
-		set opendream_unimplemented = TRUE
-		object.MouseUp(location,control,params)
+		object?.MouseUp(location,control,params)
 
 	proc/MouseWheel(atom/object,delta_x,delta_y,location,control,params)
-		set opendream_unimplemented = TRUE
-		object.MouseWheel(delta_x,delta_y,location,control,params)
+		object?.MouseWheel(delta_x,delta_y,location,control,params)
 
 	proc/IsByondMember()
 		set opendream_unsupported = "OpenDream has no premium tier."

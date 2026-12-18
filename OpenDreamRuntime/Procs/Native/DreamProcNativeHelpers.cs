@@ -691,7 +691,12 @@ internal static partial class DreamProcNativeHelpers {
                     for (var i = 0; i < listArray.Count && i < 5; ++i) {
                         var listValue = listArray[i];
                         if (listValue.TryGetValueAsString(out var RGBString)) {
-                            if (ColorHelpers.TryParseColor(RGBString, out var color, defaultAlpha: "00")) {
+                            if (ColorHelpers.TryParseColor(RGBString, out var color)) {
+                                // Without an alpha of its own, a row leaves the alpha as it was: the alpha row keeps it, and
+                                // the others add nothing to it
+                                if (!ColorHelpers.IncludesTransparency(RGBString))
+                                    color.A = (i == 3) ? 1f : 0f;
+
                                 matrix.SetRow(i, color);
                             }
                         }

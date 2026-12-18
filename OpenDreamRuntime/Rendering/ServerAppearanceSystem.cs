@@ -10,6 +10,7 @@ using OpenDreamRuntime.Objects.Types;
 using OpenDreamRuntime.Replays;
 using Robust.Shared.Map;
 using Robust.Shared.Serialization;
+using AnimateCall = OpenDreamShared.Rendering.AnimateCall;
 using SharedAppearanceSystem = OpenDreamShared.Rendering.SharedAppearanceSystem;
 
 namespace OpenDreamRuntime.Rendering;
@@ -42,11 +43,8 @@ public sealed partial class ServerAppearanceSystem : SharedAppearanceSystem {
 
     private volatile int _maxLuminosity;
 
-    /// <summary>
-    /// Sessions sent an entity regardless of PVS, through client.images or client.screen.
-    /// Those entities are in nullspace, where <c>Filter.Pvs()</c> finds nobody.
-    /// </summary>
-    private readonly Dictionary<EntityUid, HashSet<ICommonSession>> _overrideViewers = new();
+    private readonly Dictionary<(int X, int Y, int Z), SpriteAnimations> _turfAnimations = new();
+    private uint _animateCallCount;
 
     [Dependency] private DreamManager _dreamManager = default!;
     [Dependency] private AtomManager _atomManager = default!;
@@ -67,13 +65,10 @@ public sealed partial class ServerAppearanceSystem : SharedAppearanceSystem {
         Debug.Assert(DefaultAppearance.GetHashCode() == MutableAppearance.Default.GetHashCode());
 
         _playerManager.PlayerStatusChanged += OnPlayerStatusChanged;
-        EntityManager.EntityDeleted += OnEntityDeleted;
     }
 
     public override void Shutdown() {
         _playerManager.PlayerStatusChanged -= OnPlayerStatusChanged;
-        EntityManager.EntityDeleted -= OnEntityDeleted;
-        _overrideViewers.Clear();
 
         lock (_lock) {
             _appearanceLookup.Clear();
@@ -124,13 +119,6 @@ public sealed partial class ServerAppearanceSystem : SharedAppearanceSystem {
     }
 
     private void OnPlayerStatusChanged(object? sender, SessionStatusEventArgs e) {
-        if (e.NewStatus == SessionStatus.Disconnected) {
-            foreach (var (entity, viewers) in _overrideViewers) {
-                if (viewers.Remove(e.Session) && viewers.Count == 0)
-                    _overrideViewers.Remove(entity);
-            }
-        }
-
         if (e.NewStatus == SessionStatus.InGame) {
             //todo this is probably stupid slow
             var sendData = GetAllAppearances();
@@ -231,52 +219,37 @@ public sealed partial class ServerAppearanceSystem : SharedAppearanceSystem {
     }
 
     /// <summary>
-    /// Records that a session is sent this entity regardless of PVS, so it also gets the entity's animations
+    /// Registers an animate() call and its appearances
     /// </summary>
-    public void AddOverrideViewer(EntityUid entity, ICommonSession session) {
-        if (!entity.IsValid())
-            return;
+    /// <returns>The call for clients</returns>
+    public AnimateCall AddAnimation(SpriteAnimations animations, AnimateCall call, ImmutableAppearance start, ImmutableAppearance end) {
+        start = AddAppearance(start);
+        end = AddAppearance(end);
 
-        if (!_overrideViewers.TryGetValue(entity, out var viewers)) {
-            viewers = new();
-            _overrideViewers.Add(entity, viewers);
+        return animations.Add(call with {
+            Number = ++_animateCallCount,
+            StartAppearanceId = start.MustGetId(),
+            EndAppearanceId = end.MustGetId()
+        }, start, end);
+    }
+
+    /// <summary>
+    /// Has clients near a turf animate it
+    /// </summary>
+    public void AnimateTurf(DreamObjectTurf turf, AnimateCall call, ImmutableAppearance start, ImmutableAppearance end) {
+        foreach (var (position, otherAnimations) in _turfAnimations) {
+            if (!otherAnimations.Prune(call.Time))
+                _turfAnimations.Remove(position);
         }
 
-        viewers.Add(session);
-    }
-
-    public void RemoveOverrideViewer(EntityUid entity, ICommonSession session) {
-        if (_overrideViewers.TryGetValue(entity, out var viewers) && viewers.Remove(session) && viewers.Count == 0)
-            _overrideViewers.Remove(entity);
-    }
-
-    private void OnEntityDeleted(Entity<MetaDataComponent> entity) {
-        _overrideViewers.Remove(entity);
-    }
-
-    /// <param name="startAppearance">The entity's appearance before animate() changed it</param>
-    public void Animate(EntityUid entity, MutableAppearance targetAppearance, ImmutableAppearance? startAppearance, TimeSpan duration, AnimationEasing easing, int loop, AnimationFlags flags, int delay, bool chainAnim, uint? turfId) {
-        // Registered before the target so clients receive it first
-        uint? startAppearanceId = (startAppearance != null) ? AddAppearance(startAppearance).MustGetId() : null;
-        var appearanceId = AddAppearance(targetAppearance).MustGetId();
-        var netEntity = GetNetEntity(entity);
-        var animateEvent = new AnimationEvent(netEntity, appearanceId, startAppearanceId, duration, easing, loop, flags, delay, chainAnim, turfId);
-
-        if (entity.IsValid()) {
-            var filter = Filter.Pvs(entity);
-
-            // Images and screen objects are outside every client's PVS
-            if (_overrideViewers.TryGetValue(entity, out var viewers)) {
-                foreach (var viewer in viewers) {
-                    if (viewer.Status == SessionStatus.InGame)
-                        filter.AddPlayer(viewer);
-                }
-            }
-
-            RaiseNetworkEvent(animateEvent, filter);
-        } else {
-            RaiseNetworkEvent(animateEvent); // TODO: Filter for non-entities
+        if (!_turfAnimations.TryGetValue((turf.X, turf.Y, turf.Z), out var animations)) {
+            animations = new();
+            _turfAnimations.Add((turf.X, turf.Y, turf.Z), animations);
         }
+
+        var animateEvent = new TurfAnimationEvent(_dreamManager.GetClientReference(turf), AddAnimation(animations, call, start, end));
+
+        RaiseNetworkEvent(animateEvent, Filter.Pvs(new MapCoordinates(turf.X, turf.Y, new(turf.Z))));
     }
 
     public void Flick(DreamObjectAtom atom, int iconId, string? iconState) {

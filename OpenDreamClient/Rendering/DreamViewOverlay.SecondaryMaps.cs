@@ -228,7 +228,7 @@ internal sealed partial class DreamViewOverlay {
             if (tileRef.Tile.IsEmpty)
                 continue;
 
-            var turfIcon = _appearanceSystem.GetTurfIcon((uint)tileRef.Tile.TypeId);
+            var turfIcon = _appearanceSystem.GetTurfIcon((uint)tileRef.Tile.TypeId, tilePos.X, tilePos.Y, z);
             var worldPos = _mapSystem.GridTileToWorld(gridUid, grid, tilePos).Position - Vector2.One;
             var flick = _appearanceSystem.GetTurfFlick(tilePos.X, tilePos.Y, z);
 

@@ -180,15 +180,15 @@ internal sealed partial class DreamViewOverlay {
         _lightInstance = _protoManager.Index<ShaderPrototype>(OdShaderId.Light).InstanceUnique();
         _lightmapInstance = _protoManager.Index<ShaderPrototype>(OdShaderId.Lightmap).InstanceUnique();
 
-        _configurationManager.OnValueChanged(OpenDreamCVars.LightShadows, value => {
+        _cvars.OnValueChanged(OpenDreamCVars.LightShadows, value => {
             _lightShadows = value;
             _lightSettingsDirty = true;
         }, true);
-        _configurationManager.OnValueChanged(OpenDreamCVars.LightSoftness, value => {
+        _cvars.OnValueChanged(OpenDreamCVars.LightSoftness, value => {
             _lightSoftness = Math.Clamp(value, 0.02f, 1f);
             _lightSettingsDirty = true;
         }, true);
-        _configurationManager.OnValueChanged(OpenDreamCVars.LightBounce, value => {
+        _cvars.OnValueChanged(OpenDreamCVars.LightBounce, value => {
             _lightBounce = Math.Clamp(value, 0f, 1f);
             _lightSettingsDirty = true;
         }, true);

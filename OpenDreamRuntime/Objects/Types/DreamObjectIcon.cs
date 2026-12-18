@@ -25,13 +25,13 @@ public sealed class DreamObjectIcon : DreamObject {
                 if (state.IsNull && dir.IsNull && frame.IsNull && moving.IsNull) {
                     Icon.CopyFrom(iconObj.Icon);
                 } else {
-                    Icon.InsertStates(iconObj.Icon.GenerateDMI(), state, dir, frame, isConstructor: true);
+                    Icon.InsertStates(iconObj.Icon.GenerateDMI(), state, dir, frame);
                 }
             } else {
                 if (!DreamResourceManager.TryLoadIcon(icon, out var iconRsc))
                     throw new DMException($"Cannot create an icon from {icon}");
 
-                Icon.InsertStates(iconRsc, state, dir, frame, isConstructor: true);
+                Icon.InsertStates(iconRsc, state, dir, frame);
             }
         }
     }

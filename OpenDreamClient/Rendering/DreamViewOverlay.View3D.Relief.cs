@@ -86,8 +86,8 @@ internal sealed partial class DreamViewOverlay {
     private bool _drawingMouseMap3D;
 
     private void InitRelief3D() {
-        _configurationManager.OnValueChanged(OpenDreamCVars.View3DPipes, _view3DPipes.Parse, true);
-        _configurationManager.OnValueChanged(OpenDreamCVars.View3DFittings, _view3DFittings.Parse, true);
+        _cvars.OnValueChanged(OpenDreamCVars.View3DPipes, _view3DPipes.Parse, true);
+        _cvars.OnValueChanged(OpenDreamCVars.View3DFittings, _view3DFittings.Parse, true);
     }
 
     /// <summary>

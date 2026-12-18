@@ -32,7 +32,7 @@ public sealed partial class DreamConnection {
     private readonly ServerClientImagesSystem? _clientImagesSystem;
     private readonly ServerVerbSystem? _verbSystem;
 
-    [ViewVariables] private readonly Dictionary<string, List<(string, string, string?)>> _statPanels = new();
+    [ViewVariables] private readonly Dictionary<string, List<(string, string, string?, uint)>> _statPanels = new();
     [ViewVariables] private bool _currentlyUpdatingStat;
     [ViewVariables] public TimeSpan? LastClickTime { get; set; }
 
@@ -179,6 +179,8 @@ public sealed partial class DreamConnection {
             SetClientMob(null, true);
             oldMob.SpawnProc("Logout").Dispose();
         }
+
+        Eye = null; // Wherever else the player was looking, they come back to their mob
     }
 
     /// <summary>
@@ -200,7 +202,7 @@ public sealed partial class DreamConnection {
         }
 
         StatObj = new(newMob);
-        if (Eye is not null && Eye == oldMob) {
+        if (Eye == oldMob) { // Both are null when the player joins: the eye starts out as their mob
             Eye = newMob;
         }
 
@@ -264,11 +266,11 @@ public sealed partial class DreamConnection {
         _outputStatPanel = name;
     }
 
-    public void AddStatPanelLine(string name, string value, string? atomRef) {
+    public void AddStatPanelLine(string name, string value, string? atomRef, uint appearanceId) {
         if (_outputStatPanel == null || !_statPanels.ContainsKey(_outputStatPanel))
             SetOutputStatPanel("Stats");
 
-        _statPanels[_outputStatPanel].Add((name, value, atomRef));
+        _statPanels[_outputStatPanel].Add((name, value, atomRef, appearanceId));
     }
 
     public void HandleMsgSelectStatPanel(MsgSelectStatPanel message) {

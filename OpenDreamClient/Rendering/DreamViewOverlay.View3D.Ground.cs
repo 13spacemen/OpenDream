@@ -629,15 +629,16 @@ internal sealed partial class DreamViewOverlay {
         else
             return;
 
+        _nextStanding = 0;
         if (_groundPass == GroundPass.World)
             _visionLight3D = FindVisionLight3D();
-        else
+        else if (!_drawingCoverage) // It's the same as for the plane itself
             CollectStandingLight3D();
 
         var width = _coverReach * 2 + 1;
         foreach (var patch in _darkFloor) {
             SetGroundQuad(patch.Right, patch.Ahead, patch.Length);
-            QueuePlain(handle, _groundPass == GroundPass.Light ? Gray(DarkLight) : Unlit(DarkFloor, Gray(DarkLight)), renderTargetSize);
+            QueuePlain(handle, _groundPass == GroundPass.Light ? LightOrCoverage(Gray(DarkLight)) : Unlit(DarkFloor, Gray(DarkLight)), renderTargetSize);
         }
 
         // Where fog slopes down away from the camera, the ground under it shows beyond it
@@ -652,7 +653,7 @@ internal sealed partial class DreamViewOverlay {
             SetGroundQuad(patch.Right, patch.Ahead, patch.Length);
             var light = _lowFogLight[patch.Ahead * width + patch.Right];
             if (_groundPass == GroundPass.Light) {
-                QueuePlain(handle, light, renderTargetSize);
+                QueuePlain(handle, LightOrCoverage(light), renderTargetSize);
                 continue;
             }
 
@@ -735,12 +736,12 @@ internal sealed partial class DreamViewOverlay {
             return;
 
         while (_groundPass == GroundPass.Light && _nextStanding < _standing.Count) {
-            var (standing, light) = _standing[_nextStanding];
+            var (standing, light, covers) = _standing[_nextStanding];
             if (!sprite.IsScreen && World3DOrder(standing, sprite) > 0)
                 break;
 
             DrawFogUpTo(handle, renderTargetSize, standing);
-            DrawStandingLight3D(handle, standing, light, renderTargetSize);
+            DrawStandingLight3D(handle, standing, light, covers, renderTargetSize);
             _nextStanding++;
         }
 
@@ -769,10 +770,10 @@ internal sealed partial class DreamViewOverlay {
     /// </summary>
     public void EndGround3D(DrawingHandleWorld handle, Vector2i renderTargetSize) {
         while (_groundPass == GroundPass.Light && _nextStanding < _standing.Count) {
-            var (standing, light) = _standing[_nextStanding++];
+            var (standing, light, covers) = _standing[_nextStanding++];
 
             DrawFogUpTo(handle, renderTargetSize, standing);
-            DrawStandingLight3D(handle, standing, light, renderTargetSize);
+            DrawStandingLight3D(handle, standing, light, covers, renderTargetSize);
         }
 
         FlushRelief3D(handle);
@@ -805,7 +806,7 @@ internal sealed partial class DreamViewOverlay {
         ShaderInstance? shader = null;
         if (_groundPass == GroundPass.Light) {
             texture = Texture.White;
-            Array.Fill(_quadColors, Gray(FogLight));
+            Array.Fill(_quadColors, LightOrCoverage(Gray(FogLight)));
         } else if (_groundPass == GroundPass.MouseMap) {
             texture = Texture.White;
             shader = BlockColorInstance;

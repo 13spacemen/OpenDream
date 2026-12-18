@@ -50,6 +50,8 @@ internal sealed partial class DreamViewOverlay : Overlay {
     [Dependency] private IResourceCache _resourceCache = default!;
     [Dependency] private IConfigurationManager _configurationManager = default!;
 
+    private readonly ConfigurationMultiSubscriptionBuilder _cvars;
+
     private readonly ISawmill _sawmill = Logger.GetSawmill("opendream.view");
 
     private readonly TransformSystem _transformSystem;
@@ -74,9 +76,21 @@ internal sealed partial class DreamViewOverlay : Overlay {
     private readonly ShaderInstance _groupCopyInstance;
 
     /// <summary>
-    /// Copies a finished KEEP_TOGETHER group, to be drawn like any other sprite
+    /// Copies a finished KEEP_TOGETHER group, to be drawn with <see cref="_groupDrawInstance"/>
     /// </summary>
     private readonly ShaderInstance _groupFinishInstance;
+
+    /// <summary>
+    /// Draws a finished KEEP_TOGETHER group. Like any other sprite, but its see-through pixels aren't darkened:
+    /// that was done as each sprite was added to the group.
+    /// </summary>
+    private readonly ShaderInstance _groupDrawInstance;
+
+    /// <summary>
+    /// The sprites of the KEEP_TOGETHER group being drawn aren't darkened where they're see-through, because BLEND_ADD and
+    /// BLEND_SUBTRACT don't do that to the finished group either
+    /// </summary>
+    private bool _groupKeepsColors;
 
     /// <summary>
     /// What the KEEP_TOGETHER group being drawn looks like under the BLEND_INSET_OVERLAY sprite being added to it
@@ -107,12 +121,15 @@ internal sealed partial class DreamViewOverlay : Overlay {
             KeepTogether = "keep_together",
             Light = "light",
             Lightmap = "lightmap",
+            PlaneColorMatrix = "plane_color_matrix",
+            PlaneCoverage = "plane_coverage",
             ShadowComposite = "shadow_composite",
             Silhouette = "silhouette";
     }
 
     public DreamViewOverlay(RenderTargetPool renderTargetPool) {
         IoCManager.InjectDependencies(this);
+        _cvars = _configurationManager.SubscribeMultiple();
         _renderTargetPool = renderTargetPool;
         _transformSystem = _entitySystemManager.GetEntitySystem<TransformSystem>();
         _mapSystem = _entitySystemManager.GetEntitySystem<MapSystem>();
@@ -142,6 +159,10 @@ internal sealed partial class DreamViewOverlay : Overlay {
         _groupCopyInstance.SetParameter("finish", false);
         _groupFinishInstance = _protoManager.Index<ShaderPrototype>(OdShaderId.KeepTogether).InstanceUnique();
         _groupFinishInstance.SetParameter("finish", true);
+        _groupDrawInstance = _protoManager.Index<ShaderPrototype>(OdShaderId.BlendOverlay).InstanceUnique();
+        _groupDrawInstance.SetParameter("colorMatrix", ColorMatrix.Identity.GetMatrix4());
+        _groupDrawInstance.SetParameter("offsetVector", ColorMatrix.Identity.GetOffsetVector());
+        _groupDrawInstance.SetParameter("isPlaneMaster", true);
 
         // Set the default parameters for each blend mode
         foreach (var shader in _blendModeInstances.Values) {
@@ -150,11 +171,20 @@ internal sealed partial class DreamViewOverlay : Overlay {
             shader.SetParameter("isPlaneMaster", false);
         }
 
+        InitPlaneColors();
         InitShadows();
         InitLights();
         InitView3D();
 
         _mapTextTextures = new(new MapTextRenderer(_resourceCache, _configurationManager), _renderTargetPool, _protoManager);
+    }
+
+    /// <summary>
+    /// Stops listening for settings, which would keep this and every icon it has drawn loaded after leaving the server
+    /// </summary>
+    protected override void DisposeBehavior() {
+        _cvars.Dispose();
+        base.DisposeBehavior();
     }
 
     protected override void Draw(in OverlayDrawArgs args) {
@@ -290,6 +320,7 @@ internal sealed partial class DreamViewOverlay : Overlay {
         result.EnsureCapacity(result.Count + icon.Underlays.Count + icon.Overlays.Count + 1);
         RendererMetaData current = RentRendererMetaData();
         current.MainIcon = icon;
+        current.InheritedDir = icon.AnimatedDirection; // Its overlays turn along too
         current.Position = position + (icon.Appearance.TotalPixelOffset / (float)IconSize);
         current.Uid = uid;
         current.RootUid = parentIcon?.RootUid ?? uid;
@@ -303,15 +334,15 @@ internal sealed partial class DreamViewOverlay : Overlay {
         current.AppearanceFlags = icon.Appearance.AppearanceFlags;
         current.BlendMode = icon.Appearance.BlendMode;
         current.Flick = flick;
+        current.InKeepTogetherGroup = keepTogether;
 
-        //reverse rotation transforms because of 180 flip from RenderTarget->world transform
-        Matrix3x2 iconAppearanceTransformMatrix = new Matrix3x2(
-            icon.Appearance.Transform[0], -icon.Appearance.Transform[2],
-            -icon.Appearance.Transform[1], icon.Appearance.Transform[3],
-            icon.Appearance.Transform[4], icon.Appearance.Transform[5]
-        );
+        Matrix3x2 iconAppearanceTransformMatrix = CreateTransformMatrix(icon.Appearance.Transform);
 
         if (parentIcon != null) {
+            // The icon a KEEP_TOGETHER group is of has its color, alpha, transform and blend mode applied to the whole group once it's drawn.
+            // Anything further down inherits them from what it's on, as it would without a group.
+            var parentAppliesToGroup = keepTogether && !parentIcon.InKeepTogetherGroup;
+
             if(isVisChild) {
                 current.IsVisContent = true;
                 var visFlags = current.VisFlags;
@@ -335,7 +366,7 @@ internal sealed partial class DreamViewOverlay : Overlay {
                     current.InheritedDir = parentIcon.InheritedDir;
             }
 
-            if ((icon.Appearance.AppearanceFlags & AppearanceFlags.ResetColor) != 0 || keepTogether) { //RESET_COLOR
+            if ((icon.Appearance.AppearanceFlags & AppearanceFlags.ResetColor) != 0 || parentAppliesToGroup) { //RESET_COLOR
                 current.ColorToApply = icon.Appearance.Color;
                 current.ColorMatrixToApply = icon.Appearance.ColorMatrix;
             } else {
@@ -343,12 +374,12 @@ internal sealed partial class DreamViewOverlay : Overlay {
                 ColorMatrix.Multiply(in parentIcon.ColorMatrixToApply, in icon.Appearance.ColorMatrix, out current.ColorMatrixToApply);
             }
 
-            if ((icon.Appearance.AppearanceFlags & AppearanceFlags.ResetAlpha) != 0 || keepTogether) //RESET_ALPHA
+            if ((icon.Appearance.AppearanceFlags & AppearanceFlags.ResetAlpha) != 0 || parentAppliesToGroup) //RESET_ALPHA
                 current.AlphaToApply = icon.Appearance.Alpha / 255.0f;
             else
                 current.AlphaToApply = parentIcon.AlphaToApply * (icon.Appearance.Alpha / 255.0f);
 
-            if ((icon.Appearance.AppearanceFlags & AppearanceFlags.ResetTransform) != 0 || keepTogether) //RESET_TRANSFORM
+            if ((icon.Appearance.AppearanceFlags & AppearanceFlags.ResetTransform) != 0 || parentAppliesToGroup) //RESET_TRANSFORM
                 current.TransformToApply = iconAppearanceTransformMatrix;
             else
                 current.TransformToApply = iconAppearanceTransformMatrix * parentIcon.TransformToApply;
@@ -366,7 +397,7 @@ internal sealed partial class DreamViewOverlay : Overlay {
             var isFloatLayer = isVisChild ? effectiveLayer < 0 : effectiveLayer <= 0;
             current.Layer = isFloatLayer ? parentIcon.Layer : effectiveLayer;
 
-            if (current.BlendMode == BlendMode.Default)
+            if (current.BlendMode == BlendMode.Default && !parentAppliesToGroup)
                 current.BlendMode = parentIcon.BlendMode;
         } else {
             current.ColorToApply = icon.Appearance.Color;
@@ -594,7 +625,8 @@ internal sealed partial class DreamViewOverlay : Overlay {
         else
             colorMatrix = iconMetaData.ColorMatrixToApply;
 
-        var blendAndColor = _blendModeInstances[blendMode];
+        var keepsColors = iconMetaData.IsPlaneMaster || iconMetaData.IsFinishedGroup || _groupKeepsColors;
+        var blendAndColor = (keepsColors && blendMode is BlendMode.Default or BlendMode.Overlay) ? _groupDrawInstance : _blendModeInstances[blendMode];
         if (!iconMetaData.IsPlaneMaster && colorMatrix.Equals(ColorMatrix.Identity) && blendMode != BlendMode.InsertOverlay) // We can get away with no duplication
             return blendAndColor;
 
@@ -602,7 +634,7 @@ internal sealed partial class DreamViewOverlay : Overlay {
         blendAndColor = blendAndColor.Duplicate();
         blendAndColor.SetParameter("colorMatrix", colorMatrix.GetMatrix4());
         blendAndColor.SetParameter("offsetVector", colorMatrix.GetOffsetVector());
-        blendAndColor.SetParameter("isPlaneMaster", iconMetaData.IsPlaneMaster);
+        blendAndColor.SetParameter("isPlaneMaster", keepsColors);
         if (blendMode == BlendMode.InsertOverlay)
             blendAndColor.SetParameter("behind", _groupBehind!);
         return blendAndColor;
@@ -627,6 +659,8 @@ internal sealed partial class DreamViewOverlay : Overlay {
         DreamIcon? icon = iconMetaData.MainIcon;
         if (icon == null)
             return;
+        if (_drawingCoverage && !CoversPlane(iconMetaData.BlendMode))
+            return;
 
         //KEEP_TOGETHER groups
         if (iconMetaData.KeepTogetherGroup?.Count > 0) {
@@ -634,6 +668,7 @@ internal sealed partial class DreamViewOverlay : Overlay {
 
             var margin = GetKeepTogetherMargin(iconMetaData);
             iconMetaData.TextureOverride = ProcessKeepTogether(handle, iconMetaData, margin);
+            iconMetaData.IsFinishedGroup = true;
             iconMetaData.RenderPosOffset -= (Vector2)margin / IconSize; //correct for KT group texture offset
         }
 
@@ -656,13 +691,14 @@ internal sealed partial class DreamViewOverlay : Overlay {
         Color colorToApply = iconMetaData.ColorToApply;
         colorToApply.A *= iconMetaData.AlphaToApply;
 
+        var shader = _drawingCoverage ? _planeCoverageInstance : GetBlendAndColorShader(iconMetaData, ignoreColor: true);
         DrawSpriteQuad(handle, frame, frame.Size,
             CalculateDrawingMatrix(iconMetaData.TransformToApply, pixelPosition, frame.Size, renderTargetSize),
-            colorToApply, iconMetaData, renderTargetSize, GetBlendAndColorShader(iconMetaData, ignoreColor: true), project3D);
+            colorToApply, iconMetaData, renderTargetSize, shader, project3D);
 
         if (iconMetaData.Particles is not null) {
             FlushView3D(handle);
-            handle.UseShader(GetBlendAndColorShader(iconMetaData, ignoreColor: true));
+            handle.UseShader(_drawingCoverage ? _planeCoverageInstance : GetBlendAndColorShader(iconMetaData, ignoreColor: true));
 
             var particlesMatrix = CalculateDrawingMatrix(iconMetaData.TransformToApply, pixelPosition, iconMetaData.Particles.RenderSize, renderTargetSize);
             if (project3D && View3DActive && iconMetaData.Kind3D != View3DKind.None)
@@ -879,7 +915,7 @@ internal sealed partial class DreamViewOverlay : Overlay {
             //pass the turf coords for client.images lookup
             Vector3 turfCoords = new Vector3(tileRef.X, tileRef.Y, (int) worldPos.MapId);
             var firstSprite = _spriteContainer.Count;
-            var turfIcon = _appearanceSystem.GetTurfIcon((uint)tileRef.Tile.TypeId);
+            var turfIcon = _appearanceSystem.GetTurfIcon((uint)tileRef.Tile.TypeId, tilePos.X, tilePos.Y, (int) worldPos.MapId);
             ProcessIconComponents(turfIcon, worldPos.Position - Vector2.One, EntityUid.Invalid, false, false, ref tValue, _spriteContainer, seeVis, turfCoords: turfCoords, flick: flick);
             if (!seeTurfs)
                 MarkShadowMasked(firstSprite);
@@ -1015,10 +1051,10 @@ internal sealed partial class DreamViewOverlay : Overlay {
             var transform = ktItem.TransformToApply;
             var half = (Vector2)GetKeepTogetherSize(ktItem) / 2;
             var middle = (ktItem.Position - iconMetaData.Position) * IconSize + half;
-            var scale = new Vector2(new Vector2(transform.M11, transform.M12).Length(), new Vector2(transform.M21, transform.M22).Length());
+            var scale = new Vector2(new Vector2(transform.M11, transform.M21).Length(), new Vector2(transform.M12, transform.M22).Length());
             if (transform.M12 != 0 || transform.M21 != 0) // Any way round
                 half = new Vector2(half.Length());
-            half = half * scale + Vector2.Abs(transform.Translation) * Vector2.Max(scale, Vector2.One);
+            half = half * scale + Vector2.Abs(transform.Translation);
 
             needed = Vector2.Max(needed, Vector2.Max(half - middle, middle + half - size));
         }
@@ -1051,6 +1087,13 @@ internal sealed partial class DreamViewOverlay : Overlay {
         var drawScale = _drawScale;
         _drawScale = 1;
 
+        var outerGroupKeepsColors = _groupKeepsColors;
+        _groupKeepsColors = ktParentBlendMode switch {
+            BlendMode.Add or BlendMode.Subtract => true,
+            BlendMode.Multiply => false,
+            _ => outerGroupKeepsColors
+        };
+
         iconMetaData.TransformToApply = Matrix3x2.Identity;
         iconMetaData.ColorToApply = Color.White;
         iconMetaData.AlphaToApply = 1f;
@@ -1079,7 +1122,7 @@ internal sealed partial class DreamViewOverlay : Overlay {
                 DrawIcon(handle, tempTexture.Size, ktItem, -iconMetaData.Position + (Vector2)margin / IconSize);
                 _groupBehind = null;
             }
-        }, Color.Transparent);
+        }, new Color()); // Not Color.Transparent, which is white and shows through anything see-through
 
         //but keep the handle to the final KT group's render target so we don't override it later in the render cycle
         var ktTexture = CopyGroup(_groupFinishInstance);
@@ -1095,6 +1138,7 @@ internal sealed partial class DreamViewOverlay : Overlay {
         iconMetaData.BlendMode = ktParentBlendMode;
         iconMetaData.Kind3D = ktParentKind3D;
         _drawScale = drawScale;
+        _groupKeepsColors = outerGroupKeepsColors;
 
         return ktTexture;
 
@@ -1104,7 +1148,7 @@ internal sealed partial class DreamViewOverlay : Overlay {
                 handle.UseShader(shader);
                 handle.SetTransform(CreateRenderTargetFlipMatrix(tempTexture.Size, Vector2.Zero));
                 handle.DrawTextureRect(tempTexture.Texture, new Box2(Vector2.Zero, tempTexture.Size));
-            }, Color.Transparent);
+            }, new Color());
 
             _renderTargetPool.ReturnAtEndOfFrame(copy);
             return copy.Texture;
@@ -1126,23 +1170,25 @@ internal sealed partial class DreamViewOverlay : Overlay {
         return FlipMatrix * Matrix3x2.CreateTranslation(renderPosition.X, renderTargetSize.Y - renderPosition.Y);
     }
 
-    public static Matrix3x2 CalculateDrawingMatrix(Matrix3x2 transform, Vector2 pixelPosition, Vector2i frameSize, Vector2i renderTargetSize) {
-        //extract scale component of transform
-        Vector2 scaleFactors = new Vector2(
-            MathF.Sqrt(MathF.Pow(transform.M11,2) + MathF.Pow(transform.M12,2)),
-            MathF.Sqrt(MathF.Pow(transform.M21,2) + MathF.Pow(transform.M22,2))
-        );
-        transform.M11 /= scaleFactors.X;
-        transform.M12 /= scaleFactors.X;
-        transform.M21 /= scaleFactors.Y;
-        transform.M22 /= scaleFactors.Y;
+    /// <param name="transform">An appearance's transform, in [a,d,b,e,c,f] order</param>
+    public static Matrix3x2 CreateTransformMatrix(float[] transform) {
+        return new(transform[0], transform[1], transform[2], transform[3], transform[4], transform[5]);
+    }
 
-        return
-            Matrix3x2.CreateTranslation(-frameSize/2)  //translate to origin
-            * transform                                       //rotate and translate
-            * Matrix3x2.CreateTranslation(frameSize/2)       //translate back to original position
-            * Matrix3x2.CreateScale(scaleFactors)               //scale
-            * CreateRenderTargetFlipMatrix(renderTargetSize, pixelPosition-((scaleFactors-Vector2.One)*frameSize/2)); //flip and apply scale-corrected translation
+    /// <summary>
+    /// Places something that's drawn at Vector2.Zero onto a render target
+    /// </summary>
+    /// <param name="transform">Moves, turns and resizes it around its center</param>
+    /// <param name="pixelPosition">The position of its bottom left without the transform</param>
+    /// <param name="frameSize">Its size</param>
+    /// <param name="renderTargetSize">Size of the render target</param>
+    public static Matrix3x2 CalculateDrawingMatrix(Matrix3x2 transform, Vector2 pixelPosition, Vector2i frameSize, Vector2i renderTargetSize) {
+        var center = (Vector2)frameSize / 2;
+
+        return Matrix3x2.CreateTranslation(-center)
+               * transform
+               * Matrix3x2.CreateTranslation(center)
+               * CreateRenderTargetFlipMatrix(renderTargetSize, pixelPosition);
     }
 }
 

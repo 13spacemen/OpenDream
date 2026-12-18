@@ -8,9 +8,13 @@ namespace OpenDreamShared.Network.Messages {
     public sealed class MsgUpdateStatPanels : NetMessage {
         public override MsgGroups MsgGroup => MsgGroups.EntityEvent;
 
-        public readonly Dictionary<string, List<(string Name, string Value, string? AtomRef)>> StatPanels;
+        /// <summary>
+        /// Each panel's lines. A line with an atom has its ref to click it with, and the ID of its appearance
+        /// to show its icon with, or 0 if it has none that the player can see.
+        /// </summary>
+        public readonly Dictionary<string, List<(string Name, string Value, string? AtomRef, uint AppearanceId)>> StatPanels;
 
-        public MsgUpdateStatPanels(Dictionary<string, List<(string, string, string?)>> statPanels) {
+        public MsgUpdateStatPanels(Dictionary<string, List<(string, string, string?, uint)>> statPanels) {
             StatPanels = statPanels;
         }
 
@@ -26,12 +30,16 @@ namespace OpenDreamShared.Network.Messages {
             for (var i = 0; i < countTabs; i++) {
                 var title = buffer.ReadString();
                 var countLines = buffer.ReadVariableInt32();
-                var lines = new List<(string, string, string?)>(countLines);
+                var lines = new List<(string, string, string?, uint)>(countLines);
 
                 for (var l = 0; l < countLines; l++) {
-                    var value = (buffer.ReadString(), buffer.ReadString(), buffer.ReadBoolean() ? buffer.ReadString() : null);
+                    var name = buffer.ReadString();
+                    var value = buffer.ReadString();
 
-                    lines.Add(value);
+                    if (buffer.ReadBoolean())
+                        lines.Add((name, value, buffer.ReadString(), buffer.ReadVariableUInt32()));
+                    else
+                        lines.Add((name, value, null, 0));
                 }
 
                 StatPanels.Add(title, lines);
@@ -49,8 +57,10 @@ namespace OpenDreamShared.Network.Messages {
                     buffer.Write(line.Value);
 
                     buffer.Write(line.AtomRef != null);
-                    if (line.AtomRef != null)
+                    if (line.AtomRef != null) {
                         buffer.Write(line.AtomRef);
+                        buffer.WriteVariableUInt32(line.AppearanceId);
+                    }
                 }
             }
         }
