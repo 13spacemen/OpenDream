@@ -1,4 +1,6 @@
-﻿using OpenDreamShared.Interface.Descriptors;
+﻿using System.Linq;
+using OpenDreamClient.Interface.Controls;
+using OpenDreamShared.Interface.Descriptors;
 using Robust.Client.Input;
 using Robust.Client.UserInterface;
 using Robust.Shared.Input;
@@ -43,6 +45,17 @@ public sealed class InterfaceMacroSet : InterfaceElement {
 
         Macros.Add(macroDescriptor.Id.AsRaw(), new InterfaceMacro(_inputContextName, macroDescriptor, _entitySystemManager, _inputManager, _inputContext, _uiManager));
     }
+
+    /// <summary>
+    /// Whether one of the macros that work while typing, see <see cref="ParsedKeybind.Types"/>, is on this key combination
+    /// </summary>
+    public bool HasMacroWhileTyping(IKeyBinding binding) {
+        return Macros.Values.Any(macro => macro.WorksWhileTyping && macro.Binding is { } macroBinding &&
+                                          macroBinding.BaseKey == binding.BaseKey && macroBinding.Mod1 == binding.Mod1 &&
+                                          macroBinding.Mod2 == binding.Mod2 && macroBinding.Mod3 == binding.Mod3);
+    }
+
+    public bool IsActive => _inputManager.Contexts.ActiveContext == _inputContext;
 
     public void SetActive() {
         _inputManager.Contexts.SetActiveContext($"{InputContextPrefix}{ElementDescriptor.Id}");
@@ -177,6 +190,21 @@ internal struct ParsedKeybind {
         return keyToKeyName.GetValueOrDefault(key);
     }
 
+    /// <summary>
+    /// Whether a key is for typing in an INPUT control that has the focus. BYOND gives those to the control, and runs
+    /// the macros on all others: Tab, the arrows, the function keys, the numpad, and letters or digits with Ctrl or Alt.
+    /// </summary>
+    public static bool Types(Key key, bool ctrlOrAlt) {
+        return key switch {
+            Keyboard.Key.BackSpace or Keyboard.Key.Delete or Keyboard.Key.Return => true,
+            Keyboard.Key.Shift or Keyboard.Key.Control or Keyboard.Key.Alt => true,
+            Keyboard.Key.Space or Keyboard.Key.SemiColon or Keyboard.Key.Comma or Keyboard.Key.Period or Keyboard.Key.Tilde => !ctrlOrAlt,
+            >= Keyboard.Key.A and <= Keyboard.Key.Z => !ctrlOrAlt,
+            >= Keyboard.Key.Num0 and <= Keyboard.Key.Num9 => !ctrlOrAlt,
+            _ => false
+        };
+    }
+
     public static ParsedKeybind Parse(string keybind) {
         ParsedKeybind parsed = new ParsedKeybind();
 
@@ -239,6 +267,12 @@ internal struct ParsedKeybind {
 public sealed class InterfaceMacro : InterfaceElement {
     public string Command => MacroDescriptor.Command;
 
+    /// <summary>The key it's on, unless that couldn't be read or it's an ANY macro</summary>
+    public readonly IKeyBinding? Binding;
+
+    /// <summary>Whether it still runs while the player types in an INPUT control, see <see cref="ParsedKeybind.Types"/></summary>
+    public readonly bool WorksWhileTyping;
+
     private MacroDescriptor MacroDescriptor => (MacroDescriptor)ElementDescriptor;
     private readonly IEntitySystemManager _entitySystemManager;
     private readonly IUserInterfaceManager _uiManager;
@@ -286,7 +320,8 @@ public sealed class InterfaceMacro : InterfaceElement {
             return;
 
         inputContext.AddFunction(function);
-        inputManager.RegisterBinding(in binding);
+        Binding = inputManager.RegisterBinding(in binding);
+        WorksWhileTyping = !ParsedKeybind.Types(binding.BaseKey, parsedKeybind.Ctrl || parsedKeybind.Alt);
         inputManager.SetInputCommand(function, InputCmdHandler.FromDelegate(OnMacroPress, OnMacroRelease, outsidePrediction: false));
     }
 
@@ -299,7 +334,7 @@ public sealed class InterfaceMacro : InterfaceElement {
             return;
         if (string.IsNullOrEmpty(Command))
             return;
-        if (_uiManager.KeyboardFocused != null) {
+        if (_uiManager.KeyboardFocused != null && (_uiManager.KeyboardFocused is not InputLineEdit || ParsedKeybind.Types(args.Key, false))) {
             // don't trigger  macros if we're typing somewhere
             // Ideally this would be way more robust and would instead go through the RT keybind pipeline, most importantly passing through control.KeyBindDown.
             // However, currently it all seems to be internal, protected or protected internal so no luck.
