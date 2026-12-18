@@ -1,3 +1,4 @@
+using System.Net;
 using System.Security.Cryptography;
 using System.Text;
 using System.Threading.Tasks;
@@ -138,6 +139,14 @@ public sealed partial class DreamConnection {
         string hashStr = Convert.ToHexString(hash).Substring(0, 15); // Extracting the first 15 digits to ensure it'll fit in a 64-bit number
 
         return long.Parse(hashStr, System.Globalization.NumberStyles.HexNumber).ToString(); // Converts from hex to decimal. Output is in analogous format to BYOND's.
+    }
+
+    /// <summary>
+    /// The address of a player, for client.address and for world.IsBanned()
+    /// </summary>
+    public static string GetAddressText(IPAddress address) {
+        // An IPv4 player is ::ffff:1.2.3.4 to a server with net.dualstack on, which a ban on 1.2.3.4 wouldn't catch
+        return (address.IsIPv4MappedToIPv6 ? address.MapToIPv4() : address).ToString();
     }
 
     public void HandleConnection(ICommonSession session) {

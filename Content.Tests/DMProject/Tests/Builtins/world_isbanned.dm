@@ -24,6 +24,7 @@
 
 	world.SetConfig("ban", "keyone", "reason=R&message=Go+away")
 	world.SetConfig("ban", "10.0.0.2", "message=M")
+	world.SetConfig("ban", "1337", "message=M") // A key, though it could be read as an address too
 	world.SetConfig("keyban", "keythree", "message=M") // An older name for the same bans
 	world.SetConfig("SYSTEM/keyban", "sticky", "type=sticky&message=M&keys=KeyNine,KeyFour&IP=10.0.0.5,10.0.0.6&computer_id=40,41&whitelist=keyfive,keysix")
 	world.SetConfig("ban", "keysix", "message=Own")
@@ -37,6 +38,7 @@
 	ASSERT(result["reason"] == "R" && result["message"] == "Go away")
 	ASSERT(istype(check("KeyTwo", "10.0.0.2", "2"), /list))
 	ASSERT(isnull(check("KeyTwo", "10.0.0.1", "1")))
+	ASSERT(istype(check("1337", "10.0.0.1", "1"), /list))
 	ASSERT(istype(check("KeyThree", "10.0.0.3", "3"), /list))
 
 	// A sticky ban catches others by their key, address or computer

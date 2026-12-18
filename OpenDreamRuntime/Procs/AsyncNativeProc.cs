@@ -90,6 +90,11 @@ namespace OpenDreamRuntime.Procs {
             }
 
             public Task<DreamValue> Call(DreamProc proc, DreamObject? src, DreamObject? usr, params DreamValue[] arguments) {
+                if (proc is NativeProc nativeProc) { // These have no state, and return right away
+                    HoldCallResult(nativeProc.Call(Thread, src, usr, new DreamProcArguments(arguments)));
+                    return Task.FromResult(_heldCallResult);
+                }
+
                 _callTcs = new();
                 _callProcNotify = proc.CreateState(Thread, src, usr, new DreamProcArguments(arguments));
 
@@ -117,8 +122,14 @@ namespace OpenDreamRuntime.Procs {
                 // The called proc's reference is released before our task gets to read the result, which would delete
                 // a list that nothing else holds. Keep one until our next call returns, or until we're done.
                 value.IncRef();
-                _heldCallResult.DecRef();
+                HoldCallResult(value);
+            }
+
+            private void HoldCallResult(DreamValue value) {
+                var oldResult = _heldCallResult;
+
                 _heldCallResult = value;
+                oldResult.DecRef();
             }
 
             public override void Cancel() {

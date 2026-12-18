@@ -26,6 +26,12 @@ public sealed partial class DreamManager {
     [Dependency] private IServerNetManager _netManager = default!;
     [Dependency] private IConfigurationManager _config = default!;
 
+    /// <summary>
+    /// The most characters of a ban's message that a player is shown. A refusal has to fit in one packet: the player
+    /// sees nothing of one that's over 8 KB, and each character takes up to 6 bytes.
+    /// </summary>
+    private const int MaxRefusalLength = 1000;
+
     private readonly Dictionary<NetUserId, DreamConnection> _connections = new();
     private readonly Dictionary<string, NetUserId> _guestIds = new();
 
@@ -122,11 +128,12 @@ public sealed partial class DreamManager {
         if (args.IsDenied || !Initialized || IPAddress.IsLoopback(args.IP.Address))
             return;
 
-        var refusal = await GetBanRefusal(args.UserName, args.IP.Address.ToString());
+        var address = DreamConnection.GetAddressText(args.IP.Address);
+        var refusal = await GetBanRefusal(args.UserName, address);
         if (refusal == null)
             return;
 
-        _sawmill.Info($"Denied access to '{args.UserName}' connecting from {args.IP.Address}");
+        _sawmill.Info($"Denied access to '{args.UserName}' connecting from {address}");
         args.Deny(refusal);
     }
 
@@ -186,8 +193,11 @@ public sealed partial class DreamManager {
             return "Access denied.";
 
         // It's shown as plain text
-        message = HttpUtility.HtmlDecode(HtmlTagRegex().Replace(StringFormatDecoder.RemoveFormatting(message), string.Empty));
-        return $"Banned by host: {message.Trim()}";
+        message = HttpUtility.HtmlDecode(HtmlTagRegex().Replace(StringFormatDecoder.RemoveFormatting(message), string.Empty)).Trim();
+        if (message.Length > MaxRefusalLength)
+            message = $"{message[..MaxRefusalLength]}...";
+
+        return $"Banned by host: {message}";
     }
 
     [GeneratedRegex("<[^>]*>")]

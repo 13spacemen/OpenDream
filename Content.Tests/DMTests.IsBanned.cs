@@ -49,9 +49,45 @@ public sealed partial class DMTests {
     }
 
     /// <summary>
+    /// A world without an IsBanned() of its own checks the bans it made with SetConfig()
+    /// </summary>
+    [Test]
+    public void IsBannedDefaultProc() {
+        RunIsBannedWorld(() => {
+            Assert.That(Connect("Banned", "10.0.0.1"), Is.Null);
+            RunTest("IsBannedSetBans");
+
+            try {
+                Assert.That(Connect("Banned", "10.0.0.1"), Is.EqualTo("Banned by host: a message"));
+                Assert.That(Connect("Someone", "10.0.0.2"), Is.EqualTo("Banned by host: an address"));
+                Assert.That(Connect("Someone", "::ffff:10.0.0.2"), Is.EqualTo("Banned by host: an address")); // What net.dualstack makes of it
+                Assert.That(Connect("Someone", "10.0.0.3"), Is.Null);
+            } finally {
+                RunTest("IsBannedClearBans");
+            }
+
+            Assert.That(_dreamMan.LastDMException, Is.Null);
+        }, "world_isbanned_default_login.dm");
+    }
+
+    /// <summary>
+    /// A message too long for the one packet it's sent in would never reach the player
+    /// </summary>
+    [Test]
+    public void IsBannedLongMessage() {
+        RunIsBannedWorld(() => {
+            var refusal = Connect("LongMessage", "10.0.0.1");
+
+            Assert.That(refusal, Does.StartWith("Banned by host: startstart").And.EndsWith("..."));
+            Assert.That(refusal, Has.Length.LessThan(1100));
+        });
+    }
+
+    /// <summary>
     /// BYOND lets players on the server's own computer in without asking
     /// </summary>
     [TestCase("127.0.0.1")]
+    [TestCase("::ffff:127.0.0.1")]
     [TestCase("::1")]
     public void IsBannedNotCalledForLocalhost(string address) {
         RunIsBannedWorld(() => {
@@ -123,9 +159,9 @@ public sealed partial class DMTests {
         return args.DenyReason;
     }
 
-    private void RunIsBannedWorld(Action test) {
+    private void RunIsBannedWorld(Action test, string world = "world_isbanned_login.dm") {
         string initialDirectory = Directory.GetCurrentDirectory();
-        string? compiledFile = Compile(new DMCompiler.DMCompiler(), Path.Join(initialDirectory, TestsDirectory, "Builtins", "world_isbanned_login.dm"));
+        string? compiledFile = Compile(new DMCompiler.DMCompiler(), Path.Join(initialDirectory, TestsDirectory, "Builtins", world));
 
         try {
             Assert.That(compiledFile is not null && _dreamMan.LoadJson(compiledFile), "Failed to load the world");

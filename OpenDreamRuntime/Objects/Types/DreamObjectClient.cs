@@ -72,7 +72,7 @@ public sealed class DreamObjectClient : DreamObject {
             case "address":
                 // TODO: Session could be null if this is gotten from /mob/Logout() or /client/Del()
                 // BYOND's behavior there needs tested
-                value = new(Connection.Session!.Channel.RemoteEndPoint.Address.ToString());
+                value = new(DreamConnection.GetAddressText(Connection.Session!.Channel.RemoteEndPoint.Address));
                 return true;
             case "inactivity":
                 value = new(0); // TODO

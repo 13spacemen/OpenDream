@@ -4,6 +4,8 @@ using OpenDreamClient.States.MainMenu;
 using Robust.Client;
 using Robust.Client.State;
 using Robust.Client.UserInterface;
+using Robust.Client.UserInterface.Controls;
+using Robust.Client.UserInterface.CustomControls;
 using Robust.Shared.Network;
 
 namespace OpenDreamClient.States;
@@ -17,11 +19,11 @@ public sealed partial class DreamUserInterfaceStateManager {
     [Dependency] private IStateManager _stateManager = default!;
     [Dependency] private IBaseClient _client = default!;
     [Dependency] private IClientNetManager _netManager = default!;
-    [Dependency] private IUserInterfaceManager _userInterfaceManager = default!;
+    [Dependency] private IClipboardManager _clipboardManager = default!;
 
     public void Initialize() {
         // Not done by the states themselves, as a refused connection switches from one to another
-        _netManager.ConnectFailed += (_, args) => _userInterfaceManager.Popup($"Failed to connect: {args.Reason}");
+        _netManager.ConnectFailed += (_, args) => ShowConnectFailed(args.Reason);
 
         _client.RunLevelChanged += ((_, args) => {
             switch (args.NewLevel) {
@@ -58,5 +60,26 @@ public sealed partial class DreamUserInterfaceStateManager {
                     break;
             }
         });
+    }
+
+    /// <summary>
+    /// Opens a pop-up with the reason, which can be as long as the server's admins made it when it's for a ban.
+    /// IUserInterfaceManager.Popup() doesn't wrap its text, so a long line would open it mostly off the screen.
+    /// </summary>
+    private void ShowConnectFailed(string reason) {
+        var text = $"Failed to connect: {reason}";
+
+        var label = new RichTextLabel { MaxWidth = 600 };
+        label.SetMessage(text, Color.White);
+
+        var copyButton = new Button { Text = "Copy", HorizontalAlignment = Control.HAlignment.Right };
+        copyButton.OnPressed += _ => _clipboardManager.SetText(text);
+
+        var window = new DefaultWindow { Title = "Alert!" };
+        window.Contents.AddChild(new BoxContainer {
+            Orientation = BoxContainer.LayoutOrientation.Vertical,
+            Children = { label, copyButton }
+        });
+        window.OpenCentered();
     }
 }

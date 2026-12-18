@@ -17,6 +17,11 @@ var/global/list/isbanned_calls = list()
 		if("Message") return list("reason" = "not shown", "message" = "a message", "desc" = "not shown")
 		if("Desc") return list("reason" = "ckey", "desc" = "\nReason: <B>Griefing</B> &amp; more\nAppeal at <a href='https://example.com'>https://example.com</a>")
 		if("EmptyMessage") return list("message" = "", "desc" = "a desc")
+		if("LongMessage")
+			. = "start"
+			for(var/i in 1 to 10)
+				. += . // 5120 characters
+			return list("message" = .)
 		if("Login") return list("Login" = 1, "message" = "not shown")
 		if("LoginZero") return list("Login" = 0, "message" = "a message")
 		if("Sleeps")

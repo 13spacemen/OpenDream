@@ -84,7 +84,7 @@ internal static class WorldBanList {
 
         foreach (var name in GetNames()) {
             var parameters = Parse(Get(name)!);
-            var isOwn = IPAddress.TryParse(name, out _) ? name == address : HasKey(name, key);
+            var isOwn = IsAddress(name) ? name == address : HasKey(name, key);
             var isWhitelisted = HasKey(parameters["whitelist"], key);
             var isCaught = !isWhitelisted &&
                            (HasKey(parameters["keys"], key) ||
@@ -116,6 +116,11 @@ internal static class WorldBanList {
 
     private static NameValueCollection Parse(string value) {
         return HttpUtility.ParseQueryString(value.Replace(';', '&'));
+    }
+
+    private static bool IsAddress(string name) {
+        // A key that's a number, like 1337, also parses as an address
+        return IPAddress.TryParse(name, out _) && name.AsSpan().ContainsAny('.', ':');
     }
 
     private static bool HasItem(string? list, string item) {
