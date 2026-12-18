@@ -9,7 +9,7 @@ internal sealed partial class DreamViewOverlay {
     /// <summary>
     /// What stands up, with the light on it. In the order it's drawn.
     /// </summary>
-    private readonly List<(RendererMetaData Sprite, Color Light)> _standing = new();
+    private readonly List<(RendererMetaData Sprite, Color Light, bool Covers)> _standing = new();
 
     private int _nextStanding;
     private readonly ShaderInstance _silhouetteInstance;
@@ -20,9 +20,9 @@ internal sealed partial class DreamViewOverlay {
     private void CollectStandingLight3D() {
         RendererMetaData? lastAtom = null;
         Color? light = null;
+        var covers = false;
 
         _standing.Clear();
-        _nextStanding = 0;
         var unlit = FindUnlit3D();
         foreach (var sprite in _world3DPlane!.Sprites) {
             if (sprite.Atom3D is not { } atom || sprite.BlendMode is not (BlendMode.Default or BlendMode.Overlay))
@@ -40,17 +40,18 @@ internal sealed partial class DreamViewOverlay {
 
             if (atom != lastAtom) {
                 lastAtom = atom;
-                light = _view3DLitTiles.ContainsKey(atom.AtomTile) ? FindLight3D(atom) : unlit;
+                covers = _view3DLitTiles.ContainsKey(atom.AtomTile);
+                light = covers ? FindLight3D(atom) : unlit;
             }
 
             if (light != null)
-                _standing.Add((sprite, light.Value));
+                _standing.Add((sprite, light.Value, covers));
         }
     }
 
     /// <summary>
     /// The light on a tile without a lighting sprite, if the game lights those through its plane master: a color matrix that
-    /// makes the plane opaque where nothing's drawn on it
+    /// makes the plane opaque where nothing's drawn on it. What's drawn over the whole view adds to this.
     /// </summary>
     private Color? FindUnlit3D() {
         if (!Planes.TryGetValue(_view3DLightingPlane, out var lighting) || lighting.Master is not { } master ||
@@ -100,7 +101,15 @@ internal sealed partial class DreamViewOverlay {
     /// <summary>
     /// Draws a sprite's shape onto the lighting plane, filled with the light on it
     /// </summary>
-    private void DrawStandingLight3D(DrawingHandleWorld handle, RendererMetaData sprite, Color light, Vector2i renderTargetSize) {
+    /// <param name="handle">Draws onto the lighting plane's render target, or what it covers</param>
+    /// <param name="sprite">What stands up</param>
+    /// <param name="light">The light on it</param>
+    /// <param name="covers">Whether the plane is covered here, as on a tile with a lighting sprite</param>
+    /// <param name="renderTargetSize">The render target's size, in icon pixels</param>
+    private void DrawStandingLight3D(DrawingHandleWorld handle, RendererMetaData sprite, Color light, bool covers, Vector2i renderTargetSize) {
+        if (_drawingCoverage)
+            light = covers ? Color.White : Color.Black;
+
         // As it was just drawn onto the 3D world plane
         if (sprite.MainIcon is not { LastRenderedTexture: { } texture } icon)
             return;
