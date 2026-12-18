@@ -282,6 +282,16 @@ public sealed partial class ControlInfo : InterfaceControl {
     private readonly Dictionary<string, StatPanel> _statPanels = new();
     private readonly SortedDictionary<string, VerbPanel> _verbPanels = new();
 
+    /// <summary>
+    /// The panel on top. TabContainer only knows the index of its tab, which changes as panels come and go.
+    /// </summary>
+    private InfoPanel? _topPanel;
+
+    /// <summary>
+    /// The panel the game has set client.statpanel to, until it's on top. Games can do so before the Stat() that adds it.
+    /// </summary>
+    private string? _chosenPanel;
+
     private bool _defaultPanelSent;
     private bool _shownByGame;
     private (Color, Color?)? _tabTheme;
@@ -364,20 +374,22 @@ public sealed partial class ControlInfo : InterfaceControl {
     }
 
     public void SelectStatPanel(string statPanelName) {
-        if (_statPanels.TryGetValue(statPanelName, out var panel))
-            _tabControl.CurrentTab = panel.GetPositionInParent();
+        _chosenPanel = statPanelName;
+        ShowTopPanel();
     }
 
     public void UpdateStatPanels(MsgUpdateStatPanels pUpdateStatPanels) {
         //Remove any panels the packet doesn't contain
         foreach (KeyValuePair<string, StatPanel> existingPanel in _statPanels) {
             if (!pUpdateStatPanels.StatPanels.ContainsKey(existingPanel.Key)) {
+                SetTab(0); // Its index has to stay within the tabs that are left
                 _tabControl.RemoveChild(existingPanel.Value);
                 _statPanels.Remove(existingPanel.Key);
             }
         }
 
         UpdateShownByGame();
+        ShowTopPanel();
 
         foreach (var updatingPanel in pUpdateStatPanels.StatPanels) {
             if (!_statPanels.TryGetValue(updatingPanel.Key, out var panel)) {
@@ -388,14 +400,8 @@ public sealed partial class ControlInfo : InterfaceControl {
         }
 
         // Tell the server we're ready to receive data
-        if (!_defaultPanelSent && _tabControl.ChildCount > 0) {
-            var msg = new MsgSelectStatPanel() {
-                StatPanel = _tabControl.GetActualTabTitle(0)
-            };
-
-            _netManager.ClientSendMessage(msg);
-            _defaultPanelSent = true;
-        }
+        if (!_defaultPanelSent && _tabControl.ChildCount > 0)
+            SendTopPanel();
     }
 
     public bool HasVerbPanel(string name) {
@@ -406,7 +412,7 @@ public sealed partial class ControlInfo : InterfaceControl {
         var panel = new VerbPanel(name);
         panel.UpdateElementDescriptor(InfoDescriptor);
         _verbPanels.Add(name, panel);
-        SortPanels();
+        AddPanel(panel, _statPanels.Count + _verbPanels.Keys.TakeWhile(other => other != name).Count());
     }
 
     private StatPanel CreateStatPanel(string name) {
@@ -414,29 +420,70 @@ public sealed partial class ControlInfo : InterfaceControl {
         panel.Margin = new Thickness(20, 2);
         panel.UpdateElementDescriptor(InfoDescriptor);
         _statPanels.Add(name, panel);
-        SortPanels();
+        AddPanel(panel, _statPanels.Count - 1);
         return panel;
     }
 
-    private void SortPanels() {
-        _tabControl.Children.Clear();
+    private void AddPanel(InfoPanel panel, int position) {
+        _tabControl.AddChild(panel);
+        panel.SetPositionInParent(position);
         UpdateShownByGame();
-        foreach (var (_, statPanel) in _statPanels) {
-            _tabControl.AddChild(statPanel);
+        ShowTopPanel();
+    }
+
+    /// <summary>
+    /// Puts the panel the game chose on top if it's there. Otherwise the one on top stays, or the first one replaces it
+    /// if it's gone.
+    /// </summary>
+    private void ShowTopPanel() {
+        if (_tabControl.ChildCount == 0)
+            return;
+
+        InfoPanel? top = null;
+        if (_chosenPanel != null) {
+            top = _statPanels.GetValueOrDefault(_chosenPanel) ?? (InfoPanel?)_verbPanels.GetValueOrDefault(_chosenPanel);
+            if (top != null)
+                _chosenPanel = null;
         }
 
-        foreach (var (_, verbPanel) in _verbPanels) {
-            _tabControl.AddChild(verbPanel);
-        }
+        // Verb panels can be there before the first stat panels, which go before them
+        if (top == null && _topPanel?.Parent == _tabControl && (_defaultPanelSent || _topPanel is StatPanel))
+            top = _topPanel;
+
+        top ??= (InfoPanel)_tabControl.GetChild(0);
+        SetTab(top.GetPositionInParent());
+        foreach (var panel in _tabControl.Children)
+            panel.Visible = panel == top; // TabContainer only does this when the index changes
+
+        if (top == _topPanel)
+            return;
+
+        _topPanel = top;
+        if (_defaultPanelSent)
+            SendTopPanel();
+    }
+
+    /// <summary>
+    /// Changes the tab that's showing without taking it for the player's choice
+    /// </summary>
+    private void SetTab(int tabIndex) {
+        _tabControl.OnTabChanged -= OnSelectionChanged;
+        _tabControl.CurrentTab = tabIndex;
+        _tabControl.OnTabChanged += OnSelectionChanged;
     }
 
     private void OnSelectionChanged(int tabIndex) {
-        InfoPanel panel = (InfoPanel)_tabControl.GetChild(tabIndex);
-        var msg = new MsgSelectStatPanel() {
-            StatPanel = panel.PanelName
-        };
+        _topPanel = (InfoPanel)_tabControl.GetChild(tabIndex);
+        _chosenPanel = null;
+        SendTopPanel();
+    }
 
-        _netManager.ClientSendMessage(msg);
+    /// <summary>
+    /// Tells the server which panel to send the lines of
+    /// </summary>
+    private void SendTopPanel() {
+        _defaultPanelSent = true;
+        _netManager.ClientSendMessage(new MsgSelectStatPanel { StatPanel = _topPanel!.PanelName });
     }
 
     /// <summary>
