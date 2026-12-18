@@ -115,7 +115,12 @@ internal sealed partial class ControlBrowser : InterfaceControl {
             Uri oldUri = new Uri(_webView.Url);
             Uri newUri = new Uri(context.Url);
 
-            if (newUri.Scheme == "byond" || (newUri.AbsolutePath == oldUri.AbsolutePath && newUri.Query != string.Empty)) {
+            // A page the game sent calls Topic() by linking to itself with a query.
+            // A page of a website that does so wants the page the link is to.
+            var isPageTopic = newUri is {Scheme: "http", Host: "127.0.0.1"} &&
+                              newUri.AbsolutePath == oldUri.AbsolutePath && newUri.Query != string.Empty;
+
+            if (newUri.Scheme == "byond" || isPageTopic) {
                 context.DoCancel();
 
                 switch (newUri.Host) {
