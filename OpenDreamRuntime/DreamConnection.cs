@@ -152,6 +152,8 @@ public sealed partial class DreamConnection {
             SetClientMob(null, true);
             oldMob.SpawnProc("Logout").Dispose();
         }
+
+        Eye = null; // Wherever else the player was looking, they come back to their mob
     }
 
     /// <summary>
@@ -173,7 +175,7 @@ public sealed partial class DreamConnection {
         }
 
         StatObj = new(newMob);
-        if (Eye is not null && Eye == oldMob) {
+        if (Eye == oldMob) { // Both are null when the player joins: the eye starts out as their mob
             Eye = newMob;
         }
 
