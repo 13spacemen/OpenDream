@@ -885,7 +885,8 @@ internal sealed partial class DreamInterfaceManager : IDreamInterfaceManager {
                         if(conditionalElement is null)
                             _sawmill.Error($"Invalid element on ternary condition \"{elementId}\"");
                         else
-                            if(conditionalElement.TryGetProperty(parsed.Attribute, out var conditionalCheckValue) && conditionalCheckValue.Equals(parsed.Value)) {
+                            // In "a.b!=c ? ..." the '!' is read as the end of the attribute's name
+                            if(conditionalElement.TryGetProperty(parsed.Attribute.TrimEnd('!'), out var conditionalCheckValue) && conditionalCheckValue.Equals(parsed.Value) != parsed.Attribute.EndsWith('!')) {
                                 foreach(DMFWinSet statement in parsed.TrueStatements) {
                                     string statementElementId = statement.Element ?? elementId;
                                     InterfaceElement? statementElement = FindElementWithId(statementElementId);

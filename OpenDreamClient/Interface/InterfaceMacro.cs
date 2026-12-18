@@ -1,4 +1,6 @@
-﻿using OpenDreamShared.Interface.Descriptors;
+﻿using System.Linq;
+using OpenDreamClient.Interface.Controls;
+using OpenDreamShared.Interface.Descriptors;
 using Robust.Client.Input;
 using Robust.Client.UserInterface;
 using Robust.Shared.Input;
@@ -44,19 +46,35 @@ public sealed class InterfaceMacroSet : InterfaceElement {
         Macros.Add(macroDescriptor.Id.AsRaw(), new InterfaceMacro(_inputContextName, macroDescriptor, _entitySystemManager, _inputManager, _inputContext, _uiManager));
     }
 
+    /// <summary>
+    /// Whether one of the macros that work while typing, see <see cref="ParsedKeybind.Types"/>, is on this key combination.
+    /// +UP macros don't count, as they leave the press to the text box.
+    /// </summary>
+    public bool HasMacroWhileTyping(IKeyBinding binding) {
+        return Macros.Values.Any(macro => macro.WorksWhileTyping && !macro.IsRelease && macro.Binding is { } macroBinding &&
+                                          macroBinding.BaseKey == binding.BaseKey && macroBinding.Mod1 == binding.Mod1 &&
+                                          macroBinding.Mod2 == binding.Mod2 && macroBinding.Mod3 == binding.Mod3);
+    }
+
+    public bool IsActive => _inputManager.Contexts.ActiveContext == _inputContext;
+
     public void SetActive() {
         _inputManager.Contexts.SetActiveContext($"{InputContextPrefix}{ElementDescriptor.Id}");
     }
 }
 
-internal struct ParsedKeybind {
+public struct ParsedKeybind {
     public bool Up;
     public bool Rep;
     public bool Shift;
     public bool Ctrl;
     public bool Alt;
     public bool IsAny;
+    public bool IsCenter;
     public Key? Key;
+
+    /// <inheritdoc cref="Types(Key, bool, bool)"/>
+    public bool TypesInInput => Key is { } key && (IsCenter ? !Ctrl && !Alt : Types(key, Ctrl || Alt, Up));
 
     private static Dictionary<string, Key> keyNameToKey = new Dictionary<string, Key>() {
         {"A", Keyboard.Key.A},
@@ -177,6 +195,23 @@ internal struct ParsedKeybind {
         return keyToKeyName.GetValueOrDefault(key);
     }
 
+    /// <summary>
+    /// Whether a key is for typing in an INPUT control that has the focus. BYOND gives those to the control, and runs
+    /// the macros on all others: Tab, the arrows, the function keys, the numpad, and letters or digits with Ctrl or Alt.
+    /// The +UP macros on Space, Return, Backspace and Delete run as well.
+    /// </summary>
+    public static bool Types(Key key, bool ctrlOrAlt, bool up) {
+        return key switch {
+            Keyboard.Key.BackSpace or Keyboard.Key.Delete or Keyboard.Key.Return => !up,
+            Keyboard.Key.Shift or Keyboard.Key.Control or Keyboard.Key.Alt => true,
+            Keyboard.Key.Space => !ctrlOrAlt && !up,
+            Keyboard.Key.SemiColon or Keyboard.Key.Comma or Keyboard.Key.Period or Keyboard.Key.Tilde => !ctrlOrAlt,
+            >= Keyboard.Key.A and <= Keyboard.Key.Z => !ctrlOrAlt,
+            >= Keyboard.Key.Num0 and <= Keyboard.Key.Num9 => !ctrlOrAlt,
+            _ => false
+        };
+    }
+
     public static ParsedKeybind Parse(string keybind) {
         ParsedKeybind parsed = new ParsedKeybind();
 
@@ -204,6 +239,7 @@ internal struct ParsedKeybind {
                         parsed.IsAny = true;
                     } else {
                         parsed.Key = KeyNameToKey(part);
+                        parsed.IsCenter = part == "CENTER"; // With NumLock on, its key types a 5
                         if (parsed.Key == Keyboard.Key.Unknown) {
                             throw new Exception($"Invalid keybind part: {part}");
                         }
@@ -239,6 +275,15 @@ internal struct ParsedKeybind {
 public sealed class InterfaceMacro : InterfaceElement {
     public string Command => MacroDescriptor.Command;
 
+    /// <summary>The key it's on, unless that couldn't be read or it's an ANY macro</summary>
+    public readonly IKeyBinding? Binding;
+
+    /// <summary>Whether it still runs while the player types in an INPUT control, see <see cref="ParsedKeybind.Types"/></summary>
+    public readonly bool WorksWhileTyping;
+
+    /// <summary>Whether it's a +UP macro</summary>
+    public bool IsRelease => _isRelease;
+
     private MacroDescriptor MacroDescriptor => (MacroDescriptor)ElementDescriptor;
     private readonly IEntitySystemManager _entitySystemManager;
     private readonly IUserInterfaceManager _uiManager;
@@ -248,6 +293,8 @@ public sealed class InterfaceMacro : InterfaceElement {
     private readonly bool _isRepeating;
     private readonly bool _isRelease;
     private readonly bool _isAny;
+
+    private bool _wasTyped; // Whether a text box got the last press of a +UP macro's key
 
     public InterfaceMacro(string contextName, MacroDescriptor descriptor, IEntitySystemManager entitySystemManager, IInputManager inputManager, IInputCmdContext inputContext, IUserInterfaceManager uiManager) : base(descriptor) {
         _entitySystemManager = entitySystemManager;
@@ -286,7 +333,10 @@ public sealed class InterfaceMacro : InterfaceElement {
             return;
 
         inputContext.AddFunction(function);
-        inputManager.RegisterBinding(in binding);
+        Binding = inputManager.RegisterBinding(in binding);
+        WorksWhileTyping = !parsedKeybind.TypesInInput;
+        if (_isRelease)
+            inputManager.FirstChanceOnKeyEvent += RememberWhoGotPress;
         inputManager.SetInputCommand(function, InputCmdHandler.FromDelegate(OnMacroPress, OnMacroRelease, outsidePrediction: false));
     }
 
@@ -299,7 +349,7 @@ public sealed class InterfaceMacro : InterfaceElement {
             return;
         if (string.IsNullOrEmpty(Command))
             return;
-        if (_uiManager.KeyboardFocused != null) {
+        if (GoesToTextBox(!ParsedKeybind.Types(args.Key, false, false))) {
             // don't trigger  macros if we're typing somewhere
             // Ideally this would be way more robust and would instead go through the RT keybind pipeline, most importantly passing through control.KeyBindDown.
             // However, currently it all seems to be internal, protected or protected internal so no luck.
@@ -312,6 +362,19 @@ public sealed class InterfaceMacro : InterfaceElement {
         string command = Command.Replace("[[*]]", keyName);
         InterfaceManager.RunCommand(command);
         // args.Handle() omitted on purpose, in BYOND both the "specific" keybind and the ANY keybind are triggered
+    }
+
+    /// <summary>
+    /// A release always reaches the macro, also when the press was typed in a text box. Whether it was has to be known
+    /// before the key's other macros run, as those can move the focus.
+    /// </summary>
+    private void RememberWhoGotPress(KeyEventArgs args, KeyEventType type) {
+        if (type == KeyEventType.Down && args.Key == Binding?.BaseKey)
+            _wasTyped = GoesToTextBox(WorksWhileTyping);
+    }
+
+    private bool GoesToTextBox(bool worksWhileTyping) {
+        return _uiManager.KeyboardFocused is { } focused && !(focused is InputLineEdit && worksWhileTyping);
     }
 
     private void OnMacroPress(ICommonSession? session) {
@@ -328,7 +391,7 @@ public sealed class InterfaceMacro : InterfaceElement {
 
         if (_isRepeating) {
             InterfaceManager.StopRepeatingCommand(Command);
-        } else if (_isRelease) {
+        } else if (_isRelease && !_wasTyped) {
             InterfaceManager.RunCommand(Command);
         }
     }

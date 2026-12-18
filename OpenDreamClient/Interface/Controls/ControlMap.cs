@@ -199,6 +199,19 @@ public sealed partial class ControlMap(ControlDescriptor controlDescriptor, Cont
         }
     }
 
+    public override void SetProperty(string property, string value, bool manualWinset = false) {
+        switch (property) {
+            case "focus":
+                // The map takes no keyboard input of its own. Without a focused control, every key goes to the macros.
+                if (new DMFPropertyBool(value).Value)
+                    IoCManager.Resolve<IUserInterfaceManager>().ReleaseKeyboardFocus();
+                break;
+            default:
+                base.SetProperty(property, value, manualWinset);
+                break;
+        }
+    }
+
     private void UpdateAtomUnderMouse(ClientObjectReference? atom, Vector2 relativePos, Vector2i iconPos) {
         if (!_atomUnderMouse.Equals(atom)) {
             _entitySystemManager.Resolve(ref _appearanceSystem);
