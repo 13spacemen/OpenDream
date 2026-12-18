@@ -8,7 +8,6 @@ namespace OpenDreamRuntime.Rendering;
 
 public sealed partial class ServerClientImagesSystem : SharedClientImagesSystem {
     [Dependency] private PvsOverrideSystem _pvsOverrideSystem = default!;
-    [Dependency] private ServerAppearanceSystem _appearanceSystem = default!;
     [Dependency] private DreamReplayRecorder _replayRecorder = default!;
 
     public void AddImageObject(DreamConnection connection, DreamObjectImage imageObject) {
@@ -19,7 +18,6 @@ public sealed partial class ServerClientImagesSystem : SharedClientImagesSystem 
         NetEntity imageObjectNetEntity = GetNetEntity(imageObjectEntity);
         if (imageObjectEntity != EntityUid.Invalid) {
             _pvsOverrideSystem.AddSessionOverride(imageObjectEntity, connection.Session);
-            _appearanceSystem.AddOverrideViewer(imageObjectEntity, connection.Session);
         }
 
         var ev = new AddClientImageEvent(ent, turfCoords, imageObjectNetEntity);
@@ -34,7 +32,6 @@ public sealed partial class ServerClientImagesSystem : SharedClientImagesSystem 
         EntityUid imageObjectEntity = imageObject.Entity;
         if (imageObjectEntity != EntityUid.Invalid) {
             _pvsOverrideSystem.RemoveSessionOverride(imageObjectEntity, connection.Session);
-            _appearanceSystem.RemoveOverrideViewer(imageObjectEntity, connection.Session);
         }
         NetEntity imageObjectNetEntity = GetNetEntity(imageObject.Entity);
         var ev = new RemoveClientImageEvent(ent, turfCoords, imageObjectNetEntity);

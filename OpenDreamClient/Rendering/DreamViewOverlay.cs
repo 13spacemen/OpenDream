@@ -290,6 +290,7 @@ internal sealed partial class DreamViewOverlay : Overlay {
         result.EnsureCapacity(result.Count + icon.Underlays.Count + icon.Overlays.Count + 1);
         RendererMetaData current = RentRendererMetaData();
         current.MainIcon = icon;
+        current.InheritedDir = icon.AnimatedDirection; // Its overlays turn along too
         current.Position = position + (icon.Appearance.TotalPixelOffset / (float)IconSize);
         current.Uid = uid;
         current.RootUid = parentIcon?.RootUid ?? uid;
@@ -879,7 +880,7 @@ internal sealed partial class DreamViewOverlay : Overlay {
             //pass the turf coords for client.images lookup
             Vector3 turfCoords = new Vector3(tileRef.X, tileRef.Y, (int) worldPos.MapId);
             var firstSprite = _spriteContainer.Count;
-            var turfIcon = _appearanceSystem.GetTurfIcon((uint)tileRef.Tile.TypeId);
+            var turfIcon = _appearanceSystem.GetTurfIcon((uint)tileRef.Tile.TypeId, tilePos.X, tilePos.Y, (int) worldPos.MapId);
             ProcessIconComponents(turfIcon, worldPos.Position - Vector2.One, EntityUid.Invalid, false, false, ref tValue, _spriteContainer, seeVis, turfCoords: turfCoords, flick: flick);
             if (!seeTurfs)
                 MarkShadowMasked(firstSprite);

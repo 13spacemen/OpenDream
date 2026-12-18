@@ -166,6 +166,20 @@ internal sealed partial class DMISpriteSystem : EntitySystem {
         _mapOverlay.DirtyTileVisibility(); // Our icon's opacity may have changed
         component.ScreenLocation = state.ScreenLocation;
         component.Icon.SetAppearance(state.AppearanceId);
+
+        // A replay that went back to before its last animation plays them again
+        if (component.LastAnimateCall.Time > _gameTiming.CurTime + TimeSpan.FromSeconds(1)) {
+            component.LastAnimateCall = default;
+            component.Icon.EndAnimations();
+        }
+
+        foreach (var call in state.Animations ?? []) {
+            if (call.Number <= component.LastAnimateCall.Number)
+                continue;
+
+            component.LastAnimateCall = call;
+            component.Icon.Animate(call);
+        }
     }
 
     private void HandleTransformMove(EntityUid uid, TransformComponent component, ref MoveEvent args) {

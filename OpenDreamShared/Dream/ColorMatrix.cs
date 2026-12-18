@@ -280,6 +280,34 @@ public struct ColorMatrix(
         };
     }
 
+    /// <returns>A matrix that does what <paramref name="matrix"/> does, and then multiplies by <paramref name="color"/></returns>
+    public static ColorMatrix WithColor(in ColorMatrix matrix, in Color color) {
+        return new ColorMatrix(
+            matrix.c11 * color.R, matrix.c12 * color.G, matrix.c13 * color.B, matrix.c14 * color.A,
+            matrix.c21 * color.R, matrix.c22 * color.G, matrix.c23 * color.B, matrix.c24 * color.A,
+            matrix.c31 * color.R, matrix.c32 * color.G, matrix.c33 * color.B, matrix.c34 * color.A,
+            matrix.c41 * color.R, matrix.c42 * color.G, matrix.c43 * color.B, matrix.c44 * color.A,
+            matrix.c51 * color.R, matrix.c52 * color.G, matrix.c53 * color.B, matrix.c54 * color.A
+        );
+    }
+
+    /// <summary>
+    /// Adds the difference between two instances to another
+    /// </summary>
+    /// <param name="matrix">What to add to</param>
+    /// <param name="left">What the difference is added of</param>
+    /// <param name="right">What's subtracted from <paramref name="left"/></param>
+    /// <param name="result">A new instance that is the result</param>
+    public static void AddDifference(in ColorMatrix matrix, in ColorMatrix left, in ColorMatrix right, out ColorMatrix result) {
+        result = new ColorMatrix(
+            matrix.c11 + left.c11 - right.c11, matrix.c12 + left.c12 - right.c12, matrix.c13 + left.c13 - right.c13, matrix.c14 + left.c14 - right.c14,
+            matrix.c21 + left.c21 - right.c21, matrix.c22 + left.c22 - right.c22, matrix.c23 + left.c23 - right.c23, matrix.c24 + left.c24 - right.c24,
+            matrix.c31 + left.c31 - right.c31, matrix.c32 + left.c32 - right.c32, matrix.c33 + left.c33 - right.c33, matrix.c34 + left.c34 - right.c34,
+            matrix.c41 + left.c41 - right.c41, matrix.c42 + left.c42 - right.c42, matrix.c43 + left.c43 - right.c43, matrix.c44 + left.c44 - right.c44,
+            matrix.c51 + left.c51 - right.c51, matrix.c52 + left.c52 - right.c52, matrix.c53 + left.c53 - right.c53, matrix.c54 + left.c54 - right.c54
+        );
+    }
+
     /// <summary>
     /// Linearly interpolates between two instances.
     /// </summary>
