@@ -183,15 +183,14 @@ public sealed class DreamIcon(DreamManager dreamManager, DreamResourceManager re
             int exportedDirectionCount = DMIParser.GetExportedDirectionCount(iconState.Directions);
             for (int directionIndex = 0; directionIndex < exportedDirectionCount; directionIndex++) {
                 AtomDirection direction = DMIParser.DMIFrameDirections[directionIndex];
-                int firstFrame = currentFrame;
-
-                currentFrame += iconState.Frames;
                 if (!iconState.Directions.TryGetValue(direction, out var frames))
                     continue; // Blank frames
 
-                var newFrames = DrawFrames(pixels, firstFrame, frames, direction);
+                var newFrames = DrawFrames(pixels, currentFrame, directionIndex, exportedDirectionCount, frames, direction);
                 newState.Directions.Add(direction, newFrames);
             }
+
+            currentFrame += iconState.Frames * exportedDirectionCount;
         }
 
         Image<Rgba32> dmiImage = Image.LoadPixelData<Rgba32>(pixels, span, frameHeight);
@@ -295,16 +294,62 @@ public sealed class DreamIcon(DreamManager dreamManager, DreamResourceManager re
         _recipe = _recipe?.Append(operation.CacheKey);
     }
 
-    public void InsertStates(IconResource icon, DreamValue state, DreamValue dir, DreamValue frame,
-        bool isConstructor = false) {
-        bool copyingAllDirs = !dir.TryGetValueAsInteger(out var dirVal);
-        bool copyingAllStates = !state.TryGetValueAsString(out var copyingState);
-        bool copyingAllFrames = !frame.TryGetValueAsInteger(out var copyingFrame);
+    /// <summary>
+    /// Make this icon from another one, as <c>new /icon(icon, state, dir, frame)</c> does.
+    /// A single state becomes the default state, and a single direction becomes south.
+    /// </summary>
+    public void InsertStates(IconResource icon, DreamValue state, DreamValue dir, DreamValue frame) {
+        string? copyingState = state.TryGetValueAsString(out var stateName) ? stateName : null;
+        AtomDirection? copyingDirection = GetDirectionArgument(dir);
+        int? copyingFrame = GetFrameArgument(frame);
         // TODO: Copy movement states?
 
-        AtomDirection copyingDirection = (AtomDirection) dirVal;
-        if (!Enum.IsDefined(copyingDirection) || copyingDirection == AtomDirection.None) {
-            copyingAllDirs = true;
+        // The size of every state will be resized to match the largest state
+        Width = Math.Max(Width, icon.DMI.Width);
+        Height = Math.Max(Height, icon.DMI.Height);
+
+        _cachedDMI = null;
+        _recipe = _recipe?.Append(new InsertStep(icon.Id, copyingState, copyingDirection, copyingFrame, IsConstructor: true));
+
+        bool copyingEverything = copyingState == null && copyingDirection == null && copyingFrame == null;
+        if (copyingEverything && _pendingStates == null && _states.Count == 0) {
+            _pendingStates = icon; // Inserted when something needs them
+            return;
+        }
+
+        InsertPendingStates();
+        if (copyingState == null) {
+            foreach (var copyStateName in icon.DMI.States.Keys) {
+                InsertState(icon, copyStateName, copyStateName, copyingDirection, copyingFrame);
+            }
+        } else {
+            InsertState(icon, string.Empty, copyingState, copyingDirection, copyingFrame);
+        }
+    }
+
+    /// <summary>
+    /// Insert the first state of another icon into a state of this one, as <c>/icon.Insert()</c> does.
+    /// What isn't inserted over stays. New directions and frames that nothing is inserted into are empty.
+    /// </summary>
+    /// <param name="icon">The icon to insert. Directions it doesn't have are taken from its south.</param>
+    /// <param name="state">The state to insert into. The default state if it isn't text.</param>
+    /// <param name="dir">The direction to insert into, from the same direction. Every direction if it isn't a valid one.</param>
+    /// <param name="frame">The frame to insert into, counted from 1. Every frame if it isn't a valid one.</param>
+    public void Insert(IconResource icon, DreamValue state, DreamValue dir, DreamValue frame) {
+        if (!state.TryGetValueAsString(out var stateName))
+            stateName = string.Empty;
+
+        AtomDirection? onlyDir = GetDirectionArgument(dir);
+        int? onlyFrame = GetFrameArgument(frame);
+
+        // Operations know the frames they apply to by number, which new frames in an existing state would shift.
+        // So draw what there is, and go on from the result.
+        if (_operations.Count > 0 && States.ContainsKey(stateName)) {
+            var drawn = GenerateDMI();
+
+            _states.Clear();
+            _operations.Clear();
+            _pendingStates = drawn;
         }
 
         // The size of every state will be resized to match the largest state
@@ -312,32 +357,79 @@ public sealed class DreamIcon(DreamManager dreamManager, DreamResourceManager re
         Height = Math.Max(Height, icon.DMI.Height);
 
         _cachedDMI = null;
+        _recipe = _recipe?.Append(new InsertStep(icon.Id, stateName, onlyDir, onlyFrame, IsConstructor: false));
 
-        // Being a constructor only changes which state or direction a single state or direction is inserted as
-        _recipe = _recipe?.Append(new InsertStep(icon.Id,
-            copyingAllStates ? null : copyingState,
-            copyingAllDirs ? null : copyingDirection,
-            copyingAllFrames ? null : copyingFrame,
-            isConstructor && (!copyingAllStates || !copyingAllDirs)));
-
-        bool copyingEverything = copyingAllStates && copyingAllDirs && copyingAllFrames;
-        if (copyingEverything && _pendingStates == null && _states.Count == 0) {
-            _pendingStates = icon; // Inserted when something needs them
+        var inserting = icon.DMI.States.Values.FirstOrDefault();
+        if (inserting == null || !inserting.Directions.TryGetValue(AtomDirection.South, out var southFrames) || southFrames.Length == 0)
             return;
+
+        if (!States.TryGetValue(stateName, out var oldState))
+            oldState = new IconState();
+
+        // A single direction gets all of the state's frames, even if the inserted icon has fewer
+        int firstFrame = onlyFrame - 1 ?? 0;
+        int endFrame = onlyFrame ?? (onlyDir == null ? southFrames.Length : Math.Max(southFrames.Length, oldState.Frames));
+        int frameCount = Math.Max(oldState.Frames, endFrame);
+        int directionCount = Math.Max(DMIParser.GetExportedDirectionCount(oldState.Directions),
+            onlyDir == null
+                ? DMIParser.GetExportedDirectionCount(inserting.Directions)
+                : Array.IndexOf(DMIParser.DMIFrameDirections, onlyDir.Value) switch { 0 => 1, < 4 => 4, _ => 8 });
+
+        // The delays are only inserted along with every direction the state has
+        bool insertDelays = onlyFrame == null && (onlyDir == null || (onlyDir == AtomDirection.South && directionCount == 1));
+        var oldFrames = oldState.Directions.Values.FirstOrDefault();
+        var delays = new TimeSpan[frameCount];
+        for (int i = 0; i < frameCount; i++) {
+            if (insertDelays && i < southFrames.Length)
+                delays[i] = southFrames[i].Delay;
+            else
+                delays[i] = i < oldFrames?.Count ? oldFrames[i].DMIFrame.Delay : TimeSpan.FromMilliseconds(100);
         }
 
-        InsertPendingStates();
-        if (copyingAllStates) {
-            foreach (var copyStateName in icon.DMI.States.Keys) {
-                InsertState(icon, copyStateName, copyStateName,
-                    copyingAllDirs ? null : copyingDirection, copyingAllFrames ? null : copyingFrame,
-                    forceSouth: isConstructor);
+        // Copies of an icon share their lists of frames, so always make new ones
+        var newState = new IconState { Frames = frameCount };
+        foreach (var direction in DMIParser.DMIFrameDirections.AsSpan(0, directionCount)) {
+            oldState.Directions.TryGetValue(direction, out oldFrames);
+            if (!inserting.Directions.TryGetValue(direction, out var insertingFrames))
+                insertingFrames = southFrames;
+
+            var newFrames = new List<IconFrame>(frameCount);
+            for (int i = 0; i < frameCount; i++) {
+                if ((onlyDir == null || onlyDir == direction) && i >= firstFrame && i < endFrame) {
+                    // A frame the inserted icon doesn't have is taken from its first one, and so is a frame that goes into every direction
+                    bool useFirst = i >= insertingFrames.Length || (onlyFrame != null && onlyDir == null);
+                    var from = insertingFrames[useFirst ? 0 : i];
+
+                    newFrames.Add(new IconFrame(icon.Texture, new ParsedDMIFrame { X = from.X, Y = from.Y, Delay = delays[i] },
+                        icon.DMI.Width, icon.DMI.Height));
+                } else if (i < oldFrames?.Count) {
+                    var old = oldFrames[i];
+
+                    newFrames.Add(new IconFrame(old.Image, new ParsedDMIFrame { X = old.DMIFrame.X, Y = old.DMIFrame.Y, Delay = delays[i] },
+                        old.Width, old.Height));
+                } else {
+                    newFrames.Add(new IconFrame(null, new ParsedDMIFrame { Delay = delays[i] }, Width, Height));
+                }
             }
-        } else {
-            InsertState(icon, isConstructor ? string.Empty : copyingState!, copyingState!,
-                copyingAllDirs ? null : copyingDirection, copyingAllFrames ? null : copyingFrame,
-                forceSouth: isConstructor);
+
+            newState.Directions.Add(direction, newFrames);
         }
+
+        _states[stateName] = newState;
+    }
+
+    /// <returns>Null, for every direction, if the argument isn't one of the eight directions</returns>
+    private static AtomDirection? GetDirectionArgument(DreamValue dir) {
+        if (!dir.TryGetValueAsInteger(out var value))
+            return null;
+
+        int index = Array.FindIndex(DMIParser.DMIFrameDirections, direction => (int)direction == value);
+        return index >= 0 ? DMIParser.DMIFrameDirections[index] : null;
+    }
+
+    /// <returns>Null, for every frame, if the argument isn't a number from 1 up</returns>
+    private static int? GetFrameArgument(DreamValue frame) {
+        return frame.TryGetValueAsInteger(out var value) && value > 0 ? value : null;
     }
 
     /// <summary>
@@ -362,7 +454,7 @@ public sealed class DreamIcon(DreamManager dreamManager, DreamResourceManager re
     }
 
     private void InsertState(IconResource icon, string stateName, string copyingState, AtomDirection? dir = null,
-        int? frame = null, bool forceSouth = false) {
+        int? frame = null) {
         ParsedDMIState? inserting = icon.DMI.GetStateOrDefault(copyingState);
         if (inserting == null)
             return;
@@ -370,7 +462,7 @@ public sealed class DreamIcon(DreamManager dreamManager, DreamResourceManager re
         // Every direction and frame doesn't need a filtered copy
         var insertingDirections = (dir == null && frame == null)
             ? inserting.Directions
-            : inserting.GetFrames(dir, frame - 1, asSouth: forceSouth);
+            : inserting.GetFrames(dir, frame - 1, asSouth: true);
 
         if (!_states.TryGetValue(stateName, out var iconState)) {
             iconState = new IconState();
@@ -396,13 +488,24 @@ public sealed class DreamIcon(DreamManager dreamManager, DreamResourceManager re
         }
     }
 
-    private ParsedDMIFrame[] DrawFrames(Rgba32[] pixels, int firstFrameIndex, List<IconFrame> frames, AtomDirection dir) {
+    /// <summary>
+    /// Draw one direction of a state. In a DMI, every direction of a state's first frame comes before those of its second.
+    /// </summary>
+    /// <param name="pixels">The pixels of the whole image</param>
+    /// <param name="stateStart">How many frames come before this state, in every direction</param>
+    /// <param name="directionIndex">The direction's place in <see cref="DMIParser.DMIFrameDirections"/></param>
+    /// <param name="directionCount">How many directions the state is exported with</param>
+    /// <param name="frames">The frames to draw</param>
+    /// <param name="dir">The direction</param>
+    private ParsedDMIFrame[] DrawFrames(Rgba32[] pixels, int stateStart, int directionIndex, int directionCount,
+        List<IconFrame> frames, AtomDirection dir) {
         ParsedDMIFrame[] newFrames = new ParsedDMIFrame[frames.Count];
-        int x = firstFrameIndex * Width;
         int imageSpan = FrameCount * Width;
+        int operationFrameIndex = stateStart + directionIndex * frames.Count; // Operations count one direction after the other
 
         for (var frameIndex = 0; frameIndex < frames.Count; frameIndex++) {
             var frame = frames[frameIndex];
+            int x = (stateStart + frameIndex * directionCount + directionIndex) * Width;
 
             newFrames[frameIndex] = new ParsedDMIFrame {X = x, Y = 0, Delay = frame.DMIFrame.Delay};
             if (frameIndex > frames.Count)
@@ -439,14 +542,12 @@ public sealed class DreamIcon(DreamManager dreamManager, DreamResourceManager re
             }
 
             foreach (var operation in _operations) {
-                if (operation.AppliedFrames <= firstFrameIndex + frameIndex)
+                if (operation.AppliedFrames <= operationFrameIndex + frameIndex)
                     break; // operation.AppliedFrames should be in ascending order; we can quit now
 
                 var bounds = UIBox2i.FromDimensions(x, 0, Width, Height);
                 operation.Operation.ApplyToFrame(pixels, imageSpan, frameIndex, dir, bounds);
             }
-
-            x += Width;
         }
 
         return newFrames;
