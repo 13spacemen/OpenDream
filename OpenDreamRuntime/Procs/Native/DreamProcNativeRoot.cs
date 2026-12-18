@@ -1313,7 +1313,7 @@ internal static class DreamProcNativeRoot {
                 writer.WriteStartObject();
 
                 foreach (DreamValue listValue in list.Enumerate()) {
-                    var key = listValue.Stringify();
+                    var key = listValue.StringifyWithoutArticle();
 
                     if (list.ElementHasAssociation(listValue)) {
                         using var subValue = list.GetElement(listValue);
@@ -2707,12 +2707,12 @@ internal static class DreamProcNativeRoot {
             foreach (var item in list.Enumerate())
                 OutputToStatPanel(refManager, connection, name, item);
         } else {
-            string nameStr = name.Stringify();
+            string nameStr = name.StringifyWithoutArticle();
             string? atomRef = null;
             if (value.TryGetValueAsDreamObject<DreamObjectAtom>(out _)) // Atoms are clickable
                 atomRef = refManager.GetRefString(value);
 
-            connection.AddStatPanelLine(nameStr, value.Stringify(), atomRef);
+            connection.AddStatPanelLine(nameStr, value.StringifyWithoutArticle(), atomRef);
         }
     }
 
