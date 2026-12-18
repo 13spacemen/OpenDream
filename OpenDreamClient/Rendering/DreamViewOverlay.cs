@@ -50,6 +50,8 @@ internal sealed partial class DreamViewOverlay : Overlay {
     [Dependency] private IResourceCache _resourceCache = default!;
     [Dependency] private IConfigurationManager _configurationManager = default!;
 
+    private readonly ConfigurationMultiSubscriptionBuilder _cvars;
+
     private readonly ISawmill _sawmill = Logger.GetSawmill("opendream.view");
 
     private readonly TransformSystem _transformSystem;
@@ -113,6 +115,7 @@ internal sealed partial class DreamViewOverlay : Overlay {
 
     public DreamViewOverlay(RenderTargetPool renderTargetPool) {
         IoCManager.InjectDependencies(this);
+        _cvars = _configurationManager.SubscribeMultiple();
         _renderTargetPool = renderTargetPool;
         _transformSystem = _entitySystemManager.GetEntitySystem<TransformSystem>();
         _mapSystem = _entitySystemManager.GetEntitySystem<MapSystem>();
@@ -155,6 +158,14 @@ internal sealed partial class DreamViewOverlay : Overlay {
         InitView3D();
 
         _mapTextTextures = new(new MapTextRenderer(_resourceCache, _configurationManager), _renderTargetPool, _protoManager);
+    }
+
+    /// <summary>
+    /// Stops listening for settings, which would keep this and every icon it has drawn loaded after leaving the server
+    /// </summary>
+    protected override void DisposeBehavior() {
+        _cvars.Dispose();
+        base.DisposeBehavior();
     }
 
     protected override void Draw(in OverlayDrawArgs args) {

@@ -78,7 +78,7 @@ internal sealed partial class DreamViewOverlay {
 
         _shadowCompositeInstance = _protoManager.Index<ShaderPrototype>(OdShaderId.ShadowComposite).InstanceUnique();
 
-        _configurationManager.OnValueChanged(OpenDreamCVars.PixelShadows, value => _pixelShadowsEnabled = value, true);
+        _cvars.OnValueChanged(OpenDreamCVars.PixelShadows, value => _pixelShadowsEnabled = value, true);
     }
 
     /// <summary>

@@ -290,6 +290,10 @@ public sealed class InterfaceMacro : InterfaceElement {
         inputManager.SetInputCommand(function, InputCmdHandler.FromDelegate(OnMacroPress, OnMacroRelease, outsidePrediction: false));
     }
 
+    public override void Shutdown() {
+        _inputManager.FirstChanceOnKeyEvent -= FirstChanceKeyHandler;
+    }
+
     private void FirstChanceKeyHandler(KeyEventArgs args, KeyEventType type) {
         if (_inputManager.Contexts.ActiveContext != _inputContext) // don't trigger macro if we're not in the right context / macro set
             return;

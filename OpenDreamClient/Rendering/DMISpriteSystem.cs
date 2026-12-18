@@ -103,6 +103,7 @@ internal sealed partial class DMISpriteSystem : EntitySystem {
     public override void Shutdown() {
         RenderTargetPool = default!;
         _overlayManager.RemoveOverlay<DreamViewOverlay>();
+        _mapOverlay.Dispose();
         _mapOverlay = default!;
     }
 
