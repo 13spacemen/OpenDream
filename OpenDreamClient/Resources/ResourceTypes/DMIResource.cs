@@ -71,7 +71,9 @@ public sealed class DMIResource : DreamResource {
 
         dmiStream.Seek(0, SeekOrigin.Begin);
 
-        Image<Rgba32> image = Image.Load<Rgba32>(dmiStream);
+        // Disposed only once FindFilledPixels is done with it: the span it reads the pixels through doesn't keep the image
+        // alive, and a GC in between would let the image's finalizer free them
+        using Image<Rgba32> image = Image.Load<Rgba32>(dmiStream);
         foreach (ref var pixel in image.GetPixelSpan()) {
             if (pixel.A == 0)
                 pixel = default; // BYOND ignores its color, but a color matrix could make it visible

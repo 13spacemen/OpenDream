@@ -84,9 +84,24 @@ public sealed class DreamObjectImage : DreamObject {
         mutableAppearance.Dispose();
     }
 
+    /// <summary>
+    /// Whether assigning this to an appearance var changes the dir too.<br/>
+    /// Only a /mutable_appearance does that. An atom, an image or the appearance of either doesn't.
+    /// </summary>
+    public static bool GivesDirection(DreamValue value) =>
+        value.TryGetValueAsDreamObject<DreamObjectImage>(out var image) && image.IsMutableAppearance;
+
+    // A mutable appearance has these at compile time only
+    private bool IsCompileTimeOnly(string varName) =>
+        IsMutableAppearance && varName is "pixloc" or "vis_locs" or "vis_flags";
+
+    public override bool IsListedVar(string varName) => !IsCompileTimeOnly(varName);
+
     protected override bool TryGetVar(string varName, out DreamValue value) {
         // TODO: filters, transform
         switch(varName) {
+            case "pixloc" or "vis_locs" when IsCompileTimeOnly(varName):
+                throw new DMException($"undefined variable /var/{varName}");
             case "loc": {
                 _loc?.IncRef();
                 value = new(_loc);
@@ -108,8 +123,12 @@ public sealed class DreamObjectImage : DreamObject {
                 _filters.IncRef();
                 value = new(_filters);
                 return true;
+            case "verbs": // Always empty, as in BYOND
+                value = new(ObjectTree.CreateList());
+                return true;
             default: {
-                if (AtomManager.IsValidAppearanceVar(varName)) {
+                // Only those of its vars: an image has no vis_flags, unlike a mutable appearance
+                if (AtomManager.IsValidAppearanceVar(varName) && ObjectDefinition.Variables.ContainsKey(varName)) {
                     if (IsMutableAppearance)
                         value = AtomManager.GetAppearanceVar(MutableAppearance!, varName);
                     else
@@ -125,13 +144,24 @@ public sealed class DreamObjectImage : DreamObject {
 
     protected override void SetVar(string varName, DreamValue value) {
         switch (varName) {
+            case "pixloc" or "vis_locs" when IsCompileTimeOnly(varName):
+                throw new DMException($"Undefined variable /var/{varName}");
+            case "particles": // BYOND ignores it, though an image has no particles var
+                break;
+            case "verbs" when !IsMutableAppearance: // A mutable appearance ignores it
+                throw new DMException("Cannot write to atom.verbs.");
+            case "verbs":
+                break;
+            case "contents":
+                throw new DMException("special list may not be cut");
             case "appearance": // Appearance var is mutable, don't use AtomManager.SetAppearanceVar()
                 if (!AtomManager.TryCreateAppearanceFrom(value, out var newAppearance))
                     return; // Ignore attempts to set an invalid appearance
 
-                // The dir does not get changed
-                var originalAppearance = AtomManager.MustGetAppearance(this);
-                newAppearance.Direction = originalAppearance.Direction;
+                // The dir does not get changed, except by or on a /mutable_appearance
+                if (!IsMutableAppearance && !GivesDirection(value))
+                    newAppearance.Direction = AtomManager.MustGetAppearance(this).Direction;
+
                 AtomManager.SetAtomAppearance(this, newAppearance);
                 newAppearance.Dispose();
                 break;

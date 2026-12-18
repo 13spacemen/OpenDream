@@ -555,12 +555,13 @@ public class DreamList : DreamObject, IDreamList {
         if (b.TryGetValueAsDreamList(out var bList)) {
             var values = bList.GetKeys();
             var valueCount = values.Count; // Some lists return a reference to their internal values list which could change with each loop
+            var keepAssociations = GetType() == typeof(DreamList); // contents, overlays and the like hold none
             for (int i = 0; i < valueCount; i++) {
                 var value = values[i];
 
                 Add(value); // Always add the value
 
-                if (bList._associativeValues?.TryGetValue(value, out var assocValue) is true) { // Ensure the associated value is correct
+                if (keepAssociations && bList._associativeValues?.TryGetValue(value, out var assocValue) is true) { // Ensure the associated value is correct
                     _associativeValues ??= new();
 
                     ref var slot = ref CollectionsMarshal.GetValueRefOrAddDefault(_associativeValues, value, out _);
@@ -746,8 +747,11 @@ internal sealed class DreamListVars(DreamObjectDefinition listDef, DreamObject d
     public override bool IsAssociative =>
         true; // We don't use the associative array but, yes, we behave like an associative list
 
+    private IEnumerable<string> ListedNames =>
+        DreamObject.GetVariableNames().Where(DreamObject.IsListedVar).Concat(DreamObject.ObjectDefinition.GlobalVariables.Keys);
+
     public override int GetLength() {
-        return DreamObject.GetVariableNames().Concat(DreamObject.ObjectDefinition.GlobalVariables.Keys).Count();
+        return ListedNames.Count();
     }
 
     public override List<DreamValue> GetKeys() {
@@ -755,7 +759,7 @@ internal sealed class DreamListVars(DreamObjectDefinition listDef, DreamObject d
     }
 
     public override IEnumerable<DreamValue> Enumerate() {
-        return DreamObject.GetVariableNames().Concat(DreamObject.ObjectDefinition.GlobalVariables.Keys).Select(name => new DreamValue(name));
+        return ListedNames.Select(name => new DreamValue(name));
     }
 
     public override bool ElementHasAssociation(DreamValue value) {
@@ -763,7 +767,7 @@ internal sealed class DreamListVars(DreamObjectDefinition listDef, DreamObject d
             return false;
         }
 
-        return DreamObject.HasVariable(varName);
+        return DreamObject.HasVariable(varName) && DreamObject.IsListedVar(varName);
     }
 
     public override bool ContainsKey(DreamValue value) {
@@ -772,7 +776,7 @@ internal sealed class DreamListVars(DreamObjectDefinition listDef, DreamObject d
 
     public override DreamValue GetElement(DreamValue key) {
         if (key.TryGetValueAsInteger(out int keyInteger)) {
-            return new DreamValue(DreamObject.GetVariableNames().ElementAt(keyInteger - 1)); //1-indexed
+            return new DreamValue(ListedNames.ElementAt(keyInteger - 1)); //1-indexed
         } else if (key.TryGetValueAsString(out var varName)) {
             if (DreamObject.TryGetVariable(varName, out var objectVar)) {
                 return objectVar;

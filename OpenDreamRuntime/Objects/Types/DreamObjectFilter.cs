@@ -16,9 +16,8 @@ public sealed class DreamObjectFilter(DreamObjectDefinition objectDefinition) : 
     protected override bool TryGetVar(string varName, out DreamValue value) {
         if (DreamFilterHelpers.TryGetVar(Filter, varName, ObjectTree, out value))
             return true;
-        if (varName is "vars" or "parent_type" or "tag")
-            return base.TryGetVar(varName, out value);
 
+        // Even vars, parent_type and tag, as in BYOND
         throw new DMException($"Cannot get value of undefined var \"{varName}\" on {Filter.FilterType} filter");
     }
 

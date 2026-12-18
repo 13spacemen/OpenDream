@@ -7,6 +7,34 @@ namespace DMCompiler.DM;
 
 internal class DMObjectTree(DMCompiler compiler) {
     public readonly List<DMObject> AllObjects = new();
+
+    private readonly Dictionary<string, bool> _readOnlyEverywhere = new();
+
+    /// <summary>
+    /// Whether every type that has this var has it read-only. BYOND checks this for <c>X:v = ...</c> when X's type
+    /// doesn't have the var: <c>locs</c> and <c>type</c> are constant there, <c>x</c> isn't, as a movable may change it.
+    /// Only asked for while building procs, once every type and var is defined.
+    /// </summary>
+    public bool IsReadOnlyEverywhere(string varName) {
+        if (_readOnlyEverywhere.TryGetValue(varName, out var readOnly))
+            return readOnly;
+
+        bool found = false;
+        readOnly = true;
+        foreach (var dmObject in AllObjects) {
+            if (!dmObject.Variables.TryGetValue(varName, out var variable) &&
+                !dmObject.InheritedVarTypes.TryGetValue(varName, out variable))
+                continue;
+
+            found = true;
+            if (!variable.ValType.IsReadOnly) {
+                readOnly = false;
+                break;
+            }
+        }
+
+        return _readOnlyEverywhere[varName] = found && readOnly;
+    }
     public readonly List<DMProc> AllProcs = new();
 
     //TODO: These don't belong in the object tree
@@ -68,6 +96,7 @@ internal class DMObjectTree(DMCompiler compiler) {
                 case "list":
                 case "alist":
                 case "vector":
+                case "pixloc":
                 case "savefile":
                 case "world":
                 case "callee":

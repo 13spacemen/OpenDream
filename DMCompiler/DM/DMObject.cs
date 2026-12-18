@@ -20,9 +20,10 @@ internal sealed class DMObject(DMCompiler compiler, int id, DreamPath path, DMOb
     public readonly Dictionary<string, DMVariable> VariableOverrides = new();
 
     /// <summary>
-    /// Inherited vars that DMStandard redeclares on this type with a narrower type, such as /turf's loc, which BYOND
-    /// types as /area. Only <see cref="GetVariable"/> reads these: they change what the compiler takes the var's type to
-    /// be, not its value, so they aren't part of the type's JSON.
+    /// Inherited vars that DMStandard redeclares on this type with a narrower type or other flags, such as /turf's loc,
+    /// which BYOND types as /area, or /mutable_appearance's loc, which only exists at runtime. Only
+    /// <see cref="GetVariable"/> reads these: they change what the compiler takes the var to be, not its value, so they
+    /// aren't part of the type's JSON.
     /// </summary>
     public readonly Dictionary<string, DMVariable> InheritedVarTypes = new();
     public readonly HashSet<string> TmpVariables = new();
@@ -50,26 +51,34 @@ internal sealed class DMObject(DMCompiler compiler, int id, DreamPath path, DMOb
     /// Note that this DOES NOT query our <see cref= "GlobalVariables" />. <br/>
     /// <see langword="TODO:"/> Make this (and other things) match the nomenclature of <see cref="HasLocalVariable"/>
     /// </remarks>
+    /// <summary>
+    /// The var of this name that code can use on this type. Null for a runtime-only var, which the compiler doesn't
+    /// know, as in BYOND.
+    /// </summary>
     public DMVariable? GetVariable(string name) {
-        if (Variables.TryGetValue(name, out var variable))
-            return variable;
-        if (VariableOverrides.TryGetValue(name, out variable))
-             return variable;
-        if (InheritedVarTypes.TryGetValue(name, out variable))
-            return variable;
+        if (Variables.TryGetValue(name, out var variable) || VariableOverrides.TryGetValue(name, out variable) ||
+            InheritedVarTypes.TryGetValue(name, out variable))
+            return variable.ValType.IsRuntimeOnly ? null : variable;
 
         return Parent?.GetVariable(name);
     }
 
     /// <summary>
     /// Does a recursive search through self and parents to check if we already contain this variable, as a NON-STATIC VALUE!
+    /// A runtime-only var doesn't count, see <see cref="GetVariable"/>.
     /// </summary>
     public bool HasLocalVariable(string name) {
-        if (Variables.ContainsKey(name))
-            return true;
+        if (Variables.TryGetValue(name, out var variable) || InheritedVarTypes.TryGetValue(name, out variable))
+            return !variable.ValType.IsRuntimeOnly;
         if (Parent == null)
             return false;
         return Parent.HasLocalVariable(name);
+    }
+
+    /// <summary>Whether this type or a parent declares a var of this name, runtime-only or not</summary>
+    public bool DeclaresVariable(string name) {
+        return Variables.ContainsKey(name) || InheritedVarTypes.ContainsKey(name) ||
+               (Parent?.DeclaresVariable(name) ?? false);
     }
 
     /// <summary> Similar to <see cref="HasLocalVariable"/>, just checks our globals/statics instead. </summary>

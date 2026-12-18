@@ -3,6 +3,9 @@
 /alist
 	var/len
 	var/const/type = /alist
+	var/tmp/parent_type as opendream_readonly
+	var/tmp/list/vars as opendream_readonly
+	var/tag
 
 	// The only difference from /list's definition as far as I can tell
 	// It takes an arglist of key/value pairs instead of a size arg

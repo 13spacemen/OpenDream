@@ -69,6 +69,9 @@ public sealed class DreamObjectCallee(DreamObjectDefinition objectDefinition) : 
             case "type":
                 value = new(ObjectDefinition.TreeEntry);
                 return true;
+            case "invisibility":
+                value = new(0);
+                return true;
 
             default:
                 // Do not call base.TryGetVar(), those base vars do not exist here

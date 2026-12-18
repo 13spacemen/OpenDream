@@ -1,10 +1,10 @@
 ﻿/datum
-	var/tmp/type as opendream_compiletimereadonly
-	var/tmp/parent_type
+	var/tmp/type as opendream_compiletimereadonly|opendream_readonly
+	var/tmp/parent_type as opendream_readonly
 
-	var/tmp/list/vars as opendream_compiletimereadonly
+	var/tmp/list/vars as opendream_compiletimereadonly|opendream_readonly
 
-	var/tag
+	var/tag as opendream_nocompiletimeset
 
 	proc/New()
 	proc/Del()

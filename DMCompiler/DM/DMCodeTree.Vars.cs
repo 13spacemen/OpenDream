@@ -110,6 +110,9 @@ internal partial class DMCodeTree {
             if (!compiler.DMObjectTree.TryGetDMObject(owner, out var dmObject))
                 return false;
 
+            if (!IsStatic && varDef.Location.InDMStandard)
+                compiler.DMCodeTree._builtinVars[(dmObject.Path, VarName)] = varDef.ValType.IsRuntimeOnly;
+
             if (CheckCantDefine(compiler, dmObject)) {
                 _defined = true;
                 return true;
@@ -136,6 +139,8 @@ internal partial class DMCodeTree {
 
             dmObject.AddGlobalVariable(global, globalId);
             _defined = true;
+            if (!varDef.Location.InDMStandard)
+                compiler.DMCodeTree._userVars.Add((dmObject, VarName, varDef.Location));
 
             if (value.TryAsConstant(compiler, out var constant)) {
                 global.Value = constant;
@@ -163,6 +168,8 @@ internal partial class DMCodeTree {
             var variable = new DMVariable(varDef.Type, VarName, false, varDef.IsConst, varDef.IsFinal, varDef.IsTmp, varDef.ValType);
             dmObject.AddVariable(variable);
             _defined = true;
+            if (!varDef.Location.InDMStandard)
+                compiler.DMCodeTree._userVars.Add((dmObject, VarName, varDef.Location));
 
             return TrySetVariableValue(compiler, dmObject, variable, value, false);
         }
@@ -191,20 +198,27 @@ internal partial class DMCodeTree {
                 compiler.Emit(WarningCode.InvalidVarDefinition, varDef.Location,
                     $"Duplicate definition of static var \"{VarName}\"");
                 return true;
+            } else if (!IsStatic && varDef.Location.InDMStandard && dmObject.DeclaresVariable(VarName)) {
+                // DMStandard may redeclare an inherited var with a narrower type, like /turf's loc being an /area,
+                // or with other flags, like /mutable_appearance's loc only existing at runtime
+                if (!dmObject.Variables.ContainsKey(VarName))
+                    RedeclareInheritedVar(compiler, dmObject);
+
+                return true;
             } else if (dmObject.HasLocalVariable(VarName)) {
-                if (varDef.Location.InDMStandard) {
-                    // DMStandard may redeclare an inherited var with a narrower type, like /turf's loc being an /area
-                    if (varDef.Type is { } narrowerType && !dmObject.Variables.ContainsKey(VarName))
-                        NarrowInheritedVar(compiler, dmObject, narrowerType);
-                } else {
-                    var variable = dmObject.GetVariable(VarName);
-                    if(variable!.Value is not null)
-                        compiler.Emit(WarningCode.InvalidVarDefinition, varDef.Location,
-                        $"Duplicate definition of var \"{VarName}\". Previous definition at {variable.Value.Location}");
-                    else
-                        compiler.Emit(WarningCode.InvalidVarDefinition, varDef.Location,
-                        $"Duplicate definition of var \"{VarName}\"");
+                if (BuiltinVarOwner(compiler, dmObject) is { } builtinOwner) {
+                    compiler.Emit(WarningCode.BuiltinVarRedefinition, varDef.Location,
+                        $"Cannot redefine built-in var \"{VarName}\" of {builtinOwner}");
+                    return true;
                 }
+
+                var variable = dmObject.GetVariable(VarName);
+                if(variable!.Value is not null)
+                    compiler.Emit(WarningCode.InvalidVarDefinition, varDef.Location,
+                    $"Duplicate definition of var \"{VarName}\". Previous definition at {variable.Value.Location}");
+                else
+                    compiler.Emit(WarningCode.InvalidVarDefinition, varDef.Location,
+                    $"Duplicate definition of var \"{VarName}\"");
 
                 return true;
             } else if (IsStatic && VarName == "vars" && dmObject == compiler.DMObjectTree.Root) {
@@ -215,9 +229,23 @@ internal partial class DMCodeTree {
             return false;
         }
 
-        private void NarrowInheritedVar(DMCompiler compiler, DMObject dmObject, DreamPath narrowerType) {
-            var inherited = dmObject.GetVariable(VarName)!;
-            if (inherited.Type is { } inheritedType &&
+        /// <summary>The type DMStandard declares this var on, if this type has it from DMStandard</summary>
+        private DreamPath? BuiltinVarOwner(DMCompiler compiler, DMObject dmObject) {
+            for (DMObject? type = dmObject; type != null; type = type.Parent) {
+                if (compiler.DMCodeTree._builtinVars.TryGetValue((type.Path, VarName), out var runtimeOnly))
+                    return runtimeOnly ? null : type.Path;
+            }
+
+            return null;
+        }
+
+        /// <summary>
+        /// Gives an inherited var this declaration's flags on this type and its subtypes, and its type if it has one,
+        /// which must be a subtype of the inherited var's
+        /// </summary>
+        private void RedeclareInheritedVar(DMCompiler compiler, DMObject dmObject) {
+            var inherited = InheritedDeclaration(dmObject.Parent!);
+            if (varDef.Type is { } narrowerType && inherited.Type is { } inheritedType && narrowerType != inheritedType &&
                 (!compiler.DMObjectTree.TryGetDMObject(narrowerType, out var narrowerObject) ||
                  !narrowerObject.IsSubtypeOf(inheritedType))) {
                 compiler.Emit(WarningCode.InvalidVarDefinition, varDef.Location,
@@ -225,14 +253,33 @@ internal partial class DMCodeTree {
                 return;
             }
 
-            dmObject.InheritedVarTypes[VarName] = new DMVariable(inherited) { Type = narrowerType };
+            dmObject.InheritedVarTypes[VarName] = new DMVariable(inherited) {
+                Type = varDef.Type ?? inherited.Type,
+                ValType = varDef.ValType
+            };
+        }
+
+        /// <summary>The nearest declaration of this var, runtime-only or not</summary>
+        private DMVariable InheritedDeclaration(DMObject type) {
+            for (DMObject? t = type; t != null; t = t.Parent) {
+                if (t.InheritedVarTypes.TryGetValue(VarName, out var variable) || t.Variables.TryGetValue(VarName, out variable))
+                    return variable;
+            }
+
+            throw new InvalidOperationException($"{type.Path} doesn't declare {VarName}");
         }
     }
 
     private class ObjectVarOverrideNode(DreamPath owner, DMASTObjectVarOverride varOverride) : VarNode {
         private string VarName => varOverride.VarName;
 
+        /// <summary>Whether the type lacked the var on the last pass, which is an error if it still does at the end</summary>
+        public bool IsUndefined { get; private set; }
+
+        public DMASTObjectVarOverride Override => varOverride;
+
         private bool _finished;
+        private bool _valueChecked;
 
         public override bool TryDefineVar(DMCompiler compiler, int pass) {
             if (_finished)
@@ -243,6 +290,7 @@ internal partial class DMCodeTree {
             DMVariable? variable = null;
             if (dmObject.HasLocalVariable(VarName)) {
                 variable = dmObject.GetVariable(VarName);
+                IsUndefined = false;
             } else if (dmObject.HasGlobalVariable(VarName)) {
                 compiler.Emit(WarningCode.StaticOverride, varOverride.Location,
                     $"var \"{VarName}\" cannot be overridden - it is a global var");
@@ -251,6 +299,7 @@ internal partial class DMCodeTree {
             }
 
             if (variable == null) {
+                IsUndefined = true; // For now: it may yet be defined on a later pass
                 return false;
             } else if (variable.IsConst) {
                 compiler.Emit(WarningCode.WriteToConstant, varOverride.Location,
@@ -267,6 +316,13 @@ internal partial class DMCodeTree {
                     $"Var \"{VarName}\" is a native read-only value which cannot be modified");
                 _finished = true;
                 return true;
+            } else if (!varOverride.Location.InDMStandard && (variable.ValType.IsNoCompileTimeSet ||
+                       // BYOND lets a subtype of /client set these, but not /client itself
+                       (dmObject.Path == DreamPath.Client && VarName is "key" or "mob"))) {
+                compiler.Emit(WarningCode.ReadOnlyBuiltinVar, varOverride.Location,
+                    $"Var \"{VarName}\" may not be set at compile-time");
+                _finished = true;
+                return true;
             }
 
             variable = new DMVariable(variable);
@@ -274,9 +330,12 @@ internal partial class DMCodeTree {
             if (!TryBuildValue(new(compiler, dmObject, null), varOverride.Value, variable.Type, ScopeMode.Normal, out var value))
                 return false;
 
-            if (VarName == "tag" && dmObject.IsSubtypeOf(DreamPath.Datum) && !compiler.Settings.NoStandard)
-                compiler.Emit(WarningCode.InvalidOverride, varOverride.Location,
-                    "var \"tag\" cannot be set to a value at compile-time");
+            if (!_valueChecked && !varOverride.Location.InDMStandard && !compiler.Settings.NoStandard) {
+                _valueChecked = true; // This may run again on a later pass
+                if (BuiltinVarValues.Check(compiler, dmObject, VarName, value) is { } valueError)
+                    compiler.Emit(WarningCode.InvalidBuiltinVarValue, varOverride.Location,
+                        $"{dmObject.Path}.{VarName}: {valueError}");
+            }
 
             dmObject.VariableOverrides[variable.Name] = variable;
             _finished = TrySetVariableValue(compiler, dmObject, variable, value, true);
@@ -342,17 +401,18 @@ internal partial class DMCodeTree {
 
         // parent_type is not an actual var override, and must be applied as soon as the object is created
         if (varOverride.VarName == "parent_type") {
+            if (varOverride.Value is not DMASTConstantPath parentType) {
+                _compiler.Emit(WarningCode.BadExpression, varOverride.Value.Location, "Expected a constant path");
+                return;
+            }
+
             if (_parentTypes.ContainsKey(owner)) {
                 _compiler.Emit(WarningCode.InvalidOverride, varOverride.Location,
                     $"{owner} already has its parent_type set. This override is ignored.");
                 return;
             }
 
-            if (varOverride.Value is not DMASTConstantPath parentType) {
-                _compiler.Emit(WarningCode.BadExpression, varOverride.Value.Location, "Expected a constant path");
-                return;
-            }
-
+            CheckParentType(parentType.Value.Path, varOverride.Location);
             _parentTypes.Add(owner, parentType.Value.Path);
             return;
         }

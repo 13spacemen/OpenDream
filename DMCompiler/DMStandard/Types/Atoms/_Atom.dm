@@ -7,18 +7,17 @@
 	var/suffix = null as opendream_unimplemented
 
 	// The initialization/usage of these lists is handled internally by the runtime
-	var/tmp/list/verbs = null
+	var/tmp/list/verbs = null as opendream_nocompiletimeset
 	var/list/contents = null
 	var/list/overlays = null
 	var/list/underlays = null
-	var/tmp/list/vis_locs = null as opendream_unimplemented
-	var/list/vis_contents = null
 
-	var/tmp/atom/loc
+	// Areas can't change their loc and coordinates, nor turfs, see /atom/movable
+	var/tmp/atom/loc as opendream_readonly|opendream_nocompiletimeset
 	var/dir = SOUTH
-	var/tmp/x = 0
-	var/tmp/y = 0
-	var/tmp/z = 0
+	var/tmp/x = 0 as opendream_readonly|opendream_nocompiletimeset
+	var/tmp/y = 0 as opendream_readonly|opendream_nocompiletimeset
+	var/tmp/z = 0 as opendream_readonly|opendream_nocompiletimeset
 	var/pixel_x = 0
 	var/pixel_y = 0
 	var/pixel_z = 0
@@ -47,22 +46,25 @@
 	var/maptext = null
 
 	var/list/filters = null
-	var/appearance
+	var/appearance as opendream_nocompiletimeset
 	var/appearance_flags = 0
 	var/maptext_width = 32
 	var/maptext_height = 32 
 	var/maptext_x = 0
 	var/maptext_y = 0
-	var/step_x as opendream_unimplemented
-	var/step_y as opendream_unimplemented
 	var/render_source
 	var/tmp/mouse_drag_pointer 
 	var/tmp/mouse_drop_pointer = MOUSE_ACTIVE_POINTER
 	var/tmp/mouse_over_pointer
 	var/mouse_drop_zone = FALSE
 	var/render_target
-	var/vis_flags
-	var/pixloc/pixloc as opendream_unimplemented
+	var/pixloc/pixloc as opendream_unimplemented|opendream_readonly|opendream_nocompiletimeset
+	var/override = 0 as opendream_unimplemented
+
+	// Every atom has these at runtime, but BYOND's compiler only knows a movable's animate_movement and screen_loc
+	var/animate_movement = 1 as opendream_unimplemented|opendream_runtimeonly
+	var/screen_loc as opendream_runtimeonly
+	var/visibility = 1 as opendream_unimplemented|opendream_runtimeonly
 
 	proc/Click(location, control, params)
 	proc/DblClick(location, control, params)

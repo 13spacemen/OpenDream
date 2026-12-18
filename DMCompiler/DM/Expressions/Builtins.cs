@@ -465,6 +465,9 @@ internal sealed class List : DMExpression {
     public override bool PathIsFuzzy => true;
     public override DMComplexValueType ValType => DreamPath.List;
 
+    /// <summary>How many values the list has</summary>
+    public int Count => _values.Length;
+
     public List(Location location, (DMExpression? Key, DMExpression Value)[] values) : base(location) {
         _values = values;
 
@@ -535,6 +538,9 @@ internal sealed class List : DMExpression {
 internal sealed class AList(Location location, (DMExpression Key, DMExpression Value)[] values) : DMExpression(location) {
     public override bool PathIsFuzzy => true;
     public override DMComplexValueType ValType => DreamPath.AList;
+
+    /// <summary>How many values the list has</summary>
+    public int Count => values.Length;
 
     public override void EmitPushValue(ExpressionContext ctx) {
         foreach (var value in values) {

@@ -30,7 +30,10 @@ internal class Dereference : LValue {
         public required string Identifier { get; init; }
     }
 
-    public sealed class FieldOperation : NamedOperation;
+    public sealed class FieldOperation : NamedOperation {
+        /// <summary>Whether the field is a built-in var that procs can't assign to</summary>
+        public bool ReadOnly { get; init; }
+    }
 
     public sealed class IndexOperation : Operation {
         /// <summary>
@@ -53,6 +56,9 @@ internal class Dereference : LValue {
 
     private readonly DMExpression _expression;
     private readonly Operation[] _operations;
+
+    public override string? ReadOnlyVarName =>
+        _operations[^1] is FieldOperation { ReadOnly: true } readOnlyField ? readOnlyField.Identifier : null;
 
     /// <summary>
     /// The AST node this was built from, which <see cref="DMProc.StashedDereferenceBase"/> and

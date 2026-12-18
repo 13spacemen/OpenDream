@@ -3,7 +3,7 @@
 
 	//note these values also need to be set in MutableAppearance.cs
 	var/alpha = 255
-	var/appearance
+	var/appearance as opendream_nocompiletimeset
 	var/appearance_flags = 0
 	var/blend_mode = 0
 	var/color = null
@@ -27,7 +27,7 @@
 	var/mouse_drop_pointer = 1 
 	var/mouse_drop_zone = 0 
 	var/mouse_opacity = 1
-	var/name = "image"
+	var/name = null
 	var/opacity = 0 as opendream_unimplemented
 	var/list/overlays = null
 	var/override = 0
@@ -35,30 +35,31 @@
 	var/pixel_x = 0
 	var/pixel_y = 0
 	var/pixel_w = 0
+	var/icon_w = 0 as opendream_unimplemented
+	var/icon_z = 0 as opendream_unimplemented
 	var/pixel_z = 0
 	var/plane = FLOAT_PLANE
 	var/render_source
 	var/render_target
 	var/suffix as opendream_unimplemented
-	var/text = "i" as opendream_unimplemented
+	var/text = null as opendream_unimplemented
 	var/matrix/transform
 	var/list/underlays = null
-	var/list/verbs as opendream_unimplemented
-	var/visibility = 1 as opendream_unimplemented
-	var/vis_flags = 0
+	var/list/verbs as opendream_unimplemented|opendream_nocompiletimeset
+	var/visibility = 1 as opendream_unimplemented|opendream_runtimeonly
 
-	var/bound_width as opendream_unimplemented
-	var/bound_height as opendream_unimplemented
-	var/x
-	var/y
-	var/z
+	var/x = 0 as opendream_nocompiletimeset
+	var/y = 0 as opendream_nocompiletimeset
+	var/z = 0 as opendream_nocompiletimeset
 	var/list/vis_contents
 
 	var/dir
 	var/icon
 	var/icon_state
 
-	var/atom/loc
+	var/atom/loc as opendream_nocompiletimeset
+	var/animate_movement = 1 as opendream_unimplemented
+	var/screen_loc as opendream_unimplemented
 
 	// The ref does not mention the pixel_x and pixel_y args...
 	New(icon, loc, icon_state, layer, dir, pixel_x, pixel_y)

@@ -2915,6 +2915,9 @@ namespace DMCompiler.Compiler.DM {
                 case "opendream_unsupported": return DMValueType.Unsupported;
                 case "opendream_compiletimereadonly": return DMValueType.CompiletimeReadonly;
                 case "opendream_noconstfold": return DMValueType.NoConstFold;
+                case "opendream_readonly": return DMValueType.ReadOnly;
+                case "opendream_nocompiletimeset": return DMValueType.NoCompileTimeSet;
+                case "opendream_runtimeonly": return DMValueType.RuntimeOnly;
                 default:
                     Emit(WarningCode.BadToken, typeToken.Location, $"Invalid value type '{typeToken.Text}'");
                     return 0;

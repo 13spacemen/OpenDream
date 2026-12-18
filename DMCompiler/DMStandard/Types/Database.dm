@@ -1,5 +1,6 @@
 /database
 	parent_type = /datum
+	var/_binobj as opendream_unimplemented
 	proc/Close()
 	proc/Error()
 	proc/ErrorMsg()
@@ -7,7 +8,7 @@
 	proc/Open(filename)
 
 /database/query
-	var/_binobj as opendream_unimplemented
+	var/database/database as opendream_unimplemented
 	proc/Add(text, ...)
 	proc/Clear()
 	Close()

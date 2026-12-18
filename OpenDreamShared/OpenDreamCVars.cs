@@ -61,8 +61,8 @@ public abstract class OpenDreamCVars {
     /// Not BYOND behaviour: draw the map through a tilted perspective camera. Opaque atoms (walls, closed doors) become
     /// boxes, objects and mobs stand up as cards facing the camera, and everything else lies on the ground.
     /// Toggled with the "view3d" console command or the ".view3d on|off" client command, which also turns the camera
-    /// (".view3d cw|ccw|follow"), or with the verbs in opendream.view3d_verb_category. A lobby still shows in 2D
-    /// (opendream.view3d_lobby_verbs).
+    /// (".view3d cw|ccw|follow"), with the verbs in opendream.view3d_verb_category, or with the \ key. A lobby still
+    /// shows in 2D (opendream.view3d_lobby_verbs).
     /// </summary>
     public static readonly CVarDef<bool> View3D =
         CVarDef.Create("opendream.view3d", false, CVar.CLIENTONLY);

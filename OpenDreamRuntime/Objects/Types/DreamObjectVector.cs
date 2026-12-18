@@ -43,7 +43,7 @@ public sealed class DreamObjectVector(DreamObjectDefinition definition) : DreamO
         if (arg1.TryGetValueAsFloat(out var x) && args.Count is 2 or 3) { // X, Y, optionally Z
             X = x;
             Y = args.GetArgument(1).UnsafeGetValueAsFloat();
-            if (args.Count == 3) {
+            if (args.Count == 3 && !args.GetArgument(2).IsNull) { // vector(x, y) passes a null z
                 Is3D = true;
                 Z = args.GetArgument(2).UnsafeGetValueAsFloat();
             }
@@ -226,10 +226,10 @@ public sealed class DreamObjectVector(DreamObjectDefinition definition) : DreamO
 
     public override DreamValue OperatorAppend(DreamValue b) {
         if (b.TryGetValueAsDreamObject<DreamObjectVector>(out var right)) {
+            Is3D = Is3D || right.Is3D; // Before Z, which a 2D vector ignores
             X += right.X;
             Y += right.Y;
             Z += right.Z;
-            Is3D = Is3D || right.Is3D;
 
             IncRef();
             return new DreamValue(this);
@@ -240,10 +240,10 @@ public sealed class DreamObjectVector(DreamObjectDefinition definition) : DreamO
 
     public override DreamValue OperatorRemove(DreamValue b) {
         if (b.TryGetValueAsDreamObject<DreamObjectVector>(out var right)) {
+            Is3D = Is3D || right.Is3D; // Before Z, which a 2D vector ignores
             X -= right.X;
             Y -= right.Y;
             Z -= right.Z;
-            Is3D = Is3D || right.Is3D;
 
             IncRef();
             return new DreamValue(this);
@@ -304,6 +304,9 @@ public sealed class DreamObjectVector(DreamObjectDefinition definition) : DreamO
                 Y = value.UnsafeGetValueAsFloat();
                 break;
             case "z":
+                if (!Is3D)
+                    throw new DMException("cannot write to vector/var/z");
+
                 Z = value.UnsafeGetValueAsFloat();
                 break;
             default:

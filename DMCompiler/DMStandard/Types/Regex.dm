@@ -2,6 +2,7 @@
 	parent_type = /datum
 
 	var/flags
+	var/_binobj as opendream_unimplemented
 	var/list/group
 	var/index
 	var/match

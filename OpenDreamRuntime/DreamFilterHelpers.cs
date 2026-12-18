@@ -133,6 +133,9 @@ public static class DreamFilterHelpers {
 
         if (fieldType == typeof(int)) {
             if (varName == "icon") {
+                if (value.IsNull) // No icon
+                    return 0;
+
                 var resourceManager = IoCManager.Resolve<DreamResourceManager>();
                 if (!resourceManager.TryLoadIcon(value, out var icon))
                     throw new Exception($"Value {value} is not a valid IconResource type");
@@ -156,6 +159,8 @@ public static class DreamFilterHelpers {
         if (fieldType == typeof(string)) {
             if (value.TryGetValueAsString(out var stringValue))
                 return stringValue;
+            if (value.IsNull)
+                return string.Empty;
 
             throw new Exception($"Value {value} is not a string");
         }
@@ -168,6 +173,8 @@ public static class DreamFilterHelpers {
         }
 
         if (fieldType == typeof(ColorMatrix)) {
+            if (value.IsNull)
+                return ColorMatrix.Identity;
             if (value.TryGetValueAsString(out var maybeColorString)) {
                 if (ColorHelpers.TryParseColor(maybeColorString, out Color basicColor))
                     return new ColorMatrix(basicColor);

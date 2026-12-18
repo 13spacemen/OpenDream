@@ -1,11 +1,11 @@
 ﻿/mob
 	parent_type = /atom/movable
 
-	var/client/client
+	var/client/client as opendream_nocompiletimeset
 	var/key as text|null
-	var/tmp/ckey as text|null
+	var/tmp/ckey as text|null|opendream_nocompiletimeset
 
-	var/tmp/list/group as opendream_unimplemented
+	var/tmp/list/group as opendream_unimplemented|opendream_nocompiletimeset
 
 	var/see_invisible = 0
 	var/see_infrared = 0 as opendream_unimplemented

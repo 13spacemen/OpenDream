@@ -1,9 +1,23 @@
 ﻿/atom/movable
+	layer = OBJ_LAYER
+	// Unlike an area's or a turf's, these can change
+	var/tmp/atom/loc as opendream_nocompiletimeset
+	var/tmp/x as opendream_nocompiletimeset
+	var/tmp/y as opendream_nocompiletimeset
+	var/tmp/z as opendream_nocompiletimeset
+	var/pixloc/pixloc as opendream_unimplemented|opendream_nocompiletimeset
 	var/screen_loc
 
 	var/animate_movement = FORWARD_STEPS as opendream_unimplemented
-	var/list/locs = null
+	var/list/locs = null as opendream_readonly|opendream_nocompiletimeset
 	var/glide_size = 0
+	var/pixel_step_size = 0 as opendream_unimplemented
+	var/step_x = 0 as opendream_unimplemented
+	var/step_y = 0 as opendream_unimplemented
+	// Turfs and movables have these, areas don't
+	var/tmp/list/vis_locs = null as opendream_unimplemented|opendream_nocompiletimeset
+	var/list/vis_contents = null
+	var/vis_flags = 0
 	var/step_size as opendream_unimplemented
 	var/tmp/bound_x as opendream_unimplemented
 	var/tmp/bound_y as opendream_unimplemented
@@ -11,7 +25,7 @@
 	var/tmp/bound_height as opendream_unimplemented
 
 	//Undocumented var. "[x],[y]" or "[x],[y] to [x2],[y2]" based on bound_* vars
-	var/bounds as opendream_unimplemented
+	var/bounds = "32,32" as opendream_unimplemented
 
 	var/particles/particles 
 

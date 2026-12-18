@@ -1,4 +1,5 @@
 /vector
+	var/const/type = /vector
 	var/len = null as num|null
 	var/size = null as num|null
 	var/x = 0 as num

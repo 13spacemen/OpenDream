@@ -132,8 +132,20 @@ public sealed partial class DreamObjectWorld : DreamObject {
             _server.Shutdown("world was deleted");
     }
 
+    public override bool IsListedVar(string varName) => varName is not ("cache_lifespan" or "channel" or "executor"
+        or "key" or "map_cpu" or "movement_mode" or "process" or "timezone" or "vars");
+
     protected override bool TryGetVar(string varName, out DreamValue value) {
         switch (varName) {
+            // The world isn't a datum, as in BYOND
+            case "type":
+            case "parent_type":
+            case "tag":
+                throw new DMException($"undefined variable world/var/{varName}");
+            // Write-only, as in BYOND
+            case "cache_lifespan":
+            case "executor":
+                throw new DMException($"Cannot read from world.{varName}.");
             case "log":
                 value = (Log != null) ? new(Log) : DreamValue.Null;
                 return true;
@@ -143,7 +155,6 @@ public sealed partial class DreamObjectWorld : DreamObject {
                 value = _params;
                 return true;
 
-            case "status":
             case "name":
                 value = new(string.Empty); // TODO
                 return true;
@@ -281,6 +292,8 @@ public sealed partial class DreamObjectWorld : DreamObject {
             case "status":
             case "version":
             case "visibility":
+            case "channel":
+            case "key":
                 // Set it in the var dictionary, so reading at least gives the same value
                 base.SetVar(varName, value);
                 break;
@@ -290,6 +303,7 @@ public sealed partial class DreamObjectWorld : DreamObject {
                 break;
 
             case "time": // Doesn't error, but doesn't affect its value either
+            case "address":
                 break;
 
             case "params":
