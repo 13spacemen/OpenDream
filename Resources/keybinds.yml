@@ -163,13 +163,6 @@ binds: # These are all the current engine keybinds.
   key: BackSpace
   canRepeat: true
   priority: 1 # ensures that it hooks before a macro binding can interfere
-- function: TextWordBackspace
-  type: State
-  key: BackSpace
-  mod1: Control
-  canRepeat: true
-  allowSubCombs: true
-  priority: 1
 - function: TextSubmit
   type: State
   key: Return
@@ -230,12 +223,6 @@ binds: # These are all the current engine keybinds.
   key: Up
   priority: 1
   canRepeat: true
-- function: TextWordDelete
-  type: State
-  key: Delete
-  mod1: Control
-  canRepeat: true
-  allowSubCombs: true
 - function: TextDelete
   type: State
   key: Delete

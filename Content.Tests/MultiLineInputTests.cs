@@ -92,6 +92,8 @@ public sealed class MultiLineInputTests : ContentUnitTest {
 
     /// <summary>
     /// The engine's text boxes only do what keybinds.yml has a key for. Without TextNewline, Enter did nothing in a multi-line one.
+    /// Ctrl+Backspace and Ctrl+Delete stay unbound and delete one character: the engine's TextWordBackspace does nothing at the
+    /// end of a multi-line box's text.
     /// </summary>
     [Test]
     public void EveryTextKeyFunctionIsBound() {
@@ -103,7 +105,7 @@ public sealed class MultiLineInputTests : ContentUnitTest {
         var bound = new Regex(@"- function: (\w+)").Matches(keybinds).Select(match => match.Groups[1].Value).ToHashSet();
         var textFunctions = typeof(EngineKeyFunctions).GetFields(BindingFlags.Public | BindingFlags.Static)
             .Select(field => ((BoundKeyFunction)field.GetValue(null)!).FunctionName)
-            .Where(function => function.StartsWith("Text"))
+            .Where(function => function.StartsWith("Text") && function is not ("TextWordBackspace" or "TextWordDelete"))
             .ToList();
 
         Assert.That(textFunctions, Is.Not.Empty);
