@@ -212,7 +212,7 @@ internal sealed class DreamIcon(RenderTargetPool renderTargetPool, IDreamInterfa
         if (gameTiming.CurTime > call.Time)
             time -= gameTiming.CurTime - call.Time;
 
-        var loading = new LoadingAnimateCall { Call = call with { Time = time } };
+        var loading = new LoadingAnimateCall { Call = call, Time = time };
         _loadingAnimations.Enqueue(loading);
 
         appearanceSystem.LoadAppearance(call.StartAppearanceId, start => {
@@ -238,7 +238,7 @@ internal sealed class DreamIcon(RenderTargetPool renderTargetPool, IDreamInterfa
             _loadingAnimations.Dequeue();
 
             _animations ??= new();
-            _animations.Start(start, end, next.Call);
+            _animations.Start(start, end, next.Call, next.Time);
             _animatedAppearance = null;
         }
     }
@@ -446,6 +446,7 @@ internal sealed class DreamIcon(RenderTargetPool renderTargetPool, IDreamInterfa
 
     private sealed class LoadingAnimateCall {
         public AnimateCall Call;
+        public TimeSpan Time;
         public ImmutableAppearance? Start, End;
     }
 }

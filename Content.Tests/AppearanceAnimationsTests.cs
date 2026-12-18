@@ -94,6 +94,37 @@ public sealed class AppearanceAnimationsTests {
     }
 
     [Test]
+    public void SeveralInOneTick() {
+        Animate(0, 100, a => a.PixelOffset = new(260, 0));
+        Set(a => a.PixelOffset = new(100, 0));
+        Animate(0, 50, a => a.Color = Color.Red);
+        AssertPixelX(0, 0);
+        AssertPixelX(25, 50);
+
+        SetUp();
+        Animate(0, 100, a => a.PixelOffset = new(260, 0));
+        Animate(0, 50, a => a.PixelOffset = new(130, 0), AnimationFlags.AnimationParallel);
+        Animate(0, 50, a => a.Color = Color.Red);
+        AssertPixelX(0, 260);
+        AssertPixelX(25, 195);
+
+        SetUp();
+        Animate(0, 100, a => a.PixelOffset = new(260, 0));
+        Animate(0, 30, a => a.PixelOffset = new(0, 0), delay: 40);
+        Animate(0, 20, a => a.Color = Color.Red);
+        AssertPixelX(0, 260);
+        AssertPixelX(10, 130);
+
+        // What's from an earlier tick does show
+        SetUp();
+        Animate(0, 100, a => a.PixelOffset = new(260, 0));
+        Animate(40, 40, a => a.Color = Color.Red, AnimationFlags.AnimationParallel);
+        Animate(40, 50, a => a.PixelOffset = new(0, 0));
+        AssertPixelX(40, 104);
+        AssertPixelX(65, 52);
+    }
+
+    [Test]
     public void ReplacedAfterDelay() {
         Animate(0, 100, a => a.PixelOffset = new(260, 0));
         Animate(40, 20, a => a.PixelOffset = new(0, 0), delay: 20);
@@ -269,7 +300,7 @@ public sealed class AppearanceAnimationsTests {
             Delay = Deciseconds(delay),
             Chained = chained,
             Restart = restart
-        });
+        }, Deciseconds(time));
     }
 
     /// <summary>DM sets vars</summary>

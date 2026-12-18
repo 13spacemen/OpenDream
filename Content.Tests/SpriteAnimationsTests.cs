@@ -91,16 +91,10 @@ public sealed class SpriteAnimationsTests {
     }
 
     [Test]
-    public void SeveralInOneTickHaveTheSameStart() {
+    public void ChangedBetweenTwoInOneTick() {
         Animate(0, 6);
         Animate(0, 5, start: ChangedAppearance);
-        Animate(0, 4);
-        Assert.That(Last.StartAppearanceId, Is.EqualTo(1));
-        Assert.That(Last.Restart, Is.True);
-
-        Animate(0, 4, delay: 1); // Comes after them
-        Assert.That(Last.StartAppearanceId, Is.EqualTo(4));
-        Assert.That(Last.Restart, Is.False);
+        Assert.That(Last.Restart, Is.False); // Clients work out where this goes from
     }
 
     [Test]

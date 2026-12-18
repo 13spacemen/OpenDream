@@ -41,12 +41,6 @@ public sealed class SpriteAnimations {
         var isChangedSince = !isLastOver && !isSameTick && !start.Equals(_last!.Calls[^1].End);
         call = call with { Chained = false, Restart = isLastOver || isChangedSince };
         if (!call.IsParallel) {
-            // Of several in one tick, each has the same start as the one before it
-            if (call is { EndsOthersNow: false, Delay.Ticks: <= 0 } && !isLastOver && _last!.Calls[0] is var replaced && replaced.Call.Time == call.Time) {
-                call = call with { StartAppearanceId = replaced.Call.StartAppearanceId, Restart = true };
-                start = replaced.Start;
-            }
-
             foreach (var sequence in _sequences) {
                 if (sequence.ReplacedAt > call.ReplacesOthersAt)
                     sequence.ReplacedAt = call.ReplacesOthersAt;

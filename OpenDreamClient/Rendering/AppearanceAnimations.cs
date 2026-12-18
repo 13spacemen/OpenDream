@@ -31,8 +31,9 @@ public sealed class AppearanceAnimations {
     /// </summary>
     /// <param name="start">The call's start appearance</param>
     /// <param name="end">The call's end appearance</param>
-    /// <param name="call">How to play it. Its time is in the same terms as that of <see cref="Apply(ImmutableAppearance, TimeSpan)"/>.</param>
-    public void Start(ImmutableAppearance start, ImmutableAppearance end, in AnimateCall call) {
+    /// <param name="call">How to play it</param>
+    /// <param name="now">When the call was made. Unlike the call's own time, this is in the same terms as that of <see cref="Apply(ImmutableAppearance, TimeSpan)"/>.</param>
+    public void Start(ImmutableAppearance start, ImmutableAppearance end, in AnimateCall call, TimeSpan now) {
         var step = new Step(end, call.Duration, call.Easing, call.IsLinearTransform);
 
         if (call.EndsOthersNow) {
@@ -45,15 +46,26 @@ public sealed class AppearanceAnimations {
             return;
         }
 
-        var sequence = new Sequence(start, step, call.Begin, call.Loop);
+        var sequence = new Sequence(start, step, call.Time, now + call.Delay, call.Loop);
         if (!call.IsParallel) {
-            sequence.ReplacesAt = call.ReplacesOthersAt;
-            sequence.ContinuesFrom = call.Restart ? null : _last;
+            var isDelayed = call.Delay > TimeSpan.Zero;
+
+            sequence.ReplacesAt = isDelayed ? now + call.Delay : now;
+            if (!call.Restart && !isDelayed && _last?.CallTime == call.Time) {
+                // Nothing from the same tick has been shown yet. This goes from where the last one would have, as if the
+                // others weren't there.
+                var time = call.Time;
+                var olderCount = _sequences.Count(older => older.CallTime < time);
+
+                sequence.Start = Apply(_last.Start, olderCount, now);
+            } else if (!call.Restart) {
+                sequence.ContinuesFrom = _last;
+            }
         }
 
         _sequences.Add(sequence);
         _last = sequence;
-        Update(call.Time);
+        Update(now);
     }
 
     /// <returns>What <paramref name="appearance"/> looks like with everything that's playing on it</returns>
@@ -171,10 +183,13 @@ public sealed class AppearanceAnimations {
     /// <summary>
     /// An animate() call and the ones chained to it
     /// </summary>
+    /// <param name="callTime">The server's time when DM began it</param>
     /// <param name="begin">When it begins</param>
     /// <param name="loop">How many times it plays, or -1 to never stop</param>
-    private sealed class Sequence(ImmutableAppearance start, Step firstStep, TimeSpan begin, int loop) {
+    private sealed class Sequence(ImmutableAppearance start, Step firstStep, TimeSpan callTime, TimeSpan begin, int loop) {
         public ImmutableAppearance Start = start;
+
+        public TimeSpan CallTime => callTime;
 
         /// <summary>When everything older ends because of this</summary>
         public TimeSpan? ReplacesAt;
