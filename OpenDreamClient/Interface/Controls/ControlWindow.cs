@@ -26,6 +26,9 @@ public sealed partial class ControlWindow : InterfaceControl {
     /// </summary>
     private Vector2i? _sizeWhenShown;
 
+    /// <summary>The size of the window when it was last closed</summary>
+    private Vector2i? _sizeBeforeClosing;
+
     public readonly List<InterfaceControl> ChildControls = new();
 
     public string Title => WindowDescriptor.Title.Value;
@@ -136,8 +139,9 @@ public sealed partial class ControlWindow : InterfaceControl {
 
         // A window cloned from nothing has no size. It can't be infinite: that makes the size of anything anchored in
         // the window NaN, and CEF takes the whole client down when a browser's is.
-        window.SetWidth = ControlDescriptor.Size.X == 0 ? DefaultSize.X : ControlDescriptor.Size.X;
-        window.SetHeight = ControlDescriptor.Size.Y == 0 ? DefaultSize.Y : ControlDescriptor.Size.Y;
+        var size = _sizeBeforeClosing ?? ControlDescriptor.Size.Vector;
+        window.SetWidth = size.X == 0 ? DefaultSize.X : size.X;
+        window.SetHeight = size.Y == 0 ? DefaultSize.Y : size.Y;
 
         window.Closing += _ => {
             // A window can have a command set to be run when the player closes it
@@ -145,6 +149,10 @@ public sealed partial class ControlWindow : InterfaceControl {
                 InterfaceManager.RunCommand(WindowDescriptor.OnClose.Value);
             }
 
+            // Showing it again makes it anew. It's hidden until then, and comes back at the size it had.
+            WindowDescriptor.IsVisible = new DMFPropertyBool(false);
+            _sizeBeforeClosing = new Vector2i((int)window.SetWidth, (int)window.SetHeight);
+            _sizeWhenShown = null;
             _myWindow = (null, _myWindow.clydeWindow);
         };
         window.StartupLocation = WindowStartupLocation.CenterOwner;

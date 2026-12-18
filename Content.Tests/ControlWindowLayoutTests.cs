@@ -144,6 +144,24 @@ public sealed class ControlWindowLayoutTests : ContentUnitTest {
         }
     }
 
+    /// <summary>
+    /// A window that was closed is hidden, and keeps the size it was given for when it's shown again
+    /// </summary>
+    [Test]
+    public void ClosedWindowIsHiddenAndKeepsItsSize() {
+        var window = new ControlWindow(new WindowDescriptor("closed"));
+        window.CreateWindow();
+        window.SetProperty("size", "700x500", manualWinset: true);
+        window.SetProperty("is-visible", "true", manualWinset: true);
+
+        window.CloseChildWindow();
+        Assert.That(window.WindowDescriptor.IsVisible.Value, Is.False);
+
+        window.SetProperty("is-visible", "true", manualWinset: true);
+        Assert.That(window.WindowDescriptor.IsVisible.Value, Is.True);
+        Assert.That(window.CreateWindow().SetSize, Is.EqualTo(new Vector2(700, 500)));
+    }
+
     [Test]
     public void RemovedControlLeavesThePane() {
         var window = CreatePane();
