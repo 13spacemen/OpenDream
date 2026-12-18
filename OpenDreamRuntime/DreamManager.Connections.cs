@@ -3,9 +3,13 @@ using System.Linq;
 using System.Net;
 using System.Net.Sockets;
 using System.Text;
+using System.Text.RegularExpressions;
 using System.Threading;
 using System.Threading.Tasks;
+using System.Web;
+using OpenDreamRuntime.Procs.Native;
 using OpenDreamShared;
+using OpenDreamShared.Dream;
 using OpenDreamShared.Network.Messages;
 using Robust.Shared.Configuration;
 using Robust.Shared.Console;
@@ -46,6 +50,7 @@ public sealed partial class DreamManager {
 
     private void InitializeConnectionManager() {
         _netManager.AssignUserIdCallback = AssignGuestIdTask;
+        _netManager.Connecting += RefuseIfBanned;
         _playerManager.PlayerStatusChanged += OnPlayerStatusChanged;
 
         _netManager.RegisterNetMessage<MsgUpdateStatPanels>();
@@ -108,7 +113,88 @@ public sealed partial class DreamManager {
         return Task.FromResult<NetUserId?>(userId);
     }
 
+    /// <summary>
+    /// Asks /world/IsBanned() about a player who is connecting, before they get a client, and refuses them if it says so
+    /// </summary>
+    public async Task RefuseIfBanned(NetConnectingArgs args) {
+        // The server may be full already, or the world may still be waiting for the debugger to start it.
+        // BYOND doesn't ask about anyone playing from the server's own computer either.
+        if (args.IsDenied || !Initialized || IPAddress.IsLoopback(args.IP.Address))
+            return;
+
+        var refusal = await GetBanRefusal(args.UserName, args.IP.Address.ToString());
+        if (refusal == null)
+            return;
+
+        _sawmill.Info($"Denied access to '{args.UserName}' connecting from {args.IP.Address}");
+        args.Deny(refusal);
+    }
+
+    /// <summary>
+    /// Calls /world/IsBanned(), which may sleep
+    /// </summary>
+    /// <returns>What to tell the player if they may not join, or null if they may</returns>
+    private Task<string?> GetBanRefusal(string key, string address) {
+        var computerId = DreamConnection.GetComputerId(key);
+        WorldBanList.Find(key, address, computerId, isConnecting: true); // BYOND updates its sticky bans before the proc runs
+
+        // The player's handshake goes on once this has a result, which shouldn't happen inside of the DM thread
+        var refusal = new TaskCompletionSource<string?>(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        DreamThread.Run("IsBanned", async state => {
+            try {
+                var result = await state.Call(WorldInstance.GetProc("IsBanned"), WorldInstance, null,
+                    new DreamValue(key),
+                    new DreamValue(address),
+                    new DreamValue(computerId),
+                    new DreamValue(DreamConnection.ConnectionType));
+
+                refusal.SetResult(GetBanRefusal(result));
+            } finally {
+                // An error that ends the whole thread leaves no return value. Like a runtime error before
+                // the proc set one, it doesn't keep the player out.
+                refusal.TrySetResult(null);
+            }
+
+            return DreamValue.Null;
+        }).Dispose();
+
+        return refusal.Task;
+    }
+
+    /// <summary>
+    /// Reads the return value of /world/IsBanned(). Any true value keeps the player out, unless it's a list with a true "Login".
+    /// The player is shown the list's "message", or its "desc", which isn't in the DM reference.
+    /// </summary>
+    private static string? GetBanRefusal(DreamValue isBanned) {
+        if (!isBanned.IsTruthy())
+            return null;
+
+        string? message = null;
+        if (isBanned.TryGetValueAsIDreamList(out var ban)) {
+            using var login = ban.GetElement(new DreamValue("Login"));
+            if (login.IsTruthy())
+                return null;
+
+            using var messageValue = ban.GetElement(new DreamValue("message"));
+            using var descValue = ban.GetElement(new DreamValue("desc"));
+            if (!messageValue.TryGetValueAsString(out message) || message == string.Empty)
+                descValue.TryGetValueAsString(out message);
+        }
+
+        if (string.IsNullOrWhiteSpace(message))
+            return "Access denied.";
+
+        // It's shown as plain text
+        message = HttpUtility.HtmlDecode(HtmlTagRegex().Replace(StringFormatDecoder.RemoveFormatting(message), string.Empty));
+        return $"Banned by host: {message.Trim()}";
+    }
+
+    [GeneratedRegex("<[^>]*>")]
+    private static partial Regex HtmlTagRegex();
+
     private void ShutdownConnectionManager() {
+        _netManager.Connecting -= RefuseIfBanned;
         _worldTopicSocket!.Dispose();
         _worldTopicCancellationToken!.Cancel();
     }

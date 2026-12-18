@@ -11,15 +11,10 @@ namespace OpenDreamRuntime.Procs.Native;
 
 internal static class DreamProcNativeWorld {
     /// <summary>
-    /// Values stored by SetConfig() in the "ban", "keyban", "ipban" and "admin" config sets.
+    /// Values stored by SetConfig() in the "admin" config set. <see cref="WorldBanList"/> has the bans.
     /// BYOND keeps these in its own config files; here they last until the server shuts down.
     /// </summary>
     private static readonly Dictionary<string, Dictionary<string, string>> StoredConfigSets = new();
-
-    public static bool TryGetStoredConfig(string configSet, string param, [System.Diagnostics.CodeAnalysis.NotNullWhen(true)] out string? value) {
-        value = null;
-        return StoredConfigSets.TryGetValue(configSet, out var set) && set.TryGetValue(param, out value);
-    }
 
     [DreamProc("Export")]
     [DreamProcParameter("Addr", Type = DreamValue.DreamValueTypeFlag.String)]
@@ -115,8 +110,17 @@ internal static class DreamProcNativeWorld {
                     return DreamValue.Null;
                 }
             case "ban":
-            case "keyban":
-            case "ipban":
+            case "keyban": // Deprecated names for the same bans
+            case "ipban": {
+                if (param.TryGetValueAsString(out var banName))
+                    return WorldBanList.Get(banName) is { } ban ? new DreamValue(ban) : DreamValue.Null;
+
+                var list = bundle.ObjectTree.CreateList();
+                foreach (var name in WorldBanList.GetNames())
+                    list.Add(new DreamValue(name));
+
+                return new(list);
+            }
             case "admin": {
                 StoredConfigSets.TryGetValue(configSet, out var set);
 
@@ -136,6 +140,20 @@ internal static class DreamProcNativeWorld {
             default:
                 throw new ArgumentException("Incorrect GetConfig config_set: " + configSet);
         }
+    }
+
+    [DreamProc("IsBanned")]
+    [DreamProcParameter("key", Type = DreamValue.DreamValueTypeFlag.String)]
+    [DreamProcParameter("address", Type = DreamValue.DreamValueTypeFlag.String)]
+    [DreamProcParameter("computer_id", Type = DreamValue.DreamValueTypeFlag.String)]
+    [DreamProcParameter("type", Type = DreamValue.DreamValueTypeFlag.String)]
+    public static DreamValue NativeProc_IsBanned(NativeProc.Bundle bundle, DreamObject? src, DreamObject? usr) {
+        bundle.GetArgument(0, "key").TryGetValueAsString(out var key);
+        bundle.GetArgument(1, "address").TryGetValueAsString(out var address);
+        bundle.GetArgument(2, "computer_id").TryGetValueAsString(out var computerId);
+
+        var ban = WorldBanList.Find(key ?? string.Empty, address ?? string.Empty, computerId ?? string.Empty);
+        return ban != null ? new(DreamProcNativeRoot.Params2List(bundle.ObjectTree, ban)) : DreamValue.Null;
     }
 
     [DreamProc("Profile")]
@@ -211,8 +229,11 @@ internal static class DreamProcNativeWorld {
                 Environment.SetEnvironmentVariable(param, valueString);
                 break;
             case "ban":
-            case "keyban":
+            case "keyban": // Deprecated names for the same bans
             case "ipban":
+                if (param != null) // A null value removes the ban
+                    WorldBanList.Set(param, value.TryGetValueAsString(out var banValue) ? banValue : null);
+                break;
             case "admin": {
                 if (param == null)
                     break;

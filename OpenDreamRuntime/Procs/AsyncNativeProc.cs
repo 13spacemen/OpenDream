@@ -49,6 +49,7 @@ namespace OpenDreamRuntime.Procs {
             private ProcState? _callProcNotify;
             private TaskCompletionSource<DreamValue>? _callTcs;
             private DreamValue? _callResult;
+            private DreamValue _heldCallResult = DreamValue.Null;
 
             private bool _inResume;
 
@@ -112,6 +113,12 @@ namespace OpenDreamRuntime.Procs {
             public override void ReturnedInto(DreamValue value) {
                 // We don't call `_callTcs.SetResult` here because we're about to be resumed and can do it there.
                 _callResult = value;
+
+                // The called proc's reference is released before our task gets to read the result, which would delete
+                // a list that nothing else holds. Keep one until our next call returns, or until we're done.
+                value.IncRef();
+                _heldCallResult.DecRef();
+                _heldCallResult = value;
             }
 
             public override void Cancel() {
@@ -133,6 +140,8 @@ namespace OpenDreamRuntime.Procs {
                 _callProcNotify = null;
                 _callTcs = null!;
                 _callResult = null;
+                _heldCallResult.DecRef();
+                _heldCallResult = DreamValue.Null;
                 _inResume = false;
                 _sleepStarted = false;
                 SleepFinished = false;

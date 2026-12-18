@@ -3,6 +3,8 @@ using OpenDreamClient.States.Connecting;
 using OpenDreamClient.States.MainMenu;
 using Robust.Client;
 using Robust.Client.State;
+using Robust.Client.UserInterface;
+using Robust.Shared.Network;
 
 namespace OpenDreamClient.States;
 
@@ -14,8 +16,13 @@ public sealed partial class DreamUserInterfaceStateManager {
     [Dependency] private IGameController _gameController = default!;
     [Dependency] private IStateManager _stateManager = default!;
     [Dependency] private IBaseClient _client = default!;
+    [Dependency] private IClientNetManager _netManager = default!;
+    [Dependency] private IUserInterfaceManager _userInterfaceManager = default!;
 
     public void Initialize() {
+        // Not done by the states themselves, as a refused connection switches from one to another
+        _netManager.ConnectFailed += (_, args) => _userInterfaceManager.Popup($"Failed to connect: {args.Reason}");
+
         _client.RunLevelChanged += ((_, args) => {
             switch (args.NewLevel) {
                 case ClientRunLevel.InGame:

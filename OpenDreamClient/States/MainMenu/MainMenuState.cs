@@ -8,7 +8,6 @@ using Robust.Client.UserInterface.Controls;
 using Robust.Shared;
 using Robust.Shared.AuthLib;
 using Robust.Shared.Configuration;
-using Robust.Shared.Network;
 using Robust.Shared.Utility;
 
 namespace OpenDreamClient.States.MainMenu;
@@ -16,7 +15,6 @@ namespace OpenDreamClient.States.MainMenu;
 public sealed partial class MainMenuState : State {
     [Dependency] private IUserInterfaceManager _userInterfaceManager = default!;
     [Dependency] private IBaseClient _client = default!;
-    [Dependency] private IClientNetManager _netManager = default!;
     [Dependency] private IResourceCache _resourceCache = default!;
     [Dependency] private IConfigurationManager _configurationManager = default!;
     [Dependency] private IGameController _controllerProxy = default!;
@@ -43,7 +41,6 @@ public sealed partial class MainMenuState : State {
 
     protected override void Shutdown() {
         _client.RunLevelChanged -= RunLevelChanged;
-        _netManager.ConnectFailed -= _onConnectFailed;
 
         _mainMenuControl.Dispose();
     }
@@ -55,7 +52,6 @@ public sealed partial class MainMenuState : State {
     private void RunLevelChanged(object? obj, RunLevelChangedEventArgs args) {
         if (args.NewLevel == ClientRunLevel.Initialize) {
             _setConnectingState(false);
-            _netManager.ConnectFailed -= _onConnectFailed;
         }
     }
 
@@ -93,14 +89,12 @@ public sealed partial class MainMenuState : State {
         }
 
         _setConnectingState(true);
-        _netManager.ConnectFailed += _onConnectFailed;
         try {
             ParseAddress(address, out var ip, out var port);
             _client.ConnectToServer(ip, port);
         } catch (ArgumentException e) {
             _userInterfaceManager.Popup($"Unable to connect: {e.Message}", "Connection error.");
             Logger.GetSawmill("opendream").Warning(e.ToString());
-            _netManager.ConnectFailed -= _onConnectFailed;
             _setConnectingState(false);
         }
     }
@@ -135,12 +129,6 @@ public sealed partial class MainMenuState : State {
         }
     }
 
-
-    private void _onConnectFailed(object? _, NetConnectFailArgs args) {
-        _userInterfaceManager.Popup($"Failed to connect: {args.Reason}");
-        _netManager.ConnectFailed -= _onConnectFailed;
-        _setConnectingState(false);
-    }
 
     private void _setConnectingState(bool state) {
         _isConnecting = state;
