@@ -342,7 +342,7 @@ public sealed partial class DreamConnection {
         }
 
         // Prune any remaining formatting
-        var message = value.Stringify();
+        var message = value.StringifyWithoutArticle();
         message = StringFormatDecoder.RemoveFormatting(message);
 
         OutputControl(message, null);
@@ -490,7 +490,7 @@ public sealed partial class DreamConnection {
             if (types.HasFlag(DreamValueType.Area) && !value.TryGetValueAsDreamObject<DreamObjectArea>(out _))
                 continue;
 
-            promptValues.Add(value.Stringify());
+            promptValues.Add(value.StringifyWithoutArticle());
         }
 
         if (promptValues.Count == 0)
@@ -502,7 +502,7 @@ public sealed partial class DreamConnection {
             Title = title,
             Message = message,
             CanCancel = (types & DreamValueType.Null) == DreamValueType.Null,
-            DefaultValue = defaultValue.Stringify(),
+            DefaultValue = defaultValue.StringifyWithoutArticle(),
             Values = promptValues.ToArray()
         };
 
