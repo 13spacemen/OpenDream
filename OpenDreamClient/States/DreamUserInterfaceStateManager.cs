@@ -1,8 +1,12 @@
+using System.Net;
 using JetBrains.Annotations;
+using OpenDreamClient.Interface;
 using OpenDreamClient.States.Connecting;
 using OpenDreamClient.States.MainMenu;
 using Robust.Client;
 using Robust.Client.State;
+using Robust.Shared.Network;
+using Robust.Shared.Timing;
 
 namespace OpenDreamClient.States;
 
@@ -14,15 +18,25 @@ public sealed partial class DreamUserInterfaceStateManager {
     [Dependency] private IGameController _gameController = default!;
     [Dependency] private IStateManager _stateManager = default!;
     [Dependency] private IBaseClient _client = default!;
+    [Dependency] private IClientNetManager _netManager = default!;
+    [Dependency] private IDreamInterfaceManager _interfaceManager = default!;
+
+    /// <summary>The server <see cref="Reconnect"/> is getting back on, until it is</summary>
+    private DnsEndPoint? _reconnectingTo;
 
     public void Initialize() {
+        _netManager.ConnectFailed += OnConnectFailed;
         _client.RunLevelChanged += ((_, args) => {
             switch (args.NewLevel) {
                 case ClientRunLevel.InGame:
                 case ClientRunLevel.Connected:
                 case ClientRunLevel.SinglePlayerGame:
+                    _reconnectingTo = null;
                     _stateManager.RequestStateChange<InGameState>();
                     break;
+
+                case ClientRunLevel.Initialize when _reconnectingTo != null && args.OldLevel >= ClientRunLevel.Connected:
+                    break; // Reconnect() joins the server again now
 
                 case ClientRunLevel.Initialize when args.OldLevel < ClientRunLevel.Connected:
                 case ClientRunLevel.Initialize when args.OldLevel == ClientRunLevel.SinglePlayerGame: // A replay stopped
@@ -34,14 +48,8 @@ public sealed partial class DreamUserInterfaceStateManager {
                 case ClientRunLevel.Initialize when args.OldLevel >= ClientRunLevel.Connected:
                     // TODO: Reconnect without returning to the launcher
                     // The client currently believes its still connected at this point and will refuse
-                    if (_gameController.LaunchState is {
-                            FromLauncher: true,
-                            Ss14Address: not null
-                        }) {
-                        _gameController.Redial(_gameController.LaunchState.Ss14Address, "Connection lost; attempting reconnect");
-
+                    if (TryRedial())
                         break;
-                    }
 
                     _stateManager.RequestStateChange<MainMenuState>();
                     break;
@@ -50,6 +58,48 @@ public sealed partial class DreamUserInterfaceStateManager {
                     _stateManager.RequestStateChange<ConnectingState>();
                     break;
             }
+        });
+    }
+
+    /// <summary>
+    /// Has the launcher start a new client on the server in place of this one, if a launcher started this one
+    /// </summary>
+    private bool TryRedial() {
+        if (_gameController.LaunchState is not { FromLauncher: true, Ss14Address: { } address })
+            return false;
+
+        _gameController.Redial(address, "Connection lost; attempting reconnect");
+        return true;
+    }
+
+    /// <summary>
+    /// Leaves the server and joins it again, for BYOND's .reconnect command.
+    /// The client stays open, and the login a launcher gave it still holds for another connection.
+    /// </summary>
+    public void Reconnect() {
+        // The command can come from a message the server sent or from the menu that's about to be removed, so let that finish
+        Timer.Spawn(0, () => {
+            if (_netManager.ServerChannel is not { IsConnected: true } server)
+                return; // In a replay, or already reconnecting
+
+            _reconnectingTo = new DnsEndPoint(server.RemoteEndPoint.Address.ToString(), server.RemoteEndPoint.Port);
+            _client.DisconnectFromServer("Reconnecting");
+            _interfaceManager.ClearInterface();
+            _client.ConnectToServer(_reconnectingTo);
+        });
+    }
+
+    private void OnConnectFailed(object? sender, NetConnectFailArgs args) {
+        if (_reconnectingTo is not { } address)
+            return;
+
+        // The main menu is behind this, but it doesn't know the address
+        const string tryAgain = "Try again";
+        _interfaceManager.OpenAlert("Reconnect", $"Failed to reconnect: {args.Reason}", tryAgain, "Cancel", null, (_, button) => {
+            if (button is not tryAgain || _client.RunLevel != ClientRunLevel.Initialize)
+                _reconnectingTo = null;
+            else if (!TryRedial()) // A server that restarted has a new key, which only the launcher can get for a login
+                _client.ConnectToServer(address);
         });
     }
 }

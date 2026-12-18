@@ -10,6 +10,7 @@ using OpenDreamClient.Interface.Prompts;
 using OpenDreamClient.Resources;
 using OpenDreamClient.Rendering;
 using OpenDreamClient.Resources.ResourceTypes;
+using OpenDreamClient.States;
 using OpenDreamShared.Dream;
 using Robust.Client;
 using Robust.Client.Graphics;
@@ -50,6 +51,7 @@ internal sealed partial class DreamInterfaceManager : IDreamInterfaceManager {
     [Dependency] private ITimerManager _timerManager = default!;
     [Dependency] private IUriOpener _uriOpener = default!;
     [Dependency] private IGameController _gameController = default!;
+    [Dependency] private DreamUserInterfaceStateManager _stateManager = default!;
     [Dependency] private IResourceCache _resourceCache = default!;
     [Dependency] private IConfigurationManager _configurationManager = default!;
 
@@ -88,6 +90,7 @@ internal sealed partial class DreamInterfaceManager : IDreamInterfaceManager {
     public int IconSize { get; private set; }
 
     private ViewRange _view = new(5);
+    private readonly List<PromptWindow> _openPrompts = new();
 
     public void LoadInterfaceFromSource(string source) {
         Reset();
@@ -310,8 +313,7 @@ internal sealed partial class DreamInterfaceManager : IDreamInterfaceManager {
             button1, button2, button3,
             onClose);
 
-        alert.Owner = _clyde.MainWindow;
-        alert.Show();
+        ShowPrompt(alert);
     }
 
     private void RxPrompt(MsgPrompt pPrompt) {
@@ -511,6 +513,8 @@ internal sealed partial class DreamInterfaceManager : IDreamInterfaceManager {
 
     private void ShowPrompt(PromptWindow prompt) {
         prompt.Owner = _clyde.MainWindow;
+        _openPrompts.Add(prompt);
+        prompt.Closed += () => _openPrompts.Remove(prompt);
         prompt.Show();
     }
 
@@ -636,6 +640,10 @@ internal sealed partial class DreamInterfaceManager : IDreamInterfaceManager {
         switch (fullCommand) {
             case not null when fullCommand.StartsWith(".quit"):
                 _gameController.Shutdown(".quit used");
+                break;
+
+            case not null when fullCommand.StartsWith(".reconnect"):
+                _stateManager.Reconnect();
                 break;
 
             case not null when fullCommand.StartsWith(".screenshot"):
@@ -1213,6 +1221,9 @@ internal sealed partial class DreamInterfaceManager : IDreamInterfaceManager {
     public void ClearInterface() {
         Reset();
 
+        foreach (var prompt in _openPrompts.ToArray())
+            prompt.Dismiss();
+
         DefaultWindow?.UIElement.Orphan();
         DefaultWindow = null;
         DefaultOutput = null;
@@ -1231,6 +1242,11 @@ internal sealed partial class DreamInterfaceManager : IDreamInterfaceManager {
             }
 
             window.UIElement.RemoveAllChildren();
+        }
+
+        foreach (var macroSet in MacroSets.Values) {
+            foreach (var macro in macroSet.Macros.Values)
+                macro.Shutdown();
         }
 
         Windows.Clear();
