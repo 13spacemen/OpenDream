@@ -14,7 +14,7 @@
 	return icon('MultiFrameOperations.dmi', dir = EAST)
 
 /proc/CheckDirection(what, icon/I, state, dir, list/expected)
-	for(var/frame in 1 to 2)
+	for(var/frame in 1 to length(expected))
 		var/actual = I.GetPixel(1, 4, state, dir, frame)
 		if(actual != expected[frame])
 			CRASH("[what]: dir [dir] frame [frame] is [actual || "transparent"], expected [expected[frame] || "transparent"]")
@@ -58,6 +58,35 @@
 	I.Insert(OneDirection(), "", SOUTH, 2)
 	CheckDirections("the second frame of south", I, "", list("#ff0000", "#ff8000"), NORTHS, EASTS, WESTS)
 
+	I = LoadIcon()
+	I.Insert(icon('MultiFrameOperations.dmi', dir = EAST, frame = 2))
+	var/list/orange = list("#ff8000", "#ff8000")
+	CheckDirections("a single frame into all", I, "", orange, orange, orange, orange)
+
+	// Four directions don't go into the diagonals
+	I = LoadIcon()
+	I.Insert(OneDirection(), "", NORTHEAST)
+	I.Insert(OneDirection(), "", NORTH)
+	I.Insert(LoadIcon(), "", null, 1)
+	CheckDirections("a frame of four directions into all", I, "", SOUTHS, list("#00ff00", "#ff8000"), EASTS, WESTS)
+	CheckDirection("a frame of four directions into all", I, "", NORTHEAST, EASTS)
+	I.Insert(icon('MultiFrameOperations.dmi', dir = SOUTH), "", null, 1)
+	CheckDirection("a frame of one direction into all", I, "", NORTHEAST, list("#ff0000", "#ff8000"))
+
+	// Too few frames repeat
+	I = new /icon()
+	I.Insert(OneDirection(), "", SOUTH, 4)
+	CheckDirection("the fourth frame of a new state", I, "", SOUTH, list(null, null, null, "#0000ff"))
+	I.Insert(OneDirection(), "", SOUTH)
+	CheckDirection("two frames into four", I, "", SOUTH, EASTS + EASTS)
+
+	// A frame too far past the last one isn't inserted
+	I = LoadIcon()
+	I.Insert(OneDirection(), "", SOUTH, 19)
+	CheckDirections("the 19th frame", I, "", SOUTHS, NORTHS, EASTS, WESTS)
+	I.Insert(OneDirection(), "", SOUTH, 18)
+	ASSERT(I.GetPixel(1, 4, "", SOUTH, 18) == "#0000ff")
+
 	// Only the first state is inserted, whatever its name
 	var/icon/two_states = new /icon()
 	two_states.Insert(LoadIcon(), "first")
@@ -74,7 +103,30 @@
 	var/list/black = list("#000000", "#000000")
 	CheckDirections("insert after a blend", I, "", black, EASTS, black, black)
 
+	var/icon/blended = new /icon(I)
+
+	// What is done to the icon after does happen to it, in a new state too
+	I = LoadIcon()
+	I.Blend("#000000", ICON_MULTIPLY)
+	I.Insert(OneDirection(), "new")
+	I.Blend("#808080", ICON_SUBTRACT)
+	CheckDirections("blend, insert a new state and blend", I, "", black, black, black, black)
+	CheckDirection("blend, insert a new state and blend", I, "new", SOUTH, list("#00007f", "#7f0000"))
+
+	// The icon takes the size of what is inserted
+	var/icon/big = LoadIcon()
+	big.Scale(8, 8)
+	big.Insert(LoadIcon(), "new")
+	ASSERT(big.Width() == 4 && big.Height() == 4)
+	CheckDirections("into a bigger icon", big, "new", SOUTHS, NORTHS, EASTS, WESTS)
+
+	// An empty icon changes nothing
+	I = LoadIcon()
+	I.Insert(new /icon(), "new")
+	ASSERT(I.Width() == 4 && I.Height() == 4 && length(icon_states(I)) == 1)
+
 	// The frames are in the order of a .dmi file, which the client reads
+	I = blended
 	fcopy(I, "insert_direction.dmi")
 	I = icon(file("insert_direction.dmi"))
 	CheckDirections("after a blend, from its file", I, "", black, EASTS, black, black)

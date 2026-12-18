@@ -33,16 +33,14 @@ namespace OpenDreamRuntime.Procs.Native {
             DreamValue iconState = bundle.GetArgument(1, "icon_state");
             DreamValue dir = bundle.GetArgument(2, "dir");
             DreamValue frame = bundle.GetArgument(3, "frame");
-            DreamValue moving = bundle.GetArgument(4, "moving");
+            DreamValue moving = bundle.GetArgument(4, "moving"); // TODO: moving
             DreamValue delay = bundle.GetArgument(5, "delay");
-
-            // TODO: moving & delay
 
             var resourceManager = IoCManager.Resolve<DreamResourceManager>();
             if (!resourceManager.TryLoadIcon(newIcon, out var iconRsc))
                 throw new DMException($"Cannot insert {newIcon}");
 
-            ((DreamObjectIcon)src!).Icon.Insert(iconRsc, iconState, dir, frame); // TODO: moving & delay
+            ((DreamObjectIcon)src!).Icon.Insert(iconRsc, iconState, dir, frame, delay);
             return DreamValue.Null;
         }
 

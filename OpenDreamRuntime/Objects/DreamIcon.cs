@@ -57,12 +57,17 @@ public sealed class DreamIcon(DreamManager dreamManager, DreamResourceManager re
     private const int PendingFrameCount = -1;
 
     /// <summary>
+    /// How far past a state's last frame <see cref="Insert"/> can add one. BYOND has the same limit, as a safety precaution.
+    /// </summary>
+    private const int MaxNewFrames = 16;
+
+    /// <summary>
     /// Everything done to this icon so far. Null if a step had no cache key, in which case the DMI is always drawn.
     /// </summary>
     private IconRecipe? _recipe = IconRecipe.Empty;
 
     // Recipe steps besides operations, which use IDreamIconOperation.CacheKey
-    private sealed record InsertStep(int ResourceId, string? State, AtomDirection? Dir, int? Frame, bool IsConstructor);
+    private sealed record InsertStep(int ResourceId, string? State, AtomDirection? Dir, int? Frame, float? Delay, bool IsConstructor);
     private sealed record ScaleStep(int Width, int Height);
     private sealed record CropStep(int X1, int Y1, int X2, int Y2);
 
@@ -309,7 +314,7 @@ public sealed class DreamIcon(DreamManager dreamManager, DreamResourceManager re
         Height = Math.Max(Height, icon.DMI.Height);
 
         _cachedDMI = null;
-        _recipe = _recipe?.Append(new InsertStep(icon.Id, copyingState, copyingDirection, copyingFrame, IsConstructor: true));
+        _recipe = _recipe?.Append(new InsertStep(icon.Id, copyingState, copyingDirection, copyingFrame, Delay: null, IsConstructor: true));
 
         bool copyingEverything = copyingState == null && copyingDirection == null && copyingFrame == null;
         if (copyingEverything && _pendingStates == null && _states.Count == 0) {
@@ -329,22 +334,33 @@ public sealed class DreamIcon(DreamManager dreamManager, DreamResourceManager re
 
     /// <summary>
     /// Insert the first state of another icon into a state of this one, as <c>/icon.Insert()</c> does.
-    /// What isn't inserted over stays. New directions and frames that nothing is inserted into are empty.
+    /// What isn't inserted over stays, resized to the inserted icon's size.
+    /// New directions and frames that nothing is inserted into are empty.
     /// </summary>
     /// <param name="icon">The icon to insert. Directions it doesn't have are taken from its south.</param>
     /// <param name="state">The state to insert into. The default state if it isn't text.</param>
     /// <param name="dir">The direction to insert into, from the same direction. Every direction if it isn't a valid one.</param>
     /// <param name="frame">The frame to insert into, counted from 1. Every frame if it isn't a valid one.</param>
-    public void Insert(IconResource icon, DreamValue state, DreamValue dir, DreamValue frame) {
+    /// <param name="delay">The delay of the inserted frames, in tenths of a second. If it's null or 0, they keep their own, and a single frame gets that of the one before it.</param>
+    public void Insert(IconResource icon, DreamValue state, DreamValue dir, DreamValue frame, DreamValue delay) {
+        // An empty icon changes nothing, not even the size
+        var inserting = icon.DMI.States.Values.FirstOrDefault();
+        if (inserting == null || !inserting.Directions.TryGetValue(AtomDirection.South, out var southFrames) || southFrames.Length == 0)
+            return;
+
         if (!state.TryGetValueAsString(out var stateName))
             stateName = string.Empty;
 
         AtomDirection? onlyDir = GetDirectionArgument(dir);
         int? onlyFrame = GetFrameArgument(frame);
 
-        // Operations know the frames they apply to by number, which new frames in an existing state would shift.
-        // So draw what there is, and go on from the result.
-        if (_operations.Count > 0 && States.ContainsKey(stateName)) {
+        // TODO: A delay below 0 also makes the animation rewind
+        float? onlyDelay = delay.TryGetValueAsFloat(out var delayValue) && delayValue != 0 ? MathF.Abs(delayValue) : null;
+
+        // Operations know the frames they apply to by number, which new frames in an existing state would shift,
+        // and were drawn at the size the icon had then. So draw what there is, and go on from the result.
+        bool changesSize = icon.DMI.Width != Width || icon.DMI.Height != Height;
+        if (_operations.Count > 0 && (changesSize || States.ContainsKey(stateName))) {
             var drawn = GenerateDMI();
 
             _states.Clear();
@@ -352,53 +368,50 @@ public sealed class DreamIcon(DreamManager dreamManager, DreamResourceManager re
             _pendingStates = drawn;
         }
 
-        // The size of every state will be resized to match the largest state
-        Width = Math.Max(Width, icon.DMI.Width);
-        Height = Math.Max(Height, icon.DMI.Height);
+        Width = icon.DMI.Width;
+        Height = icon.DMI.Height;
 
         _cachedDMI = null;
-        _recipe = _recipe?.Append(new InsertStep(icon.Id, stateName, onlyDir, onlyFrame, IsConstructor: false));
-
-        var inserting = icon.DMI.States.Values.FirstOrDefault();
-        if (inserting == null || !inserting.Directions.TryGetValue(AtomDirection.South, out var southFrames) || southFrames.Length == 0)
-            return;
+        _recipe = _recipe?.Append(new InsertStep(icon.Id, stateName, onlyDir, onlyFrame, onlyDelay, IsConstructor: false));
 
         if (!States.TryGetValue(stateName, out var oldState))
             oldState = new IconState();
 
-        // A single direction gets all of the state's frames, even if the inserted icon has fewer
+        if (onlyFrame > Math.Max(oldState.Frames, 1) + MaxNewFrames)
+            return;
+
+        // A single direction, or an icon of a single frame, gets all of the state's frames, even if the inserted icon has fewer
+        bool fillFrames = onlyDir != null || southFrames.Length == 1;
         int firstFrame = onlyFrame - 1 ?? 0;
-        int endFrame = onlyFrame ?? (onlyDir == null ? southFrames.Length : Math.Max(southFrames.Length, oldState.Frames));
+        int endFrame = onlyFrame ?? (fillFrames ? Math.Max(southFrames.Length, oldState.Frames) : southFrames.Length);
         int frameCount = Math.Max(oldState.Frames, endFrame);
         int directionCount = Math.Max(DMIParser.GetExportedDirectionCount(oldState.Directions),
             onlyDir == null
                 ? DMIParser.GetExportedDirectionCount(inserting.Directions)
                 : Array.IndexOf(DMIParser.DMIFrameDirections, onlyDir.Value) switch { 0 => 1, < 4 => 4, _ => 8 });
 
-        // The delays are only inserted along with every direction the state has
-        bool insertDelays = onlyFrame == null && (onlyDir == null || (onlyDir == AtomDirection.South && directionCount == 1));
         var oldFrames = oldState.Directions.Values.FirstOrDefault();
-        var delays = new TimeSpan[frameCount];
-        for (int i = 0; i < frameCount; i++) {
-            if (insertDelays && i < southFrames.Length)
-                delays[i] = southFrames[i].Delay;
-            else
-                delays[i] = i < oldFrames?.Count ? oldFrames[i].DMIFrame.Delay : TimeSpan.FromMilliseconds(100);
-        }
+        var delays = GetInsertedDelays(oldFrames, southFrames, frameCount, firstFrame, endFrame, onlyDelay,
+            keepDelays: onlyDir is not (null or AtomDirection.South), singleFrame: onlyFrame != null);
 
         // Copies of an icon share their lists of frames, so always make new ones
         var newState = new IconState { Frames = frameCount };
         foreach (var direction in DMIParser.DMIFrameDirections.AsSpan(0, directionCount)) {
             oldState.Directions.TryGetValue(direction, out oldFrames);
+
+            // A single direction goes into every one, but four directions leave the diagonals alone
+            bool insertHere = onlyDir == direction || (onlyDir == null && (inserting.Directions.Count == 1 || inserting.Directions.ContainsKey(direction)));
             if (!inserting.Directions.TryGetValue(direction, out var insertingFrames))
                 insertingFrames = southFrames;
 
             var newFrames = new List<IconFrame>(frameCount);
             for (int i = 0; i < frameCount; i++) {
-                if ((onlyDir == null || onlyDir == direction) && i >= firstFrame && i < endFrame) {
-                    // A frame the inserted icon doesn't have is taken from its first one, and so is a frame that goes into every direction
-                    bool useFirst = i >= insertingFrames.Length || (onlyFrame != null && onlyDir == null);
-                    var from = insertingFrames[useFirst ? 0 : i];
+                if (insertHere && i >= firstFrame && i < endFrame) {
+                    // Too few frames repeat. A frame that goes into every direction, or that the inserted icon doesn't have, is its first one.
+                    int fromFrame = onlyFrame == null
+                        ? i % insertingFrames.Length
+                        : (onlyDir == null || i >= insertingFrames.Length) ? 0 : i;
+                    var from = insertingFrames[fromFrame];
 
                     newFrames.Add(new IconFrame(icon.Texture, new ParsedDMIFrame { X = from.X, Y = from.Y, Delay = delays[i] },
                         icon.DMI.Width, icon.DMI.Height));
@@ -416,6 +429,34 @@ public sealed class DreamIcon(DreamManager dreamManager, DreamResourceManager re
         }
 
         _states[stateName] = newState;
+    }
+
+    /// <summary>
+    /// Get the delays a state's frames have after <see cref="Insert"/>
+    /// </summary>
+    private static TimeSpan[] GetInsertedDelays(List<IconFrame>? oldFrames, ParsedDMIFrame[] insertingFrames, int frameCount,
+        int firstFrame, int endFrame, float? delay, bool keepDelays, bool singleFrame) {
+        int oldCount = oldFrames?.Count ?? 0;
+        var delays = new TimeSpan[frameCount];
+
+        // New frames repeat the delays the state had
+        for (int i = 0; i < frameCount; i++)
+            delays[i] = oldCount > 0 ? oldFrames![i % oldCount].DMIFrame.Delay : TimeSpan.FromMilliseconds(100);
+
+        // Every direction has the same delays. BYOND only changes them when inserting into the first one, south.
+        if (keepDelays)
+            return delays;
+
+        for (int i = firstFrame; i < endFrame; i++) {
+            if (delay != null)
+                delays[i] = TimeSpan.FromMilliseconds(delay.Value * 100);
+            else if (!singleFrame)
+                delays[i] = insertingFrames[i % insertingFrames.Length].Delay;
+            else if (oldCount > 1) // A single frame gets the delay of the one before it, or the first that of the second
+                delays[i] = oldFrames![i == 0 ? 1 : Math.Min(i, oldCount) - 1].DMIFrame.Delay;
+        }
+
+        return delays;
     }
 
     /// <returns>Null, for every direction, if the argument isn't one of the eight directions</returns>
@@ -543,7 +584,7 @@ public sealed class DreamIcon(DreamManager dreamManager, DreamResourceManager re
 
             foreach (var operation in _operations) {
                 if (operation.AppliedFrames <= operationFrameIndex + frameIndex)
-                    break; // operation.AppliedFrames should be in ascending order; we can quit now
+                    continue; // This frame was inserted after the operation, but maybe before the next one
 
                 var bounds = UIBox2i.FromDimensions(x, 0, Width, Height);
                 operation.Operation.ApplyToFrame(pixels, imageSpan, frameIndex, dir, bounds);
