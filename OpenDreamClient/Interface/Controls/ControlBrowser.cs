@@ -184,9 +184,11 @@ internal sealed partial class ControlBrowser : InterfaceControl {
             Uri oldUri = new Uri(_webView.Url);
             Uri newUri = new Uri(context.Url);
 
-            if (newUri.Scheme == "byond" || (newUri.AbsolutePath == oldUri.AbsolutePath && newUri.Query != string.Empty)) {
+            var action = BrowserLinks.GetAction(oldUri, newUri, context.IsRedirect);
+            if (action != BrowserLinks.Action.Load)
                 context.DoCancel();
 
+            if (action == BrowserLinks.Action.CallGame) {
                 switch (newUri.Host) {
                     case "winset":
                         HandleEmbeddedWinset(newUri.Query);
@@ -573,6 +575,43 @@ internal sealed partial class ControlBrowser : InterfaceControl {
         if (!string.IsNullOrWhiteSpace(controlDescriptor.OnHideCommand.Value)) {
             InterfaceManager.RunCommand(controlDescriptor.OnHideCommand.AsRaw());
         }
+    }
+}
+
+/// <summary>
+/// What following a link in a browser control does
+/// </summary>
+public static class BrowserLinks {
+    public enum Action {
+        Load,
+        CallGame, // Topic(), or an embedded winset or winget
+        Ignore
+    }
+
+    /// <param name="page">The page that's open</param>
+    /// <param name="link">Where it's going</param>
+    /// <param name="isRedirect">Whether a server sent it there. Only a website's can: the game's pages come from the cache.</param>
+    public static Action GetAction(Uri page, Uri link, bool isRedirect) {
+        var isGamePage = IsFromGame(page) && !isRedirect;
+
+        // Unlike in BYOND, a website can't use these: it could run any of the player's verbs
+        if (link.Scheme == "byond")
+            return isGamePage ? Action.CallGame : Action.Ignore;
+
+        // A page the game sent calls Topic() by linking to itself with a query.
+        // A page of a website that does so wants the page the link is to.
+        if (IsFromGame(link) && link.Query != string.Empty) {
+            if (!isGamePage)
+                return Action.Ignore;
+            if (link.AbsolutePath == page.AbsolutePath)
+                return Action.CallGame;
+        }
+
+        return Action.Load;
+    }
+
+    private static bool IsFromGame(Uri uri) {
+        return uri is {Scheme: "http", Host: "127.0.0.1"};
     }
 }
 
