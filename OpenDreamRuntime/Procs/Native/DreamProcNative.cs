@@ -223,6 +223,7 @@ internal static class DreamProcNative {
         objectTree.SetNativeProc(objectTree.Generator, DreamProcNativeGenerator.NativeProc_Rand);
 
         SetOverridableNativeProc(objectTree, objectTree.World, DreamProcNativeWorld.NativeProc_Error);
+        SetOverridableNativeProc(objectTree, objectTree.World, DreamProcNativeWorld.NativeProc_IsBanned);
         SetOverridableNativeProc(objectTree, objectTree.World, DreamProcNativeWorld.NativeProc_Reboot);
     }
 

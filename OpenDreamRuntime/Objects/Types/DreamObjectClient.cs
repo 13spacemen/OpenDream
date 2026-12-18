@@ -1,5 +1,3 @@
-using System.Security.Cryptography;
-using System.Text;
 using DMCompiler.Bytecode;
 using OpenDreamRuntime.Map;
 using OpenDreamRuntime.Procs.Native;
@@ -76,20 +74,13 @@ public sealed class DreamObjectClient : DreamObject {
             case "bound_height":
                 value = GetBoundsVar(varName);
                 return true;
-            case "computer_id": // FIXME: This is not secure! Whenever RT implements a more robust (heh) method of uniquely identifying computers, replace this impl with that.
-                MD5 md5 = MD5.Create();
-                // Check on Robust.Shared.Network.NetUserData.HWId" if you want to seed from how RT does user identification.
-                // We don't use it here because it is probably not enough to ensure security, and (as of time of writing) only works on Windows machines.
-                byte[] brown = Encoding.UTF8.GetBytes(Connection.Key);
-                byte[] hash = md5.ComputeHash(brown);
-                string hashStr = BitConverter.ToString(hash).Replace("-", "").ToLower().Substring(0,15); // Extracting the first 15 digits to ensure it'll fit in a 64-bit number
-
-                value = new(long.Parse(hashStr, System.Globalization.NumberStyles.HexNumber).ToString()); // Converts from hex to decimal. Output is in analogous format to BYOND's.
+            case "computer_id":
+                value = new(DreamConnection.GetComputerId(Connection.Key));
                 return true;
             case "address":
                 // TODO: Session could be null if this is gotten from /mob/Logout() or /client/Del()
                 // BYOND's behavior there needs tested
-                value = new(Connection.Session!.Channel.RemoteEndPoint.Address.ToString());
+                value = new(DreamConnection.GetAddressText(Connection.Session!.Channel.RemoteEndPoint.Address));
                 return true;
             case "inactivity":
                 value = new(0); // TODO
@@ -101,7 +92,7 @@ public sealed class DreamObjectClient : DreamObject {
                 value = Connection.SelectedStatPanel is null ? DreamValue.Null : new(Connection.SelectedStatPanel);
                 return true;
             case "connection":
-                value = new("seeker");
+                value = new(DreamConnection.ConnectionType);
                 return true;
             case "screen":
                 Screen.IncRef();
