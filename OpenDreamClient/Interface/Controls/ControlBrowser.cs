@@ -268,11 +268,14 @@ internal sealed partial class ControlBrowser : InterfaceControl {
         "var play = HTMLMediaElement.prototype.play, allowed = null;" +
         "function askForKey() {" +
             "return allowed = allowed || new Promise(function (resolve, reject) {" +
-                "function done(e) { clearInterval(timer); window.removeEventListener('keydown', done, true); if (e) { e.stopImmediatePropagation(); resolve(); } }" +
-                "window.addEventListener('keydown', done, true);" +
-                // CEF drops key presses until it has drawn the page once, so ask again until one arrives
+                "function stop() { clearInterval(timer); window.removeEventListener('keydown', onKey, true); }" +
+                "function onKey(e) { stop(); if (e.key === 'F15') e.stopImmediatePropagation(); resolve(); }" +
+                "window.addEventListener('keydown', onKey, true);" +
+                // CEF drops key presses until it has drawn the page once, so ask again until one arrives.
+                // A frame never sees the key: it goes to the page around it, and that allows the frame too.
                 "var tries = 0, ask = function () {" +
-                    "if (++tries > 40) { done(); allowed = null; reject(new DOMException('', 'NotAllowedError')); }" +
+                    "if (navigator.userActivation.hasBeenActive) { stop(); resolve(); }" +
+                    "else if (++tries > 40) { stop(); allowed = null; reject(new DOMException('', 'NotAllowedError')); }" +
                     "else fetch('" + AutoplayRequestPath + "');" +
                 "}, timer = setInterval(ask, 250);" +
                 "ask();" +
