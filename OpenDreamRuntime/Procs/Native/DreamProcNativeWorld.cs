@@ -1,6 +1,7 @@
 ﻿using System.IO;
 using System.Linq;
 using System.Net.Http;
+using System.Net.Sockets;
 using System.Threading.Tasks;
 using Byond.TopicSender;
 using OpenDreamRuntime.Objects;
@@ -44,7 +45,13 @@ internal static class DreamProcNativeWorld {
                 SendTimeout = tenSecondTimeout,
             });
 
-            var topicResponse = await topicClient.SendTopic(uri.Host, uri.Query[1..], Convert.ToUInt16(uri.Port));
+            TopicResponse topicResponse;
+            try {
+                topicResponse = await topicClient.SendTopic(uri.Host, uri.Query[1..], Convert.ToUInt16(uri.Port));
+            } catch (Exception e) when (e is SocketException or OperationCanceledException) {
+                return DreamValue.Null; // The server couldn't be reached or didn't answer in time
+            }
+
             switch (topicResponse.ResponseType) {
                 case TopicResponseType.FloatResponse:
                     return new DreamValue(topicResponse.FloatData!.Value);
@@ -65,10 +72,16 @@ internal static class DreamProcNativeWorld {
 
         // TODO: Definitely cache HttpClient.
         using var client = new HttpClient();
-        using var response = await client.GetAsync(uri);
-        var contentBytes = await response.Content.ReadAsByteArrayAsync();
+        using var response = await TryGet(client, uri);
 
         var list = state.ObjectTree.CreateList();
+        if (response == null) { // BYOND doesn't runtime without an answer, it gives these two
+            list.Set(new DreamValue("STATUS"), new DreamValue("0 (null)"));
+            list.Set(new DreamValue("CONTENT"), DreamValue.Null);
+            return new DreamValue(list);
+        }
+
+        var contentBytes = await response.Content.ReadAsByteArrayAsync();
         foreach (var header in response.Headers) {
             // TODO: How to handle headers with multiple values?
             list.Set(new DreamValue(header.Key), new DreamValue(header.Value.First()));
@@ -79,6 +92,15 @@ internal static class DreamProcNativeWorld {
         list.Set(new DreamValue("CONTENT"), new DreamValue(content));
 
         return new DreamValue(list);
+    }
+
+    /// <returns>Null if the server couldn't be reached or didn't answer in time</returns>
+    private static async Task<HttpResponseMessage?> TryGet(HttpClient client, Uri uri) {
+        try {
+            return await client.GetAsync(uri);
+        } catch (Exception e) when (e is HttpRequestException or TaskCanceledException) {
+            return null;
+        }
     }
 
     [DreamProc("Error")]
