@@ -1,15 +1,23 @@
 ﻿using OpenDreamShared.Dream;
 using OpenDreamShared.Rendering;
 using Robust.Shared.GameStates;
+using Robust.Shared.Timing;
 
 namespace OpenDreamRuntime.Rendering;
 
 public sealed partial class DMISpriteSystem : EntitySystem {
+    /// <summary>How often to forget the animations that are over</summary>
+    private static readonly TimeSpan AnimationPruneInterval = TimeSpan.FromSeconds(5);
+
     [Dependency] private ServerAppearanceSystem _appearance = default!;
     [Dependency] private ServerDreamLightsSystem _lights = default!;
+    [Dependency] private IGameTiming _gameTiming = default!;
 
     /// <summary>Sprites given a new appearance since the last <see cref="RegisterChangedAppearances"/></summary>
     private readonly HashSet<Entity<DMISpriteComponent>> _changedSprites = new();
+
+    private readonly HashSet<Entity<DMISpriteComponent>> _animatedSprites = new();
+    private TimeSpan _nextAnimationPrune;
 
     public override void Initialize() {
         SubscribeLocalEvent<DMISpriteComponent, ComponentGetState>(GetComponentState);
@@ -20,19 +28,50 @@ public sealed partial class DMISpriteSystem : EntitySystem {
             ? _appearance.AddAppearance(component.Appearance).MustGetId()
             : null;
 
-        args.State = new SharedDMISpriteComponent.DMISpriteComponentState(appearanceId, component.ScreenLocation);
+        args.State = new SharedDMISpriteComponent.DMISpriteComponentState(appearanceId, component.ScreenLocation, component.Animations?.GetCalls());
     }
 
-    public void SetSpriteAppearance(Entity<DMISpriteComponent> ent, MutableAppearance appearance, bool dirty = true) {
+    public override void Update(float frameTime) {
+        if (_gameTiming.CurTime < _nextAnimationPrune)
+            return;
+
+        _nextAnimationPrune = _gameTiming.CurTime + AnimationPruneInterval;
+        _animatedSprites.RemoveWhere(ent => {
+            if (!ent.Comp.Deleted && ent.Comp.Animations?.Prune(_gameTiming.CurTime) is true)
+                return false;
+
+            ent.Comp.Animations = null;
+            return true;
+        });
+    }
+
+    public void SetSpriteAppearance(Entity<DMISpriteComponent> ent, MutableAppearance appearance) {
         DMISpriteComponent component = ent.Comp;
         var oldAppearance = component.Appearance;
         // An equal appearance that's already registered, or a new one that gets registered once it's needed
         component.Appearance = _appearance.AddAppearance(appearance, registerAppearance: false);
         _lights.MovableChanged(ent, oldAppearance, component.Appearance);
-        if(dirty) {
-            Dirty(ent, component);
-            _changedSprites.Add(ent);
-        }
+        Dirty(ent, component);
+        _changedSprites.Add(ent);
+    }
+
+    /// <summary>
+    /// Changes a sprite's appearance with animate()
+    /// </summary>
+    /// <param name="ent">The sprite</param>
+    /// <param name="start">The appearance it has now</param>
+    /// <param name="call">How to animate it. This fills in the rest.</param>
+    /// <param name="animate">Changes the appearance</param>
+    public void Animate(Entity<DMISpriteComponent> ent, ImmutableAppearance start, AnimateCall call, Action<MutableAppearance> animate) {
+        using var end = start.ToMutable();
+
+        animate(end);
+        SetSpriteAppearance(ent, end);
+
+        ent.Comp.Animations ??= new();
+        ent.Comp.Animations.Prune(call.Time);
+        _appearance.AddAnimation(ent.Comp.Animations, call, start, ent.Comp.Appearance!);
+        _animatedSprites.Add(ent);
     }
 
     /// <summary>

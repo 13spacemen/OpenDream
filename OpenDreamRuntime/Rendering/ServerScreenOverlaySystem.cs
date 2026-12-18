@@ -16,7 +16,6 @@ namespace OpenDreamRuntime.Rendering;
 public sealed partial class ServerScreenOverlaySystem : SharedScreenOverlaySystem {
     [Dependency] private IEntityManager _entityManager = default!;
     [Dependency] private PvsOverrideSystem _pvsOverride = default!;
-    [Dependency] private ServerAppearanceSystem _appearanceSystem = default!;
     [Dependency] private DreamReplayRecorder _replayRecorder = default!;
     [Dependency] private ViewSubscriberSystem _viewSubscriber = default!;
     [Dependency] private SharedTransformSystem _transform = default!;
@@ -64,7 +63,6 @@ public sealed partial class ServerScreenOverlaySystem : SharedScreenOverlaySyste
             return;
 
         _pvsOverride.AddForceSend(screenObject.Entity, connection.Session);
-        _appearanceSystem.AddOverrideViewer(screenObject.Entity, connection.Session);
         if (screenObject.SpriteComponent.Appearance?.VisTurfs is { Length: > 0 } visTurfs &&
             UpdateVisTurfViewer(screenObject.Entity, visTurfs) is { } viewer)
             SubscribeToViewer(viewer, connection.Session);
@@ -80,7 +78,6 @@ public sealed partial class ServerScreenOverlaySystem : SharedScreenOverlaySyste
             return;
 
         _pvsOverride.RemoveForceSend(screenObject.Entity, connection.Session);
-        _appearanceSystem.RemoveOverrideViewer(screenObject.Entity, connection.Session);
         if (_visTurfViewers.TryGetValue(screenObject.Entity, out var viewer) && viewer.Sessions.Remove(connection.Session)) {
             _viewSubscriber.RemoveViewSubscriber(viewer.Entity, connection.Session);
 

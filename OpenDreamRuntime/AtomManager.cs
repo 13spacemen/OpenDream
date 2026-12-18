@@ -9,7 +9,9 @@ using OpenDreamRuntime.Procs.Native;
 using OpenDreamRuntime.Rendering;
 using OpenDreamRuntime.Resources;
 using OpenDreamShared.Dream;
+using OpenDreamShared.Rendering;
 using Robust.Shared.Map;
+using Robust.Shared.Timing;
 using Dependency = Robust.Shared.IoC.DependencyAttribute;
 namespace OpenDreamRuntime;
 
@@ -38,6 +40,7 @@ public sealed partial class AtomManager {
     [Dependency] private IDreamMapManager _dreamMapManager = default!;
     [Dependency] private DreamResourceManager _resourceManager = default!;
     [Dependency] private DreamRefManager _refManager = default!;
+    [Dependency] private IGameTiming _gameTiming = default!;
 
     private readonly Dictionary<EntityUid, DreamObjectMovable> _entityToAtom = new();
     private readonly Dictionary<DreamObjectDefinition, MutableAppearance> _definitionAppearanceCache = new();
@@ -588,55 +591,44 @@ public sealed partial class AtomManager {
         DMISpriteSystem?.SetSpriteAppearance(ent, appearance);
     }
 
-    public void AnimateAppearance(DreamObject atom, TimeSpan duration, AnimationEasing easing, int loop, AnimationFlags flags, int delay, bool chainAnim, Action<MutableAppearance> animate) {
-        MutableAppearance appearance;
-        EntityUid targetEntity;
-        DMISpriteComponent? targetComponent = null;
-        uint? turfId = null;
-
-        if (atom is DreamObjectMovable movable) {
-            targetEntity = movable.Entity;
-            targetComponent = movable.SpriteComponent;
-            appearance = TryGetAppearance(atom, out ImmutableAppearance? movableAppearance)
-                ? movableAppearance.ToMutable()
-                : MutableAppearance.GetCopy(GetAppearanceFromDefinition(atom.ObjectDefinition));
-        } else if (atom is DreamObjectImage { IsMutableAppearance: false } image) {
-            targetEntity = image.Entity;
-            targetComponent = image.SpriteComponent;
-            appearance = MustGetAppearance(atom).ToMutable();
-        } else if (atom is DreamObjectTurf turf) {
-            targetEntity = EntityUid.Invalid;
-            appearance = turf.OwnAppearance.ToMutable();
-        } else if (atom is DreamObjectArea area) {
+    /// <summary>
+    /// Changes an atom's or image's appearance with animate()
+    /// </summary>
+    /// <param name="atom">What to animate</param>
+    /// <param name="call">How to animate it, as DM asked for it</param>
+    /// <param name="animate">Changes the appearance</param>
+    public void AnimateAppearance(DreamObject atom, AnimateCall call, Action<MutableAppearance> animate) {
+        if (AppearanceSystem == null || DMISpriteSystem == null)
             return;
-            //TODO: animate area appearance
-            //area appearance should be an overlay on turfs, so could maybe get away with animating that?
-        } else if (atom is DreamObjectClient client) {
-            return;
-            //TODO: animate client appearance
-        } else if (atom is DreamObjectFilter filter) {
-            return;
-            //TODO: animate filters
-        } else
-            throw new ArgumentException($"Cannot animate appearance of {atom}");
 
-        // The appearance before this animate() call. Clients that were already sent the end appearance animate from it.
-        ImmutableAppearance? startAppearance = targetComponent?.Appearance;
+        call = call with { Time = _gameTiming.CurTime };
+        switch (atom) {
+            case DreamObjectMovable movable: {
+                var start = movable.SpriteComponent.Appearance ??
+                            AppearanceSystem.AddAppearance(GetAppearanceFromDefinition(atom.ObjectDefinition));
 
-        animate(appearance);
+                DMISpriteSystem.Animate(new(movable.Entity, movable.SpriteComponent), start, call, animate);
+                break;
+            }
+            case DreamObjectImage { IsMutableAppearance: false } image:
+                DMISpriteSystem.Animate(new(image.Entity, image.SpriteComponent!), MustGetAppearance(image), call, animate);
+                break;
+            case DreamObjectTurf turf: {
+                var start = turf.OwnAppearance;
+                using var end = start.ToMutable();
 
-        if(targetComponent is not null) {
-            // Don't send the updated appearance to clients, they will animate it
-            DMISpriteSystem?.SetSpriteAppearance(new(targetEntity, targetComponent), appearance, dirty: false);
-        } else if (atom is DreamObjectTurf turf) {
-            //TODO: turf appearances are just set to the end appearance, they do not get properly animated
-            _dreamMapManager.SetTurfAppearance(turf, appearance);
-            turfId = turf.Appearance.MustGetId();
-        } else if (atom is DreamObjectArea area) {
-            //fuck knows, this will trigger a bunch of turf updates to? idek
+                animate(end);
+                _dreamMapManager.SetTurfAppearance(turf, end);
+                AppearanceSystem.AnimateTurf(turf, call, start, turf.OwnAppearance);
+                break;
+            }
+            case DreamObjectArea:
+            case DreamObjectClient:
+            case DreamObjectFilter:
+                break; // TODO: Animate areas, clients and filters
+            default:
+                throw new ArgumentException($"Cannot animate appearance of {atom}");
         }
-
-        AppearanceSystem?.Animate(targetEntity, appearance, startAppearance, duration, easing, loop, flags, delay, chainAnim, turfId);
     }
 
     public bool TryCreateAppearanceFrom(DreamValue value, [NotNullWhen(true)] out MutableAppearance? appearance) {

@@ -11,5 +11,9 @@ public sealed partial class DMISpriteComponent : SharedDMISpriteComponent {
 
     [Access(typeof(DMISpriteSystem))]
     [ViewVariables] public ImmutableAppearance? Appearance;
+
+    /// <summary>The animations clients are playing, or null if it's been a while</summary>
+    [Access(typeof(DMISpriteSystem))]
+    public SpriteAnimations? Animations;
 }
 
