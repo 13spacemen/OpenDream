@@ -132,10 +132,10 @@ public static class DreamStylesheet {
     /// <summary>
     /// A text input's text and caret in the given color, for the inputs with <see cref="StyleClassThemedInput"/>
     /// </summary>
-    public static StyleRule MakeThemedInputRule(Color textColor) {
-        return Element<LineEdit>().Class(StyleClassThemedInput)
+    public static StyleRule MakeThemedInputRule<T>(Color textColor) where T : Control {
+        return Element<T>().Class(StyleClassThemedInput)
             .Prop("font-color", textColor)
-            .Prop(LineEdit.StylePropertyCursorColor, textColor);
+            .Prop(LineEdit.StylePropertyCursorColor, textColor); // Has the same name in a TextEdit
     }
 
     public static Stylesheet Make() {
