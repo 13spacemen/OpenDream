@@ -2722,7 +2722,10 @@ namespace OpenDreamRuntime.Procs {
             using var messageStack = state.Pop();
             using var receiverStack = state.Pop();
             string control = controlStack.GetValueAsString();
-            string message = messageStack.Stringify();
+            // An HTML file is sent as its page, for a browser to show
+            string message = messageStack.TryGetValueAsDreamResource(out var file) && file.IsHtml
+                ? file.ReadAsString() ?? string.Empty
+                : messageStack.Stringify();
             if (!receiverStack.TryGetValueAsDreamObject<DreamObject>(out var receiver))
                 return ProcStatus.Continue;
 
