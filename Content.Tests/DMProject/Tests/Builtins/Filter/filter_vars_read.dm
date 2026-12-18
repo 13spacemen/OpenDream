@@ -14,6 +14,9 @@
 	F = filter(type="color", color="#ff0000")
 	var/list/color_matrix = F.color
 	ASSERT(color_matrix ~= list(1,0,0,0, 0,0,0,0, 0,0,0,0, 0,0,0,1, 0,0,0,0))
+	F.color = null
+	color_matrix = F.color
+	ASSERT(color_matrix ~= list(1,0,0,0, 0,1,0,0, 0,0,1,0, 0,0,0,1, 0,0,0,0))
 
 	F = filter(type="layer", transform=matrix(2, 0, 3, 0, 4, 5))
 	var/matrix/M = F:transform

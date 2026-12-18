@@ -178,7 +178,7 @@ public sealed partial class AtomManager {
             case "mouse_over_pointer":
                 return true;
 
-            // Get/SetAppearanceVar doesn't handle filters right now
+            // SetAppearanceVar doesn't handle filters right now, though GetAppearanceVar does
             case "filters":
             default:
                 return false;
