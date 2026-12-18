@@ -58,6 +58,13 @@ public sealed class DMFParser(DMFLexer lexer, ISerializationManager serializatio
     }
 
     /// <summary>
+    /// A control's own id, without the window's in front of it: "window.control" is "control" in that window
+    /// </summary>
+    public static string GetIdInWindow(string controlId) {
+        return controlId[(controlId.LastIndexOf('.') + 1)..];
+    }
+
+    /// <summary>
     /// A global winset that gives an element its parent, which makes the element if it isn't there yet. tgui's ByondUi
     /// puts a camera console's map in its window this way, winset(id, list(type="map", parent=window, pos=..., size=...)),
     /// and takes it out again with parent="".

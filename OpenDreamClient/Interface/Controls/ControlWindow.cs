@@ -17,6 +17,18 @@ public sealed partial class ControlWindow : InterfaceControl {
     // Just like in win32 (which is definitely what this is inspired by let's be real),
     // windows can be embedded into other windows as a way to do nesting.
 
+    /// <summary>The size of a window that isn't given one, as in BYOND's skin editor</summary>
+    private static readonly Vector2i DefaultSize = new(640, 480);
+
+    /// <summary>
+    /// The size in pixels given to a hidden window. The engine misses that the size of a hidden window changes, and once
+    /// it's shown would go on drawing it at its old size, stretched to the new one.
+    /// </summary>
+    private Vector2i? _sizeWhenShown;
+
+    /// <summary>The size of the window when it was last closed</summary>
+    private Vector2i? _sizeBeforeClosing;
+
     public readonly List<InterfaceControl> ChildControls = new();
 
     public string Title => WindowDescriptor.Title.Value;
@@ -73,7 +85,7 @@ public sealed partial class ControlWindow : InterfaceControl {
             if (_myWindow.osWindow is { ClydeWindow: { } clydeWindow } osWindow) {
                 var size = _requestedSize ?? clydeWindow.Size;
                 var barHeight = (int)(StatusBarHeight * osWindow.UIScale);
-                ResizeWindow(clydeWindow, size with { Y = size.Y + (showStatusBar ? barHeight : -barHeight) });
+                ResizeWindow(osWindow, clydeWindow, size with { Y = size.Y + (showStatusBar ? barHeight : -barHeight) });
             }
         }
 
@@ -151,14 +163,11 @@ public sealed partial class ControlWindow : InterfaceControl {
             UIElement.Orphan();
         window.Children.Add(UIElement);
 
-        if (ControlDescriptor.Size.X == 0)
-            window.SetWidth = window.MaxWidth;
-        else
-            window.SetWidth = ControlDescriptor.Size.X;
-        if (ControlDescriptor.Size.Y == 0)
-            window.SetHeight = window.MaxHeight;
-        else
-            window.SetHeight = ControlDescriptor.Size.Y + (_statusBar.Visible ? StatusBarHeight : 0);
+        // A window cloned from nothing has no size. It can't be infinite: that makes the size of anything anchored in
+        // the window NaN, and CEF takes the whole client down when a browser's is.
+        var size = _sizeBeforeClosing ?? ControlDescriptor.Size.Vector;
+        window.SetWidth = size.X == 0 ? DefaultSize.X : size.X;
+        window.SetHeight = (size.Y == 0 ? DefaultSize.Y : size.Y) + (_statusBar.Visible ? StatusBarHeight : 0);
 
         window.Closing += _ => {
             // A window can have a command set to be run when the player closes it
@@ -166,6 +175,10 @@ public sealed partial class ControlWindow : InterfaceControl {
                 InterfaceManager.RunCommand(WindowDescriptor.OnClose.Value);
             }
 
+            // Showing it again makes it anew. It's hidden until then, and comes back at the size it had.
+            WindowDescriptor.IsVisible = new DMFPropertyBool(false);
+            _sizeBeforeClosing = new Vector2i((int)window.SetWidth, (int)window.SetHeight - (_statusBar.Visible ? StatusBarHeight : 0));
+            _sizeWhenShown = null;
             _myWindow = (null, _myWindow.clydeWindow);
         };
         window.StartupLocation = WindowStartupLocation.CenterOwner;
@@ -179,9 +192,17 @@ public sealed partial class ControlWindow : InterfaceControl {
         return window;
     }
 
-    private void ResizeWindow(IClydeWindow window, Vector2i size) {
+    /// <param name="osWindow">The window to resize</param>
+    /// <param name="clydeWindow">The same window, as the window system has it</param>
+    /// <param name="size">The new size in pixels, with the status bar if it's shown</param>
+    private void ResizeWindow(OSWindow osWindow, IClydeWindow clydeWindow, Vector2i size) {
         _requestedSize = size;
-        window.Size = size;
+        osWindow.SetSize = size / osWindow.UIScale; // The window system tells us its new size only later
+
+        if (clydeWindow.IsVisible)
+            clydeWindow.Size = size;
+        else
+            _sizeWhenShown = size;
     }
 
     public void RegisterOnClydeWindow(IClydeWindow window) {
@@ -279,6 +300,12 @@ public sealed partial class ControlWindow : InterfaceControl {
     /// </summary>
     /// <param name="control">The control triggering the anchor update</param>
     public void UpdateAnchorPosition(InterfaceControl control) {
+        // The window may have been given a size that it hasn't been laid out at yet
+        if (_myWindow.osWindow is { } osWindow && osWindow.Size != osWindow.SetSize) {
+            osWindow.Measure(osWindow.SetSize);
+            osWindow.Arrange(UIBox2.FromDimensions(Vector2.Zero, osWindow.SetSize));
+        }
+
         // Not PixelSize: anchoring compares this to the canvas's Size, so at a UI scale other than 1
         // a control would jump away from the pos it was just winset to
         var canvasSize = CanvasSize;
@@ -322,6 +349,11 @@ public sealed partial class ControlWindow : InterfaceControl {
 
         if (osWindow != null && osWindow.ClydeWindow != null) {
             osWindow.ClydeWindow.IsVisible = WindowDescriptor.IsVisible.Value;
+
+            if (osWindow.ClydeWindow.IsVisible && _sizeWhenShown is { } size) {
+                _sizeWhenShown = null;
+                osWindow.ClydeWindow.Size = size;
+            }
         } else if (clydeWindow != null) {
             clydeWindow.IsVisible = WindowDescriptor.IsVisible.Value;
         }
@@ -496,7 +528,7 @@ public sealed partial class ControlWindow : InterfaceControl {
                     var uiScale = _myWindow.osWindow.UIScale;
                     size.X = (int)(size.X * uiScale); // TODO: RT should probably do this itself
                     size.Y = (int)((size.Y + (_statusBar.Visible ? StatusBarHeight : 0)) * uiScale);
-                    ResizeWindow(clydeWindow, size.Vector);
+                    ResizeWindow(_myWindow.osWindow, clydeWindow, size.Vector);
                 }
 
                 return;

@@ -4,6 +4,7 @@ using System.Numerics;
 using NUnit.Framework;
 using OpenDreamClient.Interface;
 using OpenDreamClient.Interface.Controls;
+using OpenDreamShared.Interface.Descriptors;
 using OpenDreamShared.Interface.DMF;
 using Robust.Client.UserInterface;
 using Robust.Shared.IoC;
@@ -107,6 +108,61 @@ public sealed class ControlWindowLayoutTests : ContentUnitTest {
         Assert.That(bar.Size, Is.EqualTo(new DMFPropertySize(0, 0)));
         Assert.That(bar.TryGetProperty("size", out var size), Is.True);
         Assert.That(size, Is.EqualTo(new DMFPropertySize(400, 470)));
+    }
+
+    /// <summary>
+    /// A window made as vgstation13's html_interface makes the RPD's: winclone(usr, "window", id) when the skin has no
+    /// "window", then a size, then a control that fills it, all before the window system has reported the window's size
+    /// </summary>
+    [Test]
+    public void ControlAddedToAClonedWindowFillsIt() {
+        var serializationManager = IoCManager.Resolve<ISerializationManager>();
+        var window = new ControlWindow(new WindowDescriptor("cloned") { StatusBar = new DMFPropertyBool(false) });
+        var osWindow = window.CreateWindow();
+
+        // It was infinite, which made the size of anything anchored in the window NaN. CEF aborts on a browser of that size.
+        Assert.That(float.IsFinite(osWindow.SetWidth) && float.IsFinite(osWindow.SetHeight), Is.True, $"{osWindow.SetSize}");
+
+        window.SetProperty("size", "700x500", manualWinset: true);
+
+        window.AddChild(window.WindowDescriptor.CreateChildDescriptor(serializationManager, new Dictionary<string, string> {
+            ["id"] = "label",
+            ["type"] = "label",
+            ["pos"] = "0,0",
+            ["size"] = "700x500",
+            ["anchor1"] = "0,0",
+            ["anchor2"] = "100,100"
+        })!);
+        var label = window.ChildControls.Single();
+        window.UpdateAnchorPosition(label); // As winset() does for a control it makes
+
+        foreach (var windowSize in new Vector2[] { new(700, 500), new(900, 600), new(300, 200) }) {
+            Layout(window, windowSize);
+
+            Assert.That(label.UIElement.Position, Is.EqualTo(Vector2.Zero), $"position in a {windowSize} window");
+            Assert.That(label.UIElement.Size, Is.EqualTo(windowSize), $"size in a {windowSize} window");
+        }
+    }
+
+    /// <summary>
+    /// A window that was closed is hidden, and keeps the size it was given for when it's shown again
+    /// </summary>
+    [Test]
+    public void ClosedWindowIsHiddenAndKeepsItsSize() {
+        var window = new ControlWindow(new WindowDescriptor("closed"));
+        window.CreateWindow();
+        window.SetProperty("size", "700x500", manualWinset: true);
+        window.SetProperty("is-visible", "true", manualWinset: true);
+
+        window.CloseChildWindow();
+        Assert.That(window.WindowDescriptor.IsVisible.Value, Is.False);
+
+        window.SetProperty("is-visible", "true", manualWinset: true);
+        Assert.That(window.WindowDescriptor.IsVisible.Value, Is.True);
+        Assert.That(window.CreateWindow().SetSize, Is.EqualTo(new Vector2(700, 500 + 19))); // The status bar goes below
+
+        window.CloseChildWindow();
+        Assert.That(window.CreateWindow().SetSize, Is.EqualTo(new Vector2(700, 500 + 19)), "It grew when it was closed again");
     }
 
     [Test]

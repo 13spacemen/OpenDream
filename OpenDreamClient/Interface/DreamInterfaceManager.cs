@@ -650,6 +650,11 @@ internal sealed partial class DreamInterfaceManager : IDreamInterfaceManager {
 
     public void RunCommand(string fullCommand, bool repeating = false, bool typed = false) {
         switch (fullCommand) {
+            case not null when fullCommand.StartsWith("byond://?", StringComparison.OrdinalIgnoreCase):
+                // Calls client.Topic(), as a link to it would. vgstation13's interface windows have it as their on-close.
+                _netManager.ClientSendMessage(new MsgTopic { Query = fullCommand["byond://".Length..] });
+                break;
+
             case not null when fullCommand.StartsWith(".quit"):
                 _gameController.Shutdown(".quit used");
                 break;
@@ -893,6 +898,14 @@ internal sealed partial class DreamInterfaceManager : IDreamInterfaceManager {
         InterfaceElement? element = FindElementWithId(controlId);
 
         if (attributes.Remove("parent", out var parentId)) {
+            if (parentId.Equals("none", StringComparison.OrdinalIgnoreCase))
+                parentId = string.Empty;
+
+            if (element is ControlWindow { IsDefault: false } deletedWindow && parentId.Length == 0) {
+                RemoveWindow(deletedWindow);
+                return;
+            }
+
             if (element is InterfaceControl { Window: { } window } control) {
                 var moving = parentId.Length != 0 && !window.Id.Value.Equals(parentId, StringComparison.OrdinalIgnoreCase);
                 if (moving && FindElementWithId(parentId) == null) {
@@ -936,6 +949,19 @@ internal sealed partial class DreamInterfaceManager : IDreamInterfaceManager {
         }
     }
 
+    /// <summary>
+    /// Deletes a window and what's in it, as winset(usr, id, "parent=none") does to a cloned one
+    /// </summary>
+    private void RemoveWindow(ControlWindow window) {
+        window.CloseChildWindow();
+        window.UIElement.Orphan();
+        Windows.Remove(window.Id.Value);
+
+        // Out of the UI by now, so a browser can close
+        foreach (var control in window.ChildControls)
+            control.Shutdown();
+    }
+
     private void CreateElement(string controlId, string parentId, Dictionary<string, string> attributes, string winsetParams) {
         var parent = FindElementWithId(parentId);
         if (parent == null) {
@@ -943,7 +969,8 @@ internal sealed partial class DreamInterfaceManager : IDreamInterfaceManager {
             return;
         }
 
-        attributes["id"] = controlId;
+        var id = DMFParser.GetIdInWindow(controlId);
+        attributes["id"] = id;
         var childDescriptor = parent.ElementDescriptor.CreateChildDescriptor(_serializationManager, attributes);
         if (childDescriptor == null) {
             // Otherwise a later browse() to this id quietly opens a popup window instead
@@ -952,6 +979,10 @@ internal sealed partial class DreamInterfaceManager : IDreamInterfaceManager {
         }
 
         parent.AddChild(childDescriptor);
+
+        // It's placed in the window as it is now, not at its size in the skin
+        if (parent is ControlWindow window && window.ChildControls.LastOrDefault(child => child.Id.Value == id) is { } control)
+            window.UpdateAnchorPosition(control);
     }
 
     public string WinGet(string controlId, string queryValue, bool forceJson = false, bool forceSnowflake = false) {
@@ -1143,6 +1174,9 @@ internal sealed partial class DreamInterfaceManager : IDreamInterfaceManager {
     }
 
     public void WinClone(string controlId, string cloneId) {
+        if (Windows.ContainsKey(cloneId) || Menus.ContainsKey(cloneId))
+            return; // BYOND leaves the one there is as it was
+
         ElementDescriptor? elementDescriptor = InterfaceDescriptor.GetElementDescriptor(controlId);
 
         elementDescriptor = elementDescriptor?.CreateCopy(_serializationManager, cloneId);
