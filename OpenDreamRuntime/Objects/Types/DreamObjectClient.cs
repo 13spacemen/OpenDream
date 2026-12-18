@@ -199,10 +199,7 @@ public sealed class DreamObjectClient : DreamObject {
                 break;
             case "mouse_pointer_icon":
                 //resolve the value to an icon file
-                if (value.TryGetValueAsDreamResource(out var iconResource) && iconResource is IconResource resource)
-                    CursorIcon = resource;
-                else
-                    CursorIcon = null;
+                CursorIcon = DreamResourceManager.TryLoadIcon(value, out var iconResource) ? iconResource : null;
 
                 Connection.SendClientInfoUpdate();
                 break;

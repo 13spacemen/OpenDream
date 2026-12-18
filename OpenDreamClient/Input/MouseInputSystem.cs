@@ -36,36 +36,23 @@ internal sealed partial class MouseInputSystem : SharedMouseInputSystem {
     private DreamViewOverlay? _dreamViewOverlay;
     private ContextMenuPopup _contextMenu = default!;
     private EntityClickInformation? _selectedEntity;
+    private (ScalingViewport Viewport, ClientObjectReference? Over)? _lastCursor;
+    private uint _lastSequence;
 
-    private sealed class EntityClickInformation(ClientObjectReference atom, ScreenCoordinates initialMousePos, ClickParams clickParams) {
+    private sealed class EntityClickInformation(ClientObjectReference atom, ScreenCoordinates initialMousePos, ClickParams clickParams, string controlId) {
         public readonly ClientObjectReference Atom = atom;
         public readonly ScreenCoordinates InitialMousePos = initialMousePos;
         public readonly ClickParams ClickParams = clickParams;
-        public bool IsDrag; // If the current click is considered a drag (if the mouse has moved after the click)
+        public readonly string ControlId = controlId;
+        public bool IsDrag; // If the current click is considered a drag (if the mouse has left the atom after the click)
+        public ClientObjectReference? DragOver; // What was last under the mouse in the drag
     }
 
     public override void Initialize() {
-        UpdatesOutsidePrediction = true;
         _sawmill = _logManager.GetSawmill("opendream.mouseinput");
 
         _contextMenu = new ContextMenuPopup();
         _userInterfaceManager.ModalRoot.AddChild(_contextMenu);
-    }
-
-    public override void Update(float frameTime) {
-        if (_selectedEntity == null)
-            return;
-
-        if (!_selectedEntity.IsDrag) {
-            var currentMousePos = _inputManager.MouseScreenPosition.Position;
-            var distance = (currentMousePos - _selectedEntity.InitialMousePos.Position).Length();
-
-            if (distance > 3f) {
-                _selectedEntity.IsDrag = true;
-                if (_dreamInterfaceManager.DefaultMap is { } map)
-                    UpdateMouseCursor(map.Viewport, _selectedEntity.Atom);
-            }
-        }
     }
 
     public override void Shutdown() {
@@ -73,11 +60,52 @@ internal sealed partial class MouseInputSystem : SharedMouseInputSystem {
         _contextMenu.Orphan();
     }
 
-    public bool HandleViewportEvent(ScalingViewport viewport, GUIBoundKeyEventArgs args, ControlDescriptor descriptor) {
+    public bool HandleViewportEvent(ScalingViewport viewport, GUIBoundKeyEventArgs args, ControlDescriptor descriptor, string controlId) {
         if (args.State == BoundKeyState.Down)
-            return OnPress(viewport, args, descriptor);
+            return OnPress(viewport, args, descriptor, controlId);
         else
-            return OnRelease(viewport, args);
+            return OnRelease(viewport, args, controlId);
+    }
+
+    /// <summary>
+    /// Follows the mouse while a button is held. As in BYOND, MouseDrag() is called when something else gets under the mouse.
+    /// </summary>
+    public void HandleMouseDrag(ScalingViewport viewport, GUIMouseMoveEventArgs args, ClientObjectReference? overAtom, Vector2i iconPos, string controlId) {
+        if (_selectedEntity == null)
+            return;
+
+        if (_selectedEntity.IsDrag) {
+            if (Nullable.Equals(_selectedEntity.DragOver, overAtom))
+                return;
+        } else if (IsDragStart(_selectedEntity, args.GlobalPixelPosition, overAtom)) {
+            _selectedEntity.IsDrag = true;
+            UpdateMouseCursor(viewport, overAtom ?? _selectedEntity.Atom);
+        } else {
+            return;
+        }
+
+        _selectedEntity.DragOver = overAtom;
+        if (_replaySystem.Replaying)
+            return;
+
+        var pressed = _selectedEntity.ClickParams;
+        var dragParams = CreateClickParams(viewport, args.RelativePixelPosition, iconPos, pressed.Right, pressed.Middle);
+        RaiseNetworkEventInOrder(new AtomDraggedEvent(_selectedEntity.Atom, _selectedEntity.ControlId,
+            GetMouseOver(viewport, args.RelativePixelPosition, overAtom, dragParams, controlId), false));
+    }
+
+    /// <summary>
+    /// A press becomes a drag once the mouse is over something else.
+    /// Moving within what was pressed is still a click, and so is slipping a few pixels off it.
+    /// </summary>
+    private static bool IsDragStart(EntityClickInformation pressed, ScreenCoordinates mousePos, ClientObjectReference? overAtom) {
+        return !pressed.Atom.Equals(overAtom) && (mousePos.Position - pressed.InitialMousePos.Position).Length() > 3f;
+    }
+
+    private static MouseOver GetMouseOver(ScalingViewport viewport, Vector2 relativePos, ClientObjectReference? overAtom, ClickParams clickParams, string controlId) {
+        var isInControl = relativePos.X >= 0 && relativePos.Y >= 0 && relativePos.X < viewport.PixelWidth && relativePos.Y < viewport.PixelHeight;
+
+        return new(overAtom, isInControl ? controlId : null, clickParams);
     }
 
     public void HandleStatClick(string atomRef, bool isRight, bool isMiddle) {
@@ -196,7 +224,7 @@ internal sealed partial class MouseInputSystem : SharedMouseInputSystem {
         return null;
     }
 
-    private bool OnPress(ScalingViewport viewport, GUIBoundKeyEventArgs args, ControlDescriptor descriptor) {
+    private bool OnPress(ScalingViewport viewport, GUIBoundKeyEventArgs args, ControlDescriptor descriptor, string controlId) {
         // A replay has no verbs to offer, so right clicks do nothing
         if (_replaySystem.Replaying && args.Function == EngineKeyFunctions.UIRightClick)
             return true;
@@ -221,24 +249,31 @@ internal sealed partial class MouseInputSystem : SharedMouseInputSystem {
         var atom = underMouse.Value.Atom;
         var clickParams = CreateClickParams(viewport, args, underMouse.Value.IconPosition); // If client.show_popup_menu is disabled, this will handle sending right clicks
 
-        _selectedEntity = new(atom, args.PointerLocation, clickParams);
+        _selectedEntity = new(atom, args.PointerLocation, clickParams, controlId);
+        _lastCursor = (viewport, atom);
+        if (!_replaySystem.Replaying)
+            RaiseNetworkEventInOrder(new AtomPressedEvent(atom, controlId, clickParams));
+
         return true;
     }
 
-    private bool OnRelease(ScalingViewport viewport, GUIBoundKeyEventArgs args) {
+    private bool OnRelease(ScalingViewport viewport, GUIBoundKeyEventArgs args, string controlId) {
         if (_selectedEntity == null) {
             UpdateMouseCursor(viewport, null);
             return false;
         }
 
         var overAtom = GetAtomUnderMouse(viewport, args.RelativePixelPosition, args.PointerLocation);
+        var releaseParams = CreateClickParams(viewport, args, overAtom?.IconPosition ?? Vector2i.Zero);
+        var release = GetMouseOver(viewport, args.RelativePixelPosition, overAtom?.Atom, releaseParams, controlId);
+        var isDrag = _selectedEntity.IsDrag || IsDragStart(_selectedEntity, args.PointerLocation, overAtom?.Atom);
         if (_replaySystem.Replaying) { // Clicking something in a replay follows it
-            if (!_selectedEntity.IsDrag)
+            if (!isDrag)
                 _replaySystem.AtomClicked(_selectedEntity.Atom);
-        } else if (!_selectedEntity.IsDrag) {
-            RaiseNetworkEvent(new AtomClickedEvent(_selectedEntity.Atom, _selectedEntity.ClickParams));
+        } else if (!isDrag) {
+            RaiseNetworkEventInOrder(new AtomClickedEvent(_selectedEntity.Atom, _selectedEntity.ClickParams, release));
         } else {
-            RaiseNetworkEvent(new AtomDraggedEvent(_selectedEntity.Atom, overAtom?.Atom, _selectedEntity.ClickParams));
+            RaiseNetworkEventInOrder(new AtomDraggedEvent(_selectedEntity.Atom, _selectedEntity.ControlId, release, true));
         }
 
         _selectedEntity = null;
@@ -246,7 +281,17 @@ internal sealed partial class MouseInputSystem : SharedMouseInputSystem {
         return true;
     }
 
+    /// <summary>
+    /// Shows the current cursors at once, when DM changed them
+    /// </summary>
+    public void RefreshMouseCursor() {
+        if (_lastCursor is { } cursor)
+            UpdateMouseCursor(cursor.Viewport, cursor.Over ?? _selectedEntity?.Atom);
+    }
+
     private void UpdateMouseCursor(ScalingViewport viewport, ClientObjectReference? mouseOver) {
+        _lastCursor = (viewport, mouseOver);
+
         var isDragging = _selectedEntity?.IsDrag ?? false;
         if (!mouseOver.HasValue || !_appearanceSystem.TryGetAppearance(mouseOver.Value, out var mouseOverAppearance)) {
             if (!isDragging)
@@ -291,17 +336,21 @@ internal sealed partial class MouseInputSystem : SharedMouseInputSystem {
             };
         }
 
-        _clyde.SetCursor(viewport.CustomCursorShape);
+        if (_selectedEntity != null || _userInterfaceManager.CurrentlyHovered == viewport)
+            _clyde.SetCursor(viewport.CustomCursorShape);
     }
 
     private ClickParams CreateClickParams(ScalingViewport viewport, GUIBoundKeyEventArgs args, Vector2i iconPos) {
-        bool right = args.Function == EngineKeyFunctions.UIRightClick;
-        bool middle = args.Function == OpenDreamKeyFunctions.MouseMiddle;
+        return CreateClickParams(viewport, args.RelativePixelPosition, iconPos,
+            args.Function == EngineKeyFunctions.UIRightClick, args.Function == OpenDreamKeyFunctions.MouseMiddle);
+    }
+
+    private ClickParams CreateClickParams(ScalingViewport viewport, Vector2 relativePos, Vector2i iconPos, bool right, bool middle) {
         bool shift = _inputManager.IsKeyDown(Keyboard.Key.Shift);
         bool ctrl = _inputManager.IsKeyDown(Keyboard.Key.Control);
         bool alt = _inputManager.IsKeyDown(Keyboard.Key.Alt);
         UIBox2i viewportBox = viewport.GetDrawBox();
-        Vector2 screenLocPos = (args.RelativePixelPosition - viewportBox.TopLeft) / viewportBox.Size * viewport.ViewportSize;
+        Vector2 screenLocPos = (relativePos - viewportBox.TopLeft) / viewportBox.Size * viewport.ViewportSize;
         float screenLocY = viewport.ViewportSize.Y - screenLocPos.Y; // Flip the Y
         ScreenLocation screenLoc = new ScreenLocation((int)screenLocPos.X, (int)screenLocY, 32); // TODO: icon_size other than 32
 
@@ -321,6 +370,14 @@ internal sealed partial class MouseInputSystem : SharedMouseInputSystem {
 
         // TODO: Take icon transformations into account for iconPos
         return new(screenLoc, false, false, false, false, false, iconPos.X, iconPos.Y);
+    }
+
+    /// <summary>
+    /// Raises an event that the server has to handle in the order it was raised in.
+    /// The server sorts the events of a tick by their sequence number, and those without one can end up in any order.
+    /// </summary>
+    private void RaiseNetworkEventInOrder(EntityEventArgs message) {
+        EntityManager.EntityNetManager?.SendSystemNetworkMessage(message, ++_lastSequence);
     }
 
     private bool HasMouseEventEnabled(ClientObjectReference atomRef, AtomMouseEvents mouseEvent) {

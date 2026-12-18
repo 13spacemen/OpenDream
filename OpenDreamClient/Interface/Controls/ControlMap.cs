@@ -31,6 +31,11 @@ public sealed partial class ControlMap(ControlDescriptor controlDescriptor, Cont
     private ClientObjectReference? _atomUnderMouse;
 
     /// <summary>
+    /// The control argument of the mouse procs, as in "mapwindow.map"
+    /// </summary>
+    private string FullId => Window != null ? $"{Window.Id.Value}.{Id.Value}" : Id.Value;
+
+    /// <summary>
     /// What this map shows if it isn't the default one: only the screen objects whose screen_loc names it,
     /// like a camera console's view. Null for the default map.
     /// </summary>
@@ -151,7 +156,7 @@ public sealed partial class ControlMap(ControlDescriptor controlDescriptor, Cont
             e.Function == EngineKeyFunctions.UIRightClick || e.Function == OpenDreamKeyFunctions.MouseMiddle) {
             _entitySystemManager.Resolve(ref _mouseInput);
 
-            if (_mouseInput.HandleViewportEvent(Viewport, e, ControlDescriptor)) {
+            if (_mouseInput.HandleViewportEvent(Viewport, e, ControlDescriptor, FullId)) {
                 e.Handle();
             }
         }
@@ -162,6 +167,7 @@ public sealed partial class ControlMap(ControlDescriptor controlDescriptor, Cont
             return;
 
         var underMouse = _mouseInput.GetAtomUnderMouse(Viewport, e.RelativePixelPosition, e.GlobalPixelPosition);
+        _mouseInput.HandleMouseDrag(Viewport, e, underMouse?.Atom, underMouse?.IconPosition ?? Vector2i.Zero, FullId);
         UpdateAtomUnderMouse(underMouse?.Atom, e.RelativePixelPosition, underMouse?.IconPosition ?? Vector2i.Zero);
     }
 

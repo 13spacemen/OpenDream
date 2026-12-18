@@ -25,17 +25,48 @@ public class SharedMouseInputSystem : EntitySystem {
         public int IconY { get; } = iconY;
     }
 
+    /// <summary>
+    /// Where the mouse is while a button is held, or let go of
+    /// </summary>
+    /// <param name="atom">What's under it, if anything</param>
+    /// <param name="controlId">The map control it's over, as in "mapwindow.map". Null if it left the control.</param>
     [Serializable, NetSerializable]
-    public sealed class AtomClickedEvent(ClientObjectReference clickedAtom, ClickParams clickParams) : EntityEventArgs, IAtomMouseEvent {
-        public ClientObjectReference ClickedAtom { get; } = clickedAtom;
+    public struct MouseOver(ClientObjectReference? atom, string? controlId, ClickParams clickParams) {
+        public ClientObjectReference? Atom { get; } = atom;
+        public string? ControlId { get; } = controlId;
         public ClickParams Params { get; } = clickParams;
     }
 
+    /// <summary>
+    /// A mouse button was pressed on an atom
+    /// </summary>
     [Serializable, NetSerializable]
-    public sealed class AtomDraggedEvent(ClientObjectReference srcAtom, ClientObjectReference? over, ClickParams clickParams) : EntityEventArgs, IAtomMouseEvent {
-        public ClientObjectReference SrcAtom { get; } = srcAtom;
-        public ClientObjectReference? OverAtom { get; } = over;
+    public sealed class AtomPressedEvent(ClientObjectReference atom, string controlId, ClickParams clickParams) : EntityEventArgs, IAtomMouseEvent {
+        public ClientObjectReference Atom { get; } = atom;
+        public string ControlId { get; } = controlId;
         public ClickParams Params { get; } = clickParams;
+    }
+
+    /// <summary>
+    /// A mouse button was pressed and let go of on an atom
+    /// </summary>
+    [Serializable, NetSerializable]
+    public sealed class AtomClickedEvent(ClientObjectReference clickedAtom, ClickParams clickParams, MouseOver release) : EntityEventArgs, IAtomMouseEvent {
+        public ClientObjectReference ClickedAtom { get; } = clickedAtom;
+        public ClickParams Params { get; } = clickParams;
+        public MouseOver Release { get; } = release;
+    }
+
+    /// <summary>
+    /// An atom was dragged over something else, or let go of there
+    /// </summary>
+    /// <param name="dropped">Whether it was let go of</param>
+    [Serializable, NetSerializable]
+    public sealed class AtomDraggedEvent(ClientObjectReference srcAtom, string srcControlId, MouseOver over, bool dropped) : EntityEventArgs {
+        public ClientObjectReference SrcAtom { get; } = srcAtom;
+        public string SrcControlId { get; } = srcControlId;
+        public MouseOver Over { get; } = over;
+        public bool Dropped { get; } = dropped;
     }
 
     [Serializable, NetSerializable]
