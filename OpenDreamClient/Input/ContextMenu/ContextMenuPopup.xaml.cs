@@ -75,6 +75,8 @@ internal sealed partial class ContextMenuPopup : Popup {
                 continue;
             if (!IconTransformedBoundingBoxContainsPoint(transform, sprite, mapCoords)) // Check the transform's deformations
                 continue;
+            if (viewOverlay?.SeesMovableAt(uid, mapCoords.Position) is false) // Not in the dark or out of sight
+                continue;
 
             var reference = new ClientObjectReference(_entityManager.GetNetEntity(uid));
             var name = _appearanceSystem.GetNameUnformatted(reference);
@@ -96,7 +98,7 @@ internal sealed partial class ContextMenuPopup : Popup {
 
         // Append the turf to the end of the context menu
         var turfUnderMouse = _mouseInputSystem.GetTurfUnderMouse(mapCoords, out var turfId)?.Atom;
-        if (turfUnderMouse is not null && turfId is not null) {
+        if (turfUnderMouse is not null && turfId is not null && viewOverlay?.SeesTurfAt(mapCoords.Position) is not false) {
             var name = _appearanceSystem.GetNameUnformatted(turfUnderMouse.Value);
             var icon = _appearanceSystem.GetTurfIcon(turfId.Value);
 

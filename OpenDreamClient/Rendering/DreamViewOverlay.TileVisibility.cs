@@ -12,6 +12,77 @@ internal partial class DreamViewOverlay {
     // The eye's see_in_dark the tiles were last worked out with, or null if lighting was ignored
     private int? _tileInfoSeeInDark;
 
+    private View? _lastView;
+
+    /// <summary>
+    /// Where the last frame was seen from
+    /// </summary>
+    private sealed record View(EntityUid Eye, EntityUid GridUid, MapGridComponent Grid, Vector2i EyeTile, Vector2 EyePosition, SightFlags Sight);
+
+    /// <summary>
+    /// Whether the player sees the turf at a point on the map, rather than the black of what's dark or out of sight
+    /// </summary>
+    public bool SeesTurfAt(Vector2 point) {
+        if (_lastView is not { } view || (view.Sight & SightFlags.Blind) != 0)
+            return false;
+        if ((view.Sight & SightFlags.SeeTurfs) != 0)
+            return true;
+
+        var offset = point - EyeTileCorner(view);
+        return IsTileDrawn(new Vector2i((int)MathF.Floor(offset.X), (int)MathF.Floor(offset.Y))) && !IsInShadow(view, point);
+    }
+
+    /// <summary>
+    /// Whether the player sees a movable at a point on the map that its icon covers
+    /// </summary>
+    public bool SeesMovableAt(EntityUid movable, Vector2 point) {
+        if (_lastView is not { } view || (view.Sight & SightFlags.Blind) != 0)
+            return false;
+        if (SightSeesEverywhere(movable, view.Eye, view.Sight))
+            return true;
+
+        var tile = _mapSystem.WorldToTile(view.GridUid, view.Grid, _transformSystem.GetWorldPosition(movable));
+        return IsTileDrawn(tile - view.EyeTile) && !IsInShadow(view, point);
+    }
+
+    /// <summary>
+    /// Whether a point is hidden by the shadow mask, see DreamViewOverlay.Shadows.cs
+    /// </summary>
+    private bool IsInShadow(View view, Vector2 point) {
+        if (!_shadowMaskActive || _tileInfo == null)
+            return false;
+
+        var corner = EyeTileCorner(view);
+        var offset = point - corner;
+        var index = new Vector2i((int)MathF.Floor(offset.X), (int)MathF.Floor(offset.Y)) + _tileViewRange.Center + Vector2i.One;
+        if (index.X < 0 || index.Y < 0 || index.X >= _tileInfo.GetLength(0) || index.Y >= _tileInfo.GetLength(1) ||
+            _tileInfo[index.X, index.Y] is not { } tile)
+            return true;
+        if (tile.Opaque) // Shown whole or not at all
+            return !tile.IsVisible;
+        if (!IsTileLit(tile))
+            return true;
+
+        _sightLines.Update(_tileInfo, _tileViewRange.Center + Vector2i.One, view.EyePosition - corner);
+        return !_sightLines.Sees(offset);
+    }
+
+    /// <summary>
+    /// The bottom-left corner of the eye's turf, as turfs are drawn
+    /// </summary>
+    private Vector2 EyeTileCorner(View view) {
+        return _mapSystem.GridTileToWorld(view.GridUid, view.Grid, view.EyeTile).Position - Vector2.One;
+    }
+
+    /// <param name="offset">The tile, from the eye's</param>
+    private bool IsTileDrawn(Vector2i offset) {
+        var index = offset + _tileViewRange.Center + Vector2i.One;
+
+        return _tileInfo != null && index is { X: >= 0, Y: >= 0 } &&
+               index.X < _tileInfo.GetLength(0) && index.Y < _tileInfo.GetLength(1) &&
+               _tileInfo[index.X, index.Y] is { } tile && IsTileDrawn(tile);
+    }
+
     /// <param name="opacityChanged">What stops light may have changed, and not just what gives off light or where the eye is</param>
     public void DirtyTileVisibility(bool opacityChanged = true) {
         _tileInfoDirty = true;
