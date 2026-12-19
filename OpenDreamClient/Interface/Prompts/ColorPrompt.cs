@@ -4,7 +4,6 @@ using Robust.Client.Graphics;
 using Robust.Client.ResourceManagement;
 using Robust.Client.UserInterface;
 using Robust.Client.UserInterface.Controls;
-using Robust.Client.UserInterface.Stylesheets;
 
 namespace OpenDreamClient.Interface.Prompts;
 
@@ -12,7 +11,7 @@ internal sealed class ColorPrompt : InputWindow {
     private readonly BoxContainer _baseControl;
     private readonly ColorSelectorSliders _colorSelector;
     private readonly LineEdit _hexColor;
-    private readonly Button _preview;
+    private readonly StyleBoxFlat _preview;
     private readonly Color _originalColor;
 
     public ColorPrompt(string title, string message, string defaultValue, bool canCancel,
@@ -39,10 +38,10 @@ internal sealed class ColorPrompt : InputWindow {
         _hexColor.OnFocusExit += LineEdit_OnFinishInput;
         _hexColor.OnTextEntered += LineEdit_OnFinishInput;
 
-        _preview = new Button {
-            SetSize = new Vector2(32, 32),
-            Modulate = _originalColor,
-            MouseFilter = MouseFilterMode.Ignore,
+        _preview = new StyleBoxFlat {
+            BackgroundColor = _originalColor,
+            BorderThickness = new Thickness(1),
+            BorderColor = Color.Black
         };
 
         _baseControl = new BoxContainer {
@@ -53,7 +52,10 @@ internal sealed class ColorPrompt : InputWindow {
                     Orientation = BoxContainer.LayoutOrientation.Horizontal,
                     HorizontalExpand = true,
                     SeparationOverride = 8,
-                    Children = { _preview, _hexColor }
+                    Children = {
+                        new PanelContainer { SetSize = new Vector2(32, 32), PanelOverride = _preview },
+                        _hexColor
+                    }
                 }
             }
         };
@@ -63,7 +65,7 @@ internal sealed class ColorPrompt : InputWindow {
 
     private void ColorSelectorSliders_OnColorChanged(Color color) {
         _hexColor.Text = _colorSelector.IsAlphaVisible ? color.ToHex() : color.ToHexNoAlpha();
-        _preview.Modulate = color;
+        _preview.BackgroundColor = color;
     }
 
     private void LineEdit_OnFinishInput(LineEdit.LineEditEventArgs args) {
@@ -71,6 +73,7 @@ internal sealed class ColorPrompt : InputWindow {
         if (!text.StartsWith('#')) text = '#' + text;
         if (Color.TryFromHex(text, out var newColor)) {
             _colorSelector.Color = newColor;
+            _preview.BackgroundColor = newColor;
         }
     }
 
@@ -131,8 +134,7 @@ internal static class ColorPromptStylesheet {
         var sliderFillBlue = new StyleBoxTexture(sliderFillBox) { Modulate = Color.Blue };
         var sliderFillWhite = new StyleBoxTexture(sliderFillBox) { Modulate = Color.White };
 
-        var styles = new DefaultStylesheet(IoCManager.Resolve<IResourceCache>(), IoCManager.Resolve<IUserInterfaceManager>()).Stylesheet.Rules.ToList();
-        var newStyles = new StyleRule[] {
+        return DreamStylesheet.Extend(
             // Slider
             new StyleRule(SelectorElement.Type(typeof(Slider)), new []
             {
@@ -167,8 +169,6 @@ internal static class ColorPromptStylesheet {
             {
                 new StyleProperty(Slider.StylePropertyFill, sliderFillWhite),
             })
-        };
-        styles.AddRange(newStyles);
-        return new Stylesheet(styles);
+        );
     }
 }
