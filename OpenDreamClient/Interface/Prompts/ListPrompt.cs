@@ -33,7 +33,7 @@ internal sealed class ListPrompt : InputWindow {
         }
 
         if (!foundDefault) _itemList[0].Selected = true;
-        SetPromptControl(scrollingList, grabKeyboard: false);
+        SetPromptControl(scrollingList, grabKeyboard: false); // The list takes it itself
 
         // Keys go to what's under the mouse, then up through its parents
         MouseFilter = MouseFilterMode.Pass;

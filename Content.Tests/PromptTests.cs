@@ -4,6 +4,7 @@ using System.Linq;
 using System.Numerics;
 using System.Reflection;
 using System.Text;
+using System.Threading;
 using Moq;
 using NUnit.Framework;
 using OpenDreamClient.Interface;
@@ -348,6 +349,155 @@ public sealed class PromptTests : ContentUnitTest {
         input.KeyUp(shift);
         Assert.That(vertical.ValueTarget, Is.Zero);
         Assert.That(horizontal.ValueTarget, Is.GreaterThan(0));
+    }
+
+    private static readonly string[] Beards = [
+        "Shaved", "Abraham Lincoln Beard", "Adam Jensen Beard", "Chinstrap", "Full Beard", "adam's apple", "Goatee"
+    ];
+
+    /// <summary>
+    /// Puts a list prompt in a window of its own that has the focus, as it has when it's shown
+    /// </summary>
+    private void FocusWindowOf(PromptWindow prompt) {
+        var window = new Mock<IClydeWindow>();
+        window.SetupGet(mock => mock.Id).Returns(new WindowId(1000));
+        window.SetupGet(mock => mock.RenderTarget.Size).Returns(new Vector2i(1000, 1000));
+        window.SetupGet(mock => mock.ContentScale).Returns(Vector2.One);
+        window.SetupGet(mock => mock.IsFocused).Returns(true);
+
+        _promptWindow = window.Object;
+        prompt.Orphan();
+        IoCManager.Resolve<IUserInterfaceManager>().CreateWindowRoot(_promptWindow).AddChild(prompt);
+        UpdateFrame();
+    }
+
+    [TearDown]
+    public void CloseWindow() {
+        var uiManager = IoCManager.Resolve<IUserInterfaceManager>();
+        if (_promptWindow != null)
+            uiManager.DestroyWindowRoot(_promptWindow);
+
+        _promptWindow = null;
+        uiManager.ReleaseKeyboardFocus();
+    }
+
+    private IClydeWindow? _promptWindow;
+
+    private static void Type(string text) {
+        var uiManager = IoCManager.Resolve<IUserInterfaceManager>();
+        foreach (var character in text)
+            uiManager.GetType().GetMethod("TextEntered")!.Invoke(uiManager, [new TextEnteredEventArgs(character.ToString())]);
+    }
+
+    /// <returns>Whether the prompt took it. If not, it goes on to macros.</returns>
+    private static bool Press(Keyboard.Key key) {
+        var input = IoCManager.Resolve<IInputManager>();
+        var args = new KeyEventArgs(key, false, false, false, false, false, 0);
+        input.KeyDown(args);
+        input.KeyUp(new KeyEventArgs(key, false, false, false, false, false, 0));
+        return args.Handled;
+    }
+
+    /// <summary>As in a Windows list box, which BYOND's list is</summary>
+    [TestCase("a", 1)]
+    [TestCase("A", 1)]
+    [TestCase("ad", 2)]
+    [TestCase("aDaM'", 5)]
+    [TestCase("f", 4)]
+    [TestCase("aa", 2, TestName = "The same letter again goes on to the next")]
+    [TestCase("aaa", 5)]
+    [TestCase("aaaa", 1, TestName = "And back to the first after the last")]
+    [TestCase("azd", 2, TestName = "Letters that nothing has are left out")]
+    [TestCase("z", 0)]
+    [TestCase(" ", 0)]
+    public void TypingSelectsEntry(string typed, int expected) {
+        var prompt = CreateListPrompt(Beards);
+        FocusWindowOf(prompt);
+
+        Type(typed);
+        Assert.That(GetSelected(prompt), Is.EqualTo(new[] { expected }));
+
+        PressEnter(Vector2.Zero);
+        Assert.That(_answers, Is.EqualTo(new[] { (DreamValueType.Num, (object)(float)expected) }));
+    }
+
+    [Test]
+    public void TypingStartsOverAfterPauseOrMove() {
+        var prompt = CreateListPrompt(Beards);
+        FocusWindowOf(prompt);
+
+        Type("a");
+        Press(Keyboard.Key.Up);
+        Type("g");
+        Assert.That(GetSelected(prompt), Is.EqualTo(new[] { 6 }));
+
+        Thread.Sleep(1100);
+        Type("c");
+        Assert.That(GetSelected(prompt), Is.EqualTo(new[] { 3 }));
+    }
+
+    [Test]
+    public void KeysMoveSelectionAndShowIt() {
+        var prompt = CreateListPrompt(Enumerable.Range(0, 5000).Select(i => $"Entry {i}").Append("Last").ToArray(), "Entry 2");
+        FocusWindowOf(prompt);
+
+        var page = (int)(GetList(prompt).Height / TestFont.Height) - 1;
+        Assert.That(page, Is.GreaterThan(1));
+
+        (Keyboard.Key Key, int Expected)[] presses = [
+            (Keyboard.Key.Up, 1), (Keyboard.Key.Home, 0), (Keyboard.Key.Up, 0), (Keyboard.Key.Down, 1),
+            (Keyboard.Key.PageDown, 1 + page), (Keyboard.Key.PageDown, 1 + 2 * page), (Keyboard.Key.PageUp, 1 + page),
+            (Keyboard.Key.End, 5000), (Keyboard.Key.Down, 5000), (Keyboard.Key.PageDown, 5000), (Keyboard.Key.Up, 4999)
+        ];
+        foreach (var (key, expected) in presses) {
+            Assert.That(Press(key), key.ToString());
+            AssertSelectedAndShown(expected);
+        }
+
+        Type("e");
+        AssertSelectedAndShown(0);
+        Type("ntry 4321");
+        AssertSelectedAndShown(4321);
+        Assert.That(Press(Keyboard.Key.F1), Is.False);
+        return;
+
+        void AssertSelectedAndShown(int expected) {
+            Assert.That(GetSelected(prompt), Is.EqualTo(new[] { expected }));
+
+            UpdateFrame();
+            Draw(prompt);
+            var region = GetList(prompt)[expected].Region!.Value;
+            Assert.That(region.Top, Is.GreaterThanOrEqualTo(0));
+            Assert.That(region.Bottom, Is.LessThanOrEqualTo(GetList(prompt).PixelHeight));
+        }
+    }
+
+    [Test]
+    public void ListHasKeyboardOnlyWhileItsWindowDoes() {
+        var uiManager = IoCManager.Resolve<IUserInterfaceManager>();
+        var prompt = CreateListPrompt(Beards);
+        var commandBar = new LineEdit();
+        uiManager.RootControl.AddChild(commandBar);
+        commandBar.GrabKeyboardFocus();
+
+        // The main window hasn't lost it yet, and remembers what had it when it does
+        FocusWindowOf(prompt);
+        Assert.That(uiManager.KeyboardFocused, Is.EqualTo(commandBar));
+
+        uiManager.ReleaseKeyboardFocus();
+        UpdateFrame();
+        Assert.That(uiManager.KeyboardFocused, Is.EqualTo(GetList(prompt)));
+
+        // As after clicking its scroll bar
+        uiManager.ReleaseKeyboardFocus();
+        UpdateFrame();
+        Assert.That(uiManager.KeyboardFocused, Is.EqualTo(GetList(prompt)));
+
+        prompt.Orphan();
+        UpdateFrame();
+        Assert.That(uiManager.KeyboardFocused, Is.Null);
+        Assert.That(Press(Keyboard.Key.Down), Is.False);
+        commandBar.Orphan();
     }
 
     private sealed class TestFont : Font {
