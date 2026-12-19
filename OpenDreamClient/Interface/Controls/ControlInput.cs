@@ -32,6 +32,7 @@ internal sealed class ControlInput(ControlDescriptor controlDescriptor, ControlW
 
         _textBox = new InputLineEdit(InterfaceManager);
         _textBox.OnTextEntered += TextBox_OnSubmit;
+        _textBox.CompleteCommand = CompleteCommand;
 
         return _textBox;
     }
@@ -51,6 +52,14 @@ internal sealed class ControlInput(ControlDescriptor controlDescriptor, ControlW
         // Left for the player to correct, as in BYOND
         if (!understood)
             _textBox.Text = text;
+    }
+
+    private string? CompleteCommand(string text) {
+        var command = InputDescriptor.Command.Value;
+        if (InputDescriptor.NoCommand.Value || (command.Length > 0 && !command.StartsWith('!')))
+            return null; // What is typed isn't a command, or only its arguments
+
+        return InterfaceManager.CompleteCommand(text);
     }
 
     protected override void UpdateElementDescriptor() {
@@ -91,6 +100,7 @@ internal sealed class ControlInput(ControlDescriptor controlDescriptor, ControlW
                 _multiLineBox.CursorPosition = new TextEdit.CursorPos(value.Length, TextEdit.LineBreakBias.Top);
                 break;
             case "text":
+                _textBox.CompletedText = null;
                 _textBox.Text = value;
                 break;
             default:
@@ -114,6 +124,7 @@ internal sealed class ControlInput(ControlDescriptor controlDescriptor, ControlW
     }
 
     private void ResetText() {
+        _textBox.CompletedText = null;
         var command = InputDescriptor.Command.Value;
 
         if (command.StartsWith('!')) {
@@ -136,6 +147,16 @@ internal sealed partial class InputLineEdit : LineEdit {
     /// Until then the macros work as if the map had the focus.
     /// </summary>
     public bool IsWaiting { get; private set; }
+
+    /// <summary>
+    /// Gives what the text becomes when a space is typed at its end, or null if it only gets the space
+    /// </summary>
+    public Func<string, string?>? CompleteCommand;
+
+    /// <summary>
+    /// The text after a quote was added to it, until the player types on or it's set to something else
+    /// </summary>
+    public string? CompletedText;
 
     private readonly IDreamInterfaceManager _interfaceManager;
     private bool _ignoresHeldKey;
@@ -172,6 +193,20 @@ internal sealed partial class InputLineEdit : LineEdit {
         }
 
         IsWaiting = false;
+
+        var isAtEnd = CursorPosition == Text.Length && SelectionLength == 0;
+        var isQuoteTwice = args.Text == "\"" && isAtEnd && Text == CompletedText;
+        CompletedText = null;
+        if (isQuoteTwice) // The player typed the quote that was just added. In BYOND it ends up in the message.
+            return;
+
+        if (args.Text == " " && isAtEnd && CompleteCommand?.Invoke(Text) is { } completed) {
+            SetText(completed, invokeEvent: true);
+            if (completed.EndsWith('"'))
+                CompletedText = completed;
+            return;
+        }
+
         base.TextEntered(args);
     }
 

@@ -68,6 +68,39 @@ public static class CommandArguments {
     }
 
     /// <summary>
+    /// Completes a command as a space is typed at its end, as BYOND does: the first part of a verb's name becomes all of it,
+    /// and a text argument gets its opening quote. <c>sa</c> becomes <c>Say "</c>.
+    /// </summary>
+    /// <param name="command">What is typed so far, without the space</param>
+    /// <param name="verbs">The verbs that can be run by command</param>
+    /// <returns>The completed command, or null if only the space is to be added</returns>
+    public static string? Complete(string command, IEnumerable<VerbSystem.VerbInfo> verbs) {
+        int nameEnd = FindWordEnd(command, 0);
+        bool isName = nameEnd == command.Length;
+        if (nameEnd == 0)
+            return null;
+
+        var name = command[..nameEnd].ToLowerInvariant();
+        var matches = verbs.Where(verb => verb.GetCommandName() == name).Take(1).ToArray();
+        if (matches.Length == 0 && isName) // A hidden verb has to be written out
+            matches = verbs.Where(verb => !verb.HiddenAttribute && verb.GetCommandName().StartsWith(name, StringComparison.Ordinal))
+                .DistinctBy(verb => verb.GetCommandName()).ToArray();
+        if (matches.Length != 1)
+            return null;
+
+        var completed = isName ? matches[0].Name.Replace(' ', '-') : command.TrimEnd(' ');
+
+        // See which argument a quote would open. Inside of text it would close that instead.
+        if (TryParse($"{command[nameEnd..]} \"", matches[0].Arguments, true, out var values, out _)) {
+            var index = values.FindLastIndex(value => value != null);
+            if (index != -1 && values[index] is "" && matches[0].Arguments[index].Types is DreamValueType.Text or DreamValueType.Message)
+                return $"{completed} \"";
+        }
+
+        return isName ? $"{completed} " : null;
+    }
+
+    /// <summary>
     /// How to write a verb's command, as in <c>say "text"</c>
     /// </summary>
     public static string GetUsage(VerbSystem.VerbInfo verb) {
