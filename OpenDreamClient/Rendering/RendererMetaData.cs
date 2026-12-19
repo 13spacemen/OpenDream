@@ -486,12 +486,12 @@ internal sealed class RendererMetaData : IComparable<RendererMetaData> {
         int val;
         if (a.AttachedDepth > b.AttachedDepth) {
             val = CompareAttached(a.AttachedTo!, b);
-            return val != 0 ? val : a.AttachedAs.CompareTo(AttachedOrder.Itself);
+            return val != 0 ? val : ((sbyte)a.AttachedAs).CompareTo((sbyte)AttachedOrder.Itself);
         }
 
         if (a.AttachedDepth < b.AttachedDepth) {
             val = CompareAttached(a, b.AttachedTo!);
-            return val != 0 ? val : AttachedOrder.Itself.CompareTo(b.AttachedAs);
+            return val != 0 ? val : ((sbyte)AttachedOrder.Itself).CompareTo((sbyte)b.AttachedAs);
         }
 
         if (a.AttachedDepth == 0)
@@ -501,7 +501,7 @@ internal sealed class RendererMetaData : IComparable<RendererMetaData> {
         if (val != 0)
             return val;
 
-        val = a.AttachedAs.CompareTo(b.AttachedAs);
+        val = ((sbyte)a.AttachedAs).CompareTo((sbyte)b.AttachedAs); // Comparing the enum itself would allocate
         if (val != 0)
             return val;
 
