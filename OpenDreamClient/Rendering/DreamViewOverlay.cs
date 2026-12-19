@@ -328,7 +328,8 @@ internal sealed partial class DreamViewOverlay : Overlay {
         RendererMetaData? parentIcon = null,
         bool keepTogether = false,
         Vector3? turfCoords = null,
-        ClientAppearanceSystem.Flick? flick = null
+        ClientAppearanceSystem.Flick? flick = null,
+        AttachedOrder? attachedAs = null
     ) {
         if (icon.Appearance is null) //in the event that appearance hasn't loaded yet
             return;
@@ -414,6 +415,8 @@ internal sealed partial class DreamViewOverlay : Overlay {
             //BYOND also floats a layer of 0 on overlays, underlays and images (but not on vis_contents)
             var isFloatLayer = isVisChild ? effectiveLayer < 0 : effectiveLayer <= 0;
             current.Layer = isFloatLayer ? parentIcon.Layer : effectiveLayer;
+            current.AttachTo(parentIcon, attachedAs ?? (isVisChild ? AttachedOrder.VisContent : AttachedOrder.Overlay),
+                isVisChild ? 0 : Math.Min(0, effectiveLayer));
 
             if (current.BlendMode == BlendMode.Default && !parentAppliesToGroup)
                 current.BlendMode = parentIcon.BlendMode;
@@ -457,6 +460,7 @@ internal sealed partial class DreamViewOverlay : Overlay {
             renderTargetPlaceholder.RenderSource = current.RenderTarget;
             renderTargetPlaceholder.MouseOpacity = current.MouseOpacity;
             renderTargetPlaceholder.AppearanceFlags = current.AppearanceFlags;
+            renderTargetPlaceholder.AttachTo(current, AttachedOrder.RenderTarget);
             result.Add(renderTargetPlaceholder);
         }
 
@@ -484,7 +488,7 @@ internal sealed partial class DreamViewOverlay : Overlay {
         //underlay vis_contents are rendered first, before the underlays even
         if(underContents is not null) {
             foreach(var visContentEntity in underContents)
-                ProcessVisContent(visContentEntity, ref tieBreaker);
+                ProcessVisContent(visContentEntity, AttachedOrder.VisUnderlay, ref tieBreaker);
         }
 
         //underlays - colour, alpha, and transform are inherited, but filters aren't
@@ -501,10 +505,10 @@ internal sealed partial class DreamViewOverlay : Overlay {
                             (underlay.Appearance.AppearanceFlags & AppearanceFlags.KeepApart) != 0;
 
             if (!keepTogether || keepApart) { //KEEP_TOGETHER wasn't set on our parent, or KEEP_APART
-                ProcessIconComponents(underlay, current.Position, uid, isScreen, false, ref tieBreaker, result, seeVis, current);
+                ProcessIconComponents(underlay, current.Position, uid, isScreen, false, ref tieBreaker, result, seeVis, current, attachedAs: AttachedOrder.Underlay);
             } else {
                 current.KeepTogetherGroup ??= new();
-                ProcessIconComponents(underlay, current.Position, uid, isScreen, false, ref tieBreaker, current.KeepTogetherGroup, seeVis, current, keepTogether);
+                ProcessIconComponents(underlay, current.Position, uid, isScreen, false, ref tieBreaker, current.KeepTogetherGroup, seeVis, current, keepTogether, attachedAs: AttachedOrder.Underlay);
             }
         }
 
@@ -551,7 +555,7 @@ internal sealed partial class DreamViewOverlay : Overlay {
         // overlay vis_contents are rendered last
         if(overContents is not null) {
             foreach(var visContentEntity in overContents)
-                ProcessVisContent(visContentEntity, ref tieBreaker);
+                ProcessVisContent(visContentEntity, AttachedOrder.VisContent, ref tieBreaker);
         }
 
         // and turfs in vis_contents, which have no entity
@@ -565,6 +569,7 @@ internal sealed partial class DreamViewOverlay : Overlay {
             maptext.Position = current.Position;
             maptext.Uid = current.Uid;
             maptext.RootUid = current.RootUid;
+            maptext.AttachTo(current, AttachedOrder.Maptext);
             maptext.ClickUid = current.Uid;
             maptext.IsScreen = current.IsScreen;
             tieBreaker++;
@@ -612,7 +617,7 @@ internal sealed partial class DreamViewOverlay : Overlay {
         result.Add(current);
         return;
 
-        void ProcessVisContent(EntityUid visContentEntity, ref int visTieBreaker) {
+        void ProcessVisContent(EntityUid visContentEntity, AttachedOrder order, ref int visTieBreaker) {
             var visIcon = _spriteQuery.GetComponent(visContentEntity).Icon;
             var appearance = visIcon.Appearance!;
 
@@ -621,7 +626,7 @@ internal sealed partial class DreamViewOverlay : Overlay {
                           ((appearance.VisFlags & VisFlags.InheritPlane) != 0 || IsOnPlaneOf(appearance, icon.Appearance));
             var into = inGroup ? current.KeepTogetherGroup ??= new() : result;
 
-            ProcessIconComponents(visIcon, current.Position, visContentEntity, false, true, ref visTieBreaker, into, seeVis, current, inGroup);
+            ProcessIconComponents(visIcon, current.Position, visContentEntity, false, true, ref visTieBreaker, into, seeVis, current, inGroup, attachedAs: order);
         }
     }
 

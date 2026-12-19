@@ -1771,6 +1771,10 @@ internal sealed partial class DreamViewOverlay {
         rails.RootUid = bed.RootUid;
         rails.ClickUid = bed.ClickUid;
         rails.TieBreaker = bed.TieBreaker;
+        rails.AttachedTo = bed.AttachedTo;
+        rails.AttachedDepth = bed.AttachedDepth;
+        rails.AttachedAs = bed.AttachedAs;
+        rails.FloatLayer = bed.FloatLayer;
         rails.ColorToApply = bed.ColorToApply;
         rails.ColorMatrixToApply = bed.ColorMatrixToApply;
         rails.AlphaToApply = bed.AlphaToApply;

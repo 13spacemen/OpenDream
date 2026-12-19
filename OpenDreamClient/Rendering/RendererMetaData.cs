@@ -15,6 +15,24 @@ internal sealed class RendererMetaData : IComparable<RendererMetaData> {
     public EntityUid ClickUid; //the UID of the object clicks on this should be passed to (ie, for overlays)
     public bool IsScreen;
     public int TieBreaker; //Used for biasing render order (ie, for overlays)
+
+    /// <summary>
+    /// What this is an overlay, an underlay, in the vis_contents or the maptext of
+    /// </summary>
+    public RendererMetaData? AttachedTo;
+
+    /// <summary>
+    /// How many things there are from here to the atom by <see cref="AttachedTo"/>
+    /// </summary>
+    public int AttachedDepth;
+
+    public AttachedOrder AttachedAs;
+
+    /// <summary>
+    /// The layer of an overlay or underlay among the others on the same thing. It's only set if it's negative (FLOAT_LAYER).
+    /// </summary>
+    public float FloatLayer;
+
     public Color ColorToApply;
     public ColorMatrix ColorMatrixToApply;
     public float AlphaToApply;
@@ -295,6 +313,10 @@ internal sealed class RendererMetaData : IComparable<RendererMetaData> {
         ClickUid = EntityUid.Invalid;
         IsScreen = false;
         TieBreaker = 0;
+        AttachedTo = null;
+        AttachedDepth = 0;
+        AttachedAs = AttachedOrder.Itself;
+        FloatLayer = 0;
         ColorToApply = Color.White;
         ColorMatrixToApply = ColorMatrix.Identity;
         AlphaToApply = 1.0f;
@@ -440,15 +462,63 @@ internal sealed class RendererMetaData : IComparable<RendererMetaData> {
             return val;
         }
 
-        //FLOAT_LAYER must be sorted local to the thing they're floating on, and since all overlays/underlays share their parent's UID, we
-        //can do that here.
-        if (Uid == other.Uid && MainIcon?.Appearance?.Layer < -1 && other.MainIcon?.Appearance?.Layer < -1) { //if these are FLOAT_LAYER, sort amongst them
-            val = MainIcon.Appearance.Layer.CompareTo(other.MainIcon.Appearance.Layer);
-            if (val != 0) {
-                return val;
-            }
+        return CompareAttached(this, other);
+    }
+
+    public void AttachTo(RendererMetaData parent, AttachedOrder order, float floatLayer = 0) {
+        AttachedTo = parent;
+        AttachedDepth = parent.AttachedDepth + 1;
+        AttachedAs = order;
+        FloatLayer = floatLayer;
+    }
+
+    /// <summary>
+    /// Sorts what's drawn on one atom: whatever's on an overlay stays with that overlay. FLOAT_LAYERs only count among the
+    /// overlays, or underlays, of the same thing.
+    /// </summary>
+    /// <remarks>
+    /// All turfs share one UID. They're compared as if they were one turf, so that no turf covers another's overlays.
+    /// </remarks>
+    private static int CompareAttached(RendererMetaData a, RendererMetaData b) {
+        if (ReferenceEquals(a, b))
+            return 0;
+
+        int val;
+        if (a.AttachedDepth > b.AttachedDepth) {
+            val = CompareAttached(a.AttachedTo!, b);
+            return val != 0 ? val : a.AttachedAs.CompareTo(AttachedOrder.Itself);
         }
 
-        return TieBreaker.CompareTo(other.TieBreaker);
+        if (a.AttachedDepth < b.AttachedDepth) {
+            val = CompareAttached(a, b.AttachedTo!);
+            return val != 0 ? val : AttachedOrder.Itself.CompareTo(b.AttachedAs);
+        }
+
+        if (a.AttachedDepth == 0)
+            return 0;
+
+        val = CompareAttached(a.AttachedTo!, b.AttachedTo!);
+        if (val != 0)
+            return val;
+
+        val = a.AttachedAs.CompareTo(b.AttachedAs);
+        if (val != 0)
+            return val;
+
+        val = a.FloatLayer.CompareTo(b.FloatLayer);
+        return val != 0 ? val : a.TieBreaker.CompareTo(b.TieBreaker);
     }
+}
+
+/// <summary>
+/// The order in which what's on something is drawn
+/// </summary>
+internal enum AttachedOrder : sbyte {
+    RenderTarget = -3,
+    VisUnderlay = -2,
+    Underlay = -1,
+    Itself = 0,
+    Overlay = 1,
+    VisContent = 2,
+    Maptext = 3
 }
