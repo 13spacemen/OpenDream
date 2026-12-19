@@ -288,6 +288,10 @@ public static class DreamStylesheet {
             Element<Label>().Class(VerbPanel.StyleClassDMFVerb)
                 .Prop(Label.StylePropertyFont, notoSansFont8),
 
+            // Stat lines in an info control
+            Element<RichTextLabel>().Class(StatPanel.StyleClassDMFStat)
+                .Prop(Label.StylePropertyFont, notoSansFont8),
+
             // DMF window's status bar
             Element<Label>().Class(StyleClassStatusBar)
                 .Prop(Label.StylePropertyFont, notoSansFont10),
