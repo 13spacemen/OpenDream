@@ -9,7 +9,8 @@ namespace OpenDreamClient.Interface.Html.Tags;
 
 /// <summary>
 /// Modified version of RobustToolbox's font tag
-/// Supports text color and uses font sizes that better match BYOND's
+/// Supports text color and uses font sizes that better match BYOND's.
+/// Its value is the path of a font, or nothing for the default one.
 /// </summary>
 [UsedImplicitly]
 public sealed partial class TagFont : IMarkupTagHandler {
@@ -59,9 +60,9 @@ public sealed partial class TagFont : IMarkupTagHandler {
 
         size = Math.Max(size, 1);
 
-        // TODO: Support fonts other than the default
-        var prototype = prototypeManager.Index<FontPrototype>("Default");
-        var fontResource = cache.GetResource<FontResource>(prototype.Path);
+        var fontResource = node.Value.StringValue is { } path
+            ? cache.GetResource<FontResource>(path)
+            : cache.GetResource<FontResource>(prototypeManager.Index<FontPrototype>("Default").Path);
         return new VectorFont(fontResource, size * 2 + 8); // This gives a font size close enough to BYOND's
     }
 }
