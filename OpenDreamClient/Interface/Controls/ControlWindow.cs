@@ -538,9 +538,27 @@ public sealed partial class ControlWindow : InterfaceControl {
             case "pos":
                 // TODO: RT offers no ability to position windows
                 return;
+            case "flash":
+                if (new DMFPropertyNum(value).Value != 0)
+                    Flash();
+
+                return;
         }
 
         base.SetProperty(property, value, manualWinset);
+    }
+
+    /// <summary>
+    /// Flashes the game's icon on the taskbar until its window is focused, unless the player is already looking at this one.
+    /// </summary>
+    /// <remarks>
+    /// The engine can't count flashes or stop them, and only flashes the main window. The others have no icon of their own.
+    /// </remarks>
+    private void Flash() {
+        if (WindowDescriptor.IsPane.Value || GetClydeWindow() is not { IsFocused: false })
+            return;
+
+        _clyde.RequestWindowAttention();
     }
 
     /// <summary>
