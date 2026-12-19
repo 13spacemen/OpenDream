@@ -18,6 +18,12 @@ public sealed partial class ScalingViewport : Control, IViewportControl {
     public event MouseMoveHandler? OnMouseMove;
     public event Action<GUIMouseWheelEventArgs>? OnMouseWheel;
 
+    /// <summary>
+    ///     Draws over the finished view, at the resolution it's shown at instead of the viewport's.
+    ///     Gets a handle and where the view is for it.
+    /// </summary>
+    public event Action<DrawingHandleScreen, UIBox2i>? OnDrawOver;
+
     [Dependency] private IClyde _clyde = default!;
     [Dependency] private IInputManager _inputManager = default!;
     [Dependency] private IEntityManager _entityManager = default!;
@@ -123,8 +129,13 @@ public sealed partial class ScalingViewport : Control, IViewportControl {
 
         _viewport!.Render();
 
-        if (_queuedScreenshots.Count != 0) {
+        var screenshot = _queuedScreenshots.Count != 0;
+        if (screenshot) {
             var callbacks = _queuedScreenshots.ToArray();
+
+            // It's of the viewport, so what goes over the view is drawn onto that this time
+            handle.DrawingHandleScreen.RenderInRenderTarget(_viewport.RenderTarget,
+                () => OnDrawOver?.Invoke(handle.DrawingHandleScreen, UIBox2i.FromDimensions(Vector2i.Zero, _viewport.Size)), null);
 
             _viewport.RenderTarget.CopyPixelsToMemory<Rgba32>(image => {
                 foreach (var callback in callbacks) {
@@ -139,7 +150,47 @@ public sealed partial class ScalingViewport : Control, IViewportControl {
         var drawBoxGlobal = drawBox.Translated(GlobalPixelPosition);
         _viewport.RenderScreenOverlaysBelow(handle, this, drawBoxGlobal);
         handle.DrawingHandleScreen.DrawTextureRect(_viewport.RenderTarget.Texture, drawBox);
+        if (!screenshot)
+            DrawOver(handle, drawBox, drawBoxGlobal);
         _viewport.RenderScreenOverlaysAbove(handle, this, drawBoxGlobal);
+    }
+
+    private void DrawOver(IRenderHandle handle, UIBox2i drawBox, UIBox2i drawBoxGlobal) {
+        // Cut off at the edges of the view, as everything on it is
+        if (OnDrawOver == null || GetVisiblePart(drawBoxGlobal) is not { } visible)
+            return;
+
+        handle.SetScissor(visible);
+        OnDrawOver(handle.DrawingHandleScreen, drawBox);
+        handle.SetScissor(GetVisiblePart(GlobalPixelRect));
+    }
+
+    /// <summary>
+    ///     The part of a box on the screen that this control and those it's in don't cut off, or null if it's none of it.
+    /// </summary>
+    private UIBox2i? GetVisiblePart(UIBox2i box) {
+        for (Control? control = this; control != null; control = control.Parent) {
+            if (!control.RectClipContent)
+                continue;
+            if (box.Intersection(control.GlobalPixelRect) is not { } visible)
+                return null;
+
+            box = visible;
+        }
+
+        return box;
+    }
+
+    /// <summary>
+    ///     How many pixels of the screen a pixel of <see cref="ViewportSize"/> takes up.
+    /// </summary>
+    /// <param name="viewport">The viewport being drawn</param>
+    /// <returns>Null if the viewport isn't this control's</returns>
+    public float? GetScreenScale(IClydeViewport viewport) {
+        if (_viewport == null || viewport != _viewport || ViewportSize.X <= 0)
+            return null;
+
+        return GetDrawBox().Width / (float)ViewportSize.X;
     }
 
     public void Screenshot(CopyPixelsDelegate<Rgba32> callback) {

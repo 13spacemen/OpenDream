@@ -148,7 +148,7 @@ public sealed class ReplaySoundPosition {
 }
 
 /// <summary>
-/// An entity event sent to one player: a screen object or an image added or removed
+/// An entity event sent to one player: a screen object or an image added or removed, or which mob is theirs
 /// </summary>
 [Serializable, NetSerializable]
 public sealed class ReplayClientEventMessage {

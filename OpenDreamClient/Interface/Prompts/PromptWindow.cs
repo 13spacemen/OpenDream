@@ -1,12 +1,22 @@
-﻿using System.ComponentModel;
-using OpenDreamShared.Dream;
-using Robust.Client.Graphics;
+﻿using OpenDreamShared.Dream;
 using Robust.Client.UserInterface;
 using Robust.Client.UserInterface.Controls;
 
 namespace OpenDreamClient.Interface.Prompts;
 
-public abstract class PromptWindow : OSWindow {
+/// <summary>
+/// What's in a prompt's window. The window itself is a <see cref="PromptHostWindow"/>.
+/// </summary>
+public abstract class PromptWindow : Control {
+    public event Action? Closed;
+
+    public readonly string Title;
+
+    /// <summary>
+    /// The window this is shown in, while it's open
+    /// </summary>
+    internal PromptHostWindow? Host;
+
     protected readonly Control InputControl;
     protected string DefaultButton;
 
@@ -41,12 +51,8 @@ public abstract class PromptWindow : OSWindow {
         dockPanel.Children.Add(InputControl);
         dockPanel.Children.Add(_buttonPanel);
 
-        SizeToContent = WindowSizeToContent.WidthAndHeight;
         MinWidth = 300;
         MinHeight = 150;
-        StartupLocation = WindowStartupLocation.CenterOwner;
-        Closing += PromptWindow_Closing;
-        WindowStyles = OSWindowStyles.NoTitleOptions;
 
         AddChild(dockPanel);
     }
@@ -83,12 +89,19 @@ public abstract class PromptWindow : OSWindow {
         Close();
     }
 
-    private void PromptWindow_Closing(CancelEventArgs e) {
+    /// <summary>
+    /// Called once the prompt's window is visible
+    /// </summary>
+    protected internal virtual void Shown() {
+    }
+
+    internal void OnClosed() {
+        Closed?.Invoke();
+    }
+
+    private void Close() {
         //Don't allow closing if there hasn't been a response to the prompt
-        if (!_promptFinished) {
-            e.Cancel = true;
-        } else {
-            Owner = null;
-        }
+        if (_promptFinished)
+            Host?.HidePrompt();
     }
 }

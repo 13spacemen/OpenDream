@@ -83,6 +83,11 @@ internal sealed class RendererMetaData : IComparable<RendererMetaData> {
     public bool ShadowMasked;
 
     /// <summary>
+    /// This maptext is drawn over the finished view, at the resolution of the screen, instead of onto its plane
+    /// </summary>
+    public bool DrawnOnScreen;
+
+    /// <summary>
     /// Shows the light the client draws on its tile, from the lights made with opendream_light()
     /// </summary>
     public bool ShowsLightmap;
@@ -316,6 +321,7 @@ internal sealed class RendererMetaData : IComparable<RendererMetaData> {
         Particles = null;
         WithoutFilters = false;
         ShadowMasked = false;
+        DrawnOnScreen = false;
         ShowsLightmap = false;
         PlaneCoverage = null;
         Kind3D = View3DKind.None;

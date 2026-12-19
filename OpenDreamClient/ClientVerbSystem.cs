@@ -32,6 +32,7 @@ public sealed partial class ClientVerbSystem : VerbSystem {
     [Dependency] private IOverlayManager _overlayManager = default!;
     [Dependency] private IConfigurationManager _configurationManager = default!;
     [Dependency] private TransformSystem _transformSystem = default!;
+    [Dependency] private ClientMobSystem _clientMobSystem = default!;
 
     private EntityQuery<TransformComponent> _xformQuery;
     private EntityQuery<DMISpriteComponent> _spriteQuery;
@@ -158,11 +159,8 @@ public sealed partial class ClientVerbSystem : VerbSystem {
     /// <returns>The ID, src, and information of every executable verb</returns>
     public IEnumerable<(int Id, ClientObjectReference Src, VerbInfo VerbInfo)> GetExecutableVerbs(bool ignoreHiddenAttr = false) {
         sbyte? seeInvisibility = null;
-        if (_playerManager.LocalEntity != null) {
-            _sightQuery.TryGetComponent(_playerManager.LocalEntity.Value, out var mobSight);
-
-            seeInvisibility = mobSight?.SeeInvisibility;
-        }
+        if (_sightQuery.TryGetComponent(_clientMobSystem.Mob, out var mobSight))
+            seeInvisibility = mobSight.SeeInvisibility;
 
         // First, the verbs attached to our client
         if (_clientVerbs != null) {
