@@ -18,6 +18,41 @@ public readonly record struct MapTextDefaults(string? StyleSheetCss, string? Fon
 }
 
 /// <summary>
+/// Maptext laid out to be drawn at the resolution of the screen, see <see cref="MapTextRenderer.LayOutForScreen"/>
+/// </summary>
+/// <param name="glyphs">The glyphs, without spaces</param>
+/// <param name="fontScale">The scale the fonts are drawn at</param>
+public sealed class MapTextScreenLayout(List<MapTextScreenLayout.Glyph> glyphs, float fontScale) {
+    /// <param name="Baseline">Where it goes, in screen pixels right and down from the box's top-left</param>
+    /// <param name="BoldOffset">If this isn't 0, it's drawn again this many screen pixels to the right to make it bold</param>
+    /// <param name="OutlineWidth">In screen pixels, or 0 for none</param>
+    public readonly record struct Glyph(Font Font, Rune Rune, Vector2 Baseline, int BoldOffset, Color Color, float OutlineWidth, Color OutlineColor);
+
+    public IReadOnlyList<Glyph> Glyphs => glyphs;
+
+    /// <param name="topLeft">The top-left of the maptext's box, in whole pixels so that its glyphs stay sharp</param>
+    /// <param name="color">Multiplies the text's and the outline's colors</param>
+    public void Draw(DrawingHandleScreen handle, Vector2 topLeft, Color color) {
+        // Every outline goes under all of the text, as they reach into the glyphs beside them
+        foreach (var glyph in glyphs) {
+            if (glyph.OutlineWidth <= 0)
+                continue;
+
+            var outline = new TextOutline(glyph.OutlineWidth / fontScale, glyph.OutlineColor * color);
+            glyph.Font.DrawCharOutline(handle, glyph.Rune, topLeft + glyph.Baseline, fontScale, outline);
+            if (glyph.BoldOffset != 0)
+                glyph.Font.DrawCharOutline(handle, glyph.Rune, topLeft + glyph.Baseline + new Vector2(glyph.BoldOffset, 0), fontScale, outline);
+        }
+
+        foreach (var glyph in glyphs) {
+            glyph.Font.DrawChar(handle, glyph.Rune, topLeft + glyph.Baseline, fontScale, glyph.Color * color);
+            if (glyph.BoldOffset != 0)
+                glyph.Font.DrawChar(handle, glyph.Rune, topLeft + glyph.Baseline + new Vector2(glyph.BoldOffset, 0), fontScale, glyph.Color * color);
+        }
+    }
+}
+
+/// <summary>
 /// Lays out and draws maptext, and measures it for client.MeasureText(). Both go through the same layout, so a measurement always fits the text drawn.
 /// Each run of text gets its font from <see cref="MapTextStyle"/> (b, i, font, classes and CSS), and each line is as tall as the fonts on it.
 /// </summary>
@@ -47,6 +82,7 @@ public sealed class MapTextRenderer {
     // The box the last Prepare() laid the text out for, and where the text's top is in it
     private Vector2i _boxSize;
     private int _top;
+    private bool _fitsBox;
 
     private struct Glyph {
         public Rune Rune;
@@ -119,12 +155,71 @@ public sealed class MapTextRenderer {
             "middle" or "center" => (boxSize.Y - extent.Height) / 2,
             _ => boxSize.Y - extent.Height
         };
+        _fitsBox = extent.Width <= boxSize.X && extent.Height <= boxSize.Y;
 
         var outlineWidth = 0;
         foreach (var glyph in _glyphs)
             outlineWidth = Math.Max(outlineWidth, glyph.Style.OutlineWidth);
 
         return outlineWidth;
+    }
+
+    /// <summary>
+    /// Lays maptext out to be drawn at the resolution of the screen, rather than the map's. Its lines are the same ones, in the
+    /// same places, but the glyphs on them are as far apart as fonts of the size they have on the screen put them.
+    /// </summary>
+    /// <param name="scale">How many pixels of the screen an icon pixel takes up</param>
+    /// <returns>Null if the box cuts some of the text off, or the glyphs would be too big for the font atlases</returns>
+    public MapTextScreenLayout? LayOutForScreen(string maptext, Vector2i boxSize, MapTextDefaults defaults, float scale) {
+        Prepare(maptext, boxSize, defaults);
+        if (!_fitsBox)
+            return null;
+
+        var glyphs = new List<MapTextScreenLayout.Glyph>(_glyphs.Count);
+        foreach (var line in _lines) {
+            var lineStart = glyphs.Count;
+            var baseline = MathF.Round((_top + line.Baseline) * scale);
+            var x = 0;
+            var width = 0; // Up to the last glyph that isn't a space
+
+            for (var i = line.Start; i < line.End; i++) {
+                var glyph = _glyphs[i];
+                if (glyph.IsNewline)
+                    continue;
+
+                // A screenshot is drawn at the next whole scale
+                var spec = MapTextFonts.SelectForScreen(glyph.Style, scale);
+                if (MapTextFonts.Select(glyph.Style).EmPx * MathF.Ceiling(scale) > MapTextStyle.MaxSizePx)
+                    return null;
+
+                var font = GetFont(spec);
+                if (!font.TryGetCharMetrics(glyph.Rune, _scale, out var metrics))
+                    continue;
+
+                var boldOffset = spec.FakeBold ? Math.Max(1, spec.EmPx / MapTextFonts.FakeBoldMaxEmPx) : 0;
+                if (!glyph.IsSpace) {
+                    // To a quarter of a pixel, as the fonts keep the outlines of every width they're asked for
+                    var outlineWidth = Math.Min(glyph.Style.OutlineWidth, MapTextTextures.MaxOutlineWidth) * scale;
+                    glyphs.Add(new(font, glyph.Rune, new Vector2(x, baseline), boldOffset, glyph.Style.Color,
+                        MathF.Round(outlineWidth * 4) / 4, glyph.Style.OutlineColor));
+                    width = x + metrics.Advance + boldOffset;
+                }
+
+                x += metrics.Advance + boldOffset;
+            }
+
+            // It can be a little wider than the box, as the line was made to fit with the map's fonts
+            var offset = line.Align switch {
+                "center" => MathF.Round((boxSize.X * scale - width) / 2),
+                "right" => MathF.Round(boxSize.X * scale) - width,
+                _ => 0
+            };
+
+            for (var i = lineStart; i < glyphs.Count; i++)
+                glyphs[i] = glyphs[i] with { Baseline = glyphs[i].Baseline + new Vector2(offset, 0) };
+        }
+
+        return new MapTextScreenLayout(glyphs, _scale);
     }
 
     /// <summary>

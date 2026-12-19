@@ -195,6 +195,8 @@ internal sealed partial class DreamViewOverlay : Overlay {
 
         using var _ = _prof.Group("Dream View Overlay");
 
+        _screenTexts.Clear();
+
         EntityUid? eye = _playerManager.LocalSession?.AttachedEntity;
         if (eye == null)
             return;
@@ -285,6 +287,7 @@ internal sealed partial class DreamViewOverlay : Overlay {
         CollectVisibleSprites(tiles, gridUid, grid, eye, eyeTile, seeVis, sight, worldAABB, lookupAABB);
         ClearPlanes();
         ProcessSprites(worldHandle, targetSize, worldAABB);
+        CollectScreenTexts(args.Viewport, viewportSize, worldAABB);
 
         //Final draw
         if (_shadowMaskActive) // What's shown in shadow
@@ -689,6 +692,13 @@ internal sealed partial class DreamViewOverlay : Overlay {
             iconMetaData.TextureOverride = _mapTextTextures.GetTexture(handle, iconMetaData.Maptext, MaptextBoxSize(iconMetaData),
                 _interfaceManager.DefaultMap?.MapTextDefaults ?? default, out var layers);
             iconMetaData.OverrideLayers = layers;
+
+            if (iconMetaData.DrawnOnScreen) {
+                // Clicks still look for it here
+                iconMetaData.DrawnTexture = iconMetaData.TextureOverride;
+                iconMetaData.DrawnLayers = layers;
+                return;
+            }
         }
 
         var frame = iconMetaData.GetTexture(this, handle);
