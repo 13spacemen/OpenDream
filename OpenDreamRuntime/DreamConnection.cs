@@ -1,3 +1,4 @@
+using System.IO;
 using System.Net;
 using System.Security.Cryptography;
 using System.Text;
@@ -352,21 +353,13 @@ public sealed partial class DreamConnection {
                 }
             }
 
-            msg.ResourceId = soundResource?.Id;
-            var resourcePath = soundResource?.ResourcePath;
-            if (resourcePath != null) {
-                if (resourcePath.EndsWith(".ogg"))
-                    msg.Format = MsgSound.FormatType.Ogg;
-                else if (resourcePath.EndsWith(".wav"))
-                    msg.Format = MsgSound.FormatType.Wav;
-                else
-                    throw new Exception($"Sound {resourcePath} is not a supported file type");
-            }
+            SendSound(msg, soundResource);
+            return;
+        }
 
-            msg.SoundData.File = resourcePath ?? string.Empty;
-
-            _replayRecorder.RecordSound(Session, msg);
-            Session?.Channel.SendMessage(msg);
+        // client << 'sound.ogg' plays it as client << sound('sound.ogg') does
+        if (value.TryGetValueAsDreamResource(out var resource) && resource.IsSound) {
+            SendSound(new MsgSound { SoundData = new SoundData { Volume = 100 } }, resource);
             return;
         }
 
@@ -375,6 +368,25 @@ public sealed partial class DreamConnection {
         message = StringFormatDecoder.RemoveFormatting(message);
 
         OutputControl(message, null);
+    }
+
+    /// <param name="msg">The message, with everything but its file</param>
+    /// <param name="resource">The sound's file. Without one, it stops the sound on its channel.</param>
+    private void SendSound(MsgSound msg, DreamResource? resource) {
+        var resourcePath = resource?.ResourcePath;
+        if (resourcePath != null) {
+            msg.Format = Path.GetExtension(resourcePath).ToLowerInvariant() switch {
+                ".ogg" => MsgSound.FormatType.Ogg,
+                ".wav" => MsgSound.FormatType.Wav,
+                _ => throw new Exception($"Sound {resourcePath} is not a supported file type")
+            };
+        }
+
+        msg.ResourceId = resource?.Id;
+        msg.SoundData.File = resourcePath ?? string.Empty;
+
+        _replayRecorder.RecordSound(Session, msg);
+        Session?.Channel.SendMessage(msg);
     }
 
     /// <summary>
