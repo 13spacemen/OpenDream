@@ -70,6 +70,7 @@ internal sealed partial class DreamViewOverlay : Overlay {
     private readonly EntityQuery<DreamMobSightComponent> _mobSightQuery;
 
     private readonly List<RendererMetaData> _spriteContainer = new();
+    private readonly Dictionary<string, RendererMetaData> _renderSourceSprites = new(); // For LinkPassMouse()
 
     private readonly Dictionary<BlendMode, ShaderInstance> _blendModeInstances;
 
@@ -793,6 +794,8 @@ internal sealed partial class DreamViewOverlay : Overlay {
     private void ProcessSprites(DrawingHandleWorld handle, Vector2i viewportSize, Box2 worldAABB) {
         using var _ = _prof.Group("process sprites / draw render targets");
 
+        LinkPassMouse(_spriteContainer, _renderSourceSprites);
+
         if (View3DActive)
             PrepareWorld3DPlane(viewportSize);
 
@@ -847,6 +850,23 @@ internal sealed partial class DreamViewOverlay : Overlay {
 
         if (View3DActive)
             SortWorld3DPlane();
+    }
+
+    /// <summary>
+    /// Gives each sprite with PASS_MOUSE the one drawn on its render_source, which gets its clicks. Not if that's a plane
+    /// master: many sprites are on its plane, and get their own clicks.
+    /// </summary>
+    /// <param name="sprites">Sorted, so that those with a render_target are first</param>
+    /// <param name="renderSources">Scratch space</param>
+    public static void LinkPassMouse(List<RendererMetaData> sprites, Dictionary<string, RendererMetaData> renderSources) {
+        renderSources.Clear();
+
+        foreach (var sprite in sprites) {
+            if (sprite.ShouldPassMouse)
+                sprite.PassMouseTo = renderSources.GetValueOrDefault(sprite.RenderSource!);
+            if (!string.IsNullOrEmpty(sprite.RenderTarget) && !sprite.IsPlaneMaster)
+                renderSources[sprite.RenderTarget] = sprite;
+        }
     }
 
     /// <summary>

@@ -120,7 +120,7 @@ internal sealed class DreamPlane(IRenderTexture mainRenderTarget) : IDisposable 
         overlay.BeginMouseMap3D(handle, renderTargetSize, this);
 
         foreach (var sprite in Sprites) {
-            if (sprite.MouseOpacity == MouseOpacity.Transparent || sprite.ShouldPassMouse)
+            if (sprite.MouseOpacity == MouseOpacity.Transparent || sprite.ClickTarget is null or { MouseOpacity: MouseOpacity.Transparent })
                 continue;
 
             var texture = sprite.DrawnTexture;

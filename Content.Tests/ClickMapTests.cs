@@ -1,3 +1,4 @@
+using System.Collections.Generic;
 using System.Linq;
 using System.Numerics;
 using NUnit.Framework;
@@ -71,6 +72,35 @@ public sealed class ClickMapTests {
         Assert.That(Find(1, 1), Is.SameAs(back));
         Assert.That(Find(2, 1), Is.Null);
         Assert.That(Find(3, 1), Is.SameAs(front));
+    }
+
+    /// <summary>
+    /// With PASS_MOUSE, clicks go to the render_source and not to what's behind. An AI's static has it: the AI could click
+    /// on everything its cameras don't see.
+    /// </summary>
+    [Test]
+    public void PassMouseGivesClicksToTheRenderSource() {
+        var pass = new RendererMetaData { RenderSource = "*static", AppearanceFlags = AppearanceFlags.PassMouse };
+        var passToNone = new RendererMetaData { RenderSource = "*gone", AppearanceFlags = AppearanceFlags.PassMouse };
+        var passToPlane = new RendererMetaData { RenderSource = "plane", AppearanceFlags = AppearanceFlags.PassMouse };
+        var keep = new RendererMetaData { RenderSource = "*static" };
+        var source = new RendererMetaData { RenderTarget = "*static" };
+        var plane = new RendererMetaData { RenderTarget = "plane", AppearanceFlags = AppearanceFlags.PlaneMaster };
+        List<RendererMetaData> sprites = [pass, passToNone, passToPlane, keep, source, plane];
+
+        sprites.Sort();
+        DreamViewOverlay.LinkPassMouse(sprites, new());
+        Assert.Multiple(() => {
+            Assert.That(pass.ClickTarget, Is.SameAs(source));
+            Assert.That(passToNone.ClickTarget, Is.Null);
+            Assert.That(passToPlane.ClickTarget, Is.Null);
+            Assert.That(keep.ClickTarget, Is.SameAs(keep));
+            Assert.That(source.ClickTarget, Is.SameAs(source));
+        });
+
+        AddSprite(Vector2.Zero, null);
+        AddQuad(Vector2.Zero, null, _map.AddSprite(pass));
+        Assert.That(Find(1, 1)?.ClickTarget, Is.SameAs(source));
     }
 
     [Test]
