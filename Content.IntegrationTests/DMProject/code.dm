@@ -34,6 +34,22 @@ var/global/list/areas_by_type = list()
 /proc/ask_as_text(client/C, default_value)
 	return input(C, "Message", "Title", default_value) as text
 
+//Used by GameTests.Verbs.cs. Each marks what it ran on.
+/mob/with_verb/verb/own_verb()
+	src.name = "used"
+
+/mob/with_verb/verb/say_verb(message as text)
+	set name = "Say"
+	usr.desc = message
+
+/obj/carried/verb/carried_verb()
+	set src in usr
+	src.name = "used"
+
+/obj/holder/verb/holder_verb()
+	set src = usr.loc
+	src.name = "used"
+
 /datum/unit_test/proc/RunTest()
 	throw EXCEPTION("You must override RunTest()")
 

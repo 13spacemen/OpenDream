@@ -197,9 +197,9 @@ public sealed partial class ClientVerbSystem : VerbSystem {
             }
         }
 
-        // Then, the verbs on objects around us
-        var viewOverlay = _overlayManager.GetOverlay<DreamViewOverlay>();
-        foreach (var entity in entities ?? viewOverlay.EntitiesInView) {
+        // Then, the verbs on our mob and the objects around us. The server only lets us use them from our mob, wherever our eye is.
+        var usr = _clientMobSystem.Mob;
+        foreach (var entity in entities ?? GetEntitiesWithVerbs(usr)) {
             if (!_spriteQuery.TryGetComponent(entity, out var sprite))
                 continue;
             if (sprite.Icon.Appearance is not { } appearance)
@@ -214,21 +214,21 @@ public sealed partial class ClientVerbSystem : VerbSystem {
                 // Check the verb's "set src" allows us to execute this
                 switch (verb.Accessibility) {
                     case VerbAccessibility.Usr: {
-                        if (entity != _playerManager.LocalEntity)
+                        if (entity != usr)
                             continue;
 
                         break;
                     }
                     case VerbAccessibility.InUsr: {
-                        if (_transformSystem.GetParentUid(entity) != _playerManager.LocalEntity)
+                        if (_transformSystem.GetParentUid(entity) != usr)
                             continue;
 
                         break;
                     }
                     case VerbAccessibility.UsrLoc: {
-                        if (_playerManager.LocalEntity is null)
+                        if (usr is null)
                             continue;
-                        if (_transformSystem.GetParentUid(_playerManager.LocalEntity.Value) != entity)
+                        if (_transformSystem.GetParentUid(usr.Value) != entity)
                             continue;
 
                         break;
@@ -248,12 +248,12 @@ public sealed partial class ClientVerbSystem : VerbSystem {
                     case VerbAccessibility.InRange:
                     case VerbAccessibility.ORange:
                     case VerbAccessibility.InORange: {
-                        if(_playerManager.LocalEntity is null)
+                        if(usr is null)
                             continue;
                         if(verb.Range < 0)
                             continue;
 
-                        var usrUid = _playerManager.LocalEntity;
+                        var usrUid = usr;
                         var srcUid = entity;
 
                         if(!_xformQuery.TryGetComponent(usrUid, out var usrXform) || !_xformQuery.TryGetComponent(srcUid, out var srcXform))
@@ -292,6 +292,29 @@ public sealed partial class ClientVerbSystem : VerbSystem {
         }
 
         // TODO: Turfs, Areas
+    }
+
+    /// <summary>
+    /// Everything in view, and also our mob, what it carries and what it's in. Those can be far from our eye.
+    /// </summary>
+    private IEnumerable<EntityUid> GetEntitiesWithVerbs(EntityUid? mob) {
+        var inView = _overlayManager.GetOverlay<DreamViewOverlay>().EntitiesInView;
+        foreach (var entity in inView)
+            yield return entity;
+
+        if (!_xformQuery.TryGetComponent(mob, out var mobTransform))
+            yield break;
+
+        if (!inView.Contains(mob.Value))
+            yield return mob.Value;
+        if (!inView.Contains(mobTransform.ParentUid))
+            yield return mobTransform.ParentUid;
+
+        var contents = mobTransform.ChildEnumerator;
+        while (contents.MoveNext(out var item)) {
+            if (!inView.Contains(item))
+                yield return item;
+        }
     }
 
     /// <summary>
@@ -350,7 +373,7 @@ public sealed partial class ClientVerbSystem : VerbSystem {
 
     private (int Id, ClientObjectReference Src, VerbInfo VerbInfo)[] FindVerbsWithCommandName(string commandName) {
         // Most commands are the user's own verbs. Those come first, so there's no need to go through everything in view then.
-        HashSet<EntityUid> user = _playerManager.LocalEntity is { } mob ? [mob] : [];
+        HashSet<EntityUid> user = _clientMobSystem.Mob is { } mob ? [mob] : [];
         var verbs = GetExecutableVerbs(true, user).Where(verb => verb.VerbInfo.GetCommandName() == commandName);
         if (verbs.All(verb => verb.VerbInfo.Accessibility.IsIn()))
             verbs = GetExecutableVerbs(true).Where(verb => verb.VerbInfo.GetCommandName() == commandName);
@@ -364,7 +387,7 @@ public sealed partial class ClientVerbSystem : VerbSystem {
     /// </summary>
     private int GetDistance(ClientObjectReference src) {
         var entity = _entityManager.GetEntity(src.Entity);
-        if (_playerManager.LocalEntity is not { } mob || !_xformQuery.TryGetComponent(entity, out var xform))
+        if (_clientMobSystem.Mob is not { } mob || !_xformQuery.TryGetComponent(entity, out var xform))
             return int.MaxValue;
         if (xform.ParentUid == mob)
             return -2;
