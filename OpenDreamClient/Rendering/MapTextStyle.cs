@@ -46,7 +46,7 @@ public readonly record struct MapTextStyle {
     public const float DefaultMapFontSizePt = 8;
 
     /// <summary>Glyph atlases are 256 pixels square, so keep glyphs well inside that</summary>
-    private const float MaxSizePx = 128;
+    public const float MaxSizePx = 128;
 
     /// <summary>
     /// The style of maptext outside any tag: the map control's font-family, font-size (in points) and font-style parameters
@@ -384,6 +384,19 @@ public static class MapTextFonts {
         };
 
         return new MapTextFontSpec(path, emPx, fakeBold);
+    }
+
+    /// <summary>
+    /// The font for text drawn at the resolution of the screen, where an icon pixel takes up this many pixels.
+    /// There are enough of them for the real bold face, unless the text is still small.
+    /// </summary>
+    public static MapTextFontSpec SelectForScreen(in MapTextStyle style, float scale) {
+        var spec = Select(style);
+        var emPx = Math.Max(1, (int)MathF.Round(spec.EmPx * scale));
+        if (!spec.FakeBold || emPx <= FakeBoldMaxEmPx || spec.Path == MonoRegular)
+            return spec with { EmPx = emPx };
+
+        return new MapTextFontSpec(style.Italic ? SansBoldItalic : SansBold, emPx, false);
     }
 
     /// <summary>The first family in the list that we know, lowercase, or null if there's none</summary>

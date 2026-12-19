@@ -5,6 +5,7 @@ namespace OpenDreamClient.Rendering;
 
 /// <summary>
 /// Maptext drawn into textures, kept while the maptext stays on screen so it's only drawn again when it changes.
+/// Also keeps the layouts of maptext that's drawn at the resolution of the screen instead.
 /// </summary>
 /// <remarks>
 /// Each texture takes three passes, on the GPU: the text into one render target, its outlined glyphs (in their outline colors) into another,
@@ -42,7 +43,9 @@ public sealed class MapTextTextures(MapTextRenderer renderer, RenderTargetPool r
     private readonly ShaderInstance _shader = prototypeManager.Index<ShaderPrototype>("maptext").InstanceUnique();
     private readonly Dictionary<Key, Entry> _textures = new();
     private readonly Dictionary<Key, (Vector2i Size, int LastUsedFrame)> _lineSizes = new();
+    private readonly Dictionary<(Key Key, float Scale), (MapTextScreenLayout? Layout, int LastUsedFrame)> _screenLayouts = new();
     private readonly List<Key> _expired = new();
+    private readonly List<(Key, float)> _expiredLayouts = new();
     private int _frame;
 
     static MapTextTextures() {
@@ -73,8 +76,26 @@ public sealed class MapTextTextures(MapTextRenderer renderer, RenderTargetPool r
         return lines;
     }
 
+    /// <inheritdoc cref="MapTextRenderer.LayOutForScreen"/>
+    public MapTextScreenLayout? GetScreenLayout(string maptext, Vector2i boxSize, MapTextDefaults defaults, float scale) {
+        var key = (new Key(maptext, boxSize, defaults), scale);
+        var layout = _screenLayouts.TryGetValue(key, out var known) ? known.Layout : renderer.LayOutForScreen(maptext, boxSize, defaults, scale);
+
+        _screenLayouts[key] = (layout, _frame);
+        return layout;
+    }
+
     /// <summary>Frees the textures of maptext that has been off the screen for a while</summary>
     public void EndFrame() {
+        foreach (var (key, layout) in _screenLayouts) {
+            if (_frame - layout.LastUsedFrame > UnusedFramesKept)
+                _expiredLayouts.Add(key);
+        }
+
+        foreach (var key in _expiredLayouts)
+            _screenLayouts.Remove(key);
+
+        _expiredLayouts.Clear();
         foreach (var (key, lines) in _lineSizes) {
             if (_frame - lines.LastUsedFrame > UnusedFramesKept)
                 _expired.Add(key);

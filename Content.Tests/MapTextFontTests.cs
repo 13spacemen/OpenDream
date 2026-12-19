@@ -230,6 +230,58 @@ public sealed class MapTextFontTests {
         Assert.That(renderer.Measure("<span class='maptext'>ab <b>c d</b></span>", 0, VgMap).Width, Is.EqualTo(4 * 3 + 5 * 3));
     }
 
+    private static List<(string Text, float X, float Y)> ScreenLines(MapTextScreenLayout? layout) {
+        return layout!.Glyphs.GroupBy(glyph => glyph.Baseline.Y)
+            .Select(line => (string.Concat(line.Select(glyph => glyph.Rune.ToString())), line.Min(glyph => glyph.Baseline.X), line.Key))
+            .ToList();
+    }
+
+    [Test]
+    public void ScreenTextKeepsTheLinesOfTheMap() {
+        const string maptext = "<span class='center maptext black_outline'>aaaa bbbb</span>";
+        var renderer = NewRenderer();
+        var box = new Vector2i(20, renderer.Measure(maptext, 20, VgMap).Height);
+
+        // At the map's size: 9px fake glyphs are 4 wide, so 16 centered in 20. The box is 21 high: a line of 9, then one of 9 + 3.
+        Assert.That(ScreenLines(renderer.LayOutForScreen(maptext, box, VgMap, 1)), Is.EqualTo(new[] { ("aaaa", 2f, 9f), ("bbbb", 2f, 18f) }));
+
+        // At 2.5 times the size, 23px glyphs are 11 wide, so 44 centered in 50, on lines 2.5 times as far down
+        var layout = renderer.LayOutForScreen(maptext, box, VgMap, 2.5f);
+        Assert.That(ScreenLines(layout), Is.EqualTo(new[] { ("aaaa", 3f, 22f), ("bbbb", 3f, 45f) }));
+        Assert.That(layout!.Glyphs.Select(glyph => glyph.OutlineWidth), Is.All.EqualTo(2.5f));
+
+        // It still breaks where the map's fonts do, though these glyphs are narrower than 2.2 times the map's
+        Assert.That(ScreenLines(renderer.LayOutForScreen("<span class='maptext'>aaaaa</span>", new Vector2i(16, 32), VgMap, 2.2f)).Select(line => line.Text),
+            Is.EqualTo(new[] { "aaaa", "a" }));
+    }
+
+    [Test]
+    public void ScreenTextIsLeftOutOfBoxesThatCutItOff() {
+        var renderer = NewRenderer();
+
+        Assert.That(renderer.LayOutForScreen("<span class='maptext'>a<br>b</span>", new Vector2i(32, 21), VgMap, 2), Is.Not.Null);
+        Assert.That(renderer.LayOutForScreen("<span class='maptext'>a<br>b</span>", new Vector2i(32, 20), VgMap, 2), Is.Null);
+        Assert.That(renderer.LayOutForScreen("<span class='maptext'>a</span>", new Vector2i(3, 32), VgMap, 2), Is.Null);
+
+        // <font size=7> is 64px, and glyphs can be up to 128
+        Assert.That(renderer.LayOutForScreen("<font size=7>a</font>", new Vector2i(96, 96), VgMap, 2), Is.Not.Null);
+        Assert.That(renderer.LayOutForScreen("<font size=7>a</font>", new Vector2i(96, 96), VgMap, 2.1f), Is.Null);
+    }
+
+    [Test]
+    public void ScreenTextUsesTheBoldFace() {
+        var bold = MapTextStyle.FromMapFont("Arial", 7, "bold");
+
+        Assert.That(MapTextFonts.SelectForScreen(bold, 1), Is.EqualTo(new MapTextFontSpec(MapTextFonts.SansRegular, 9, true)));
+        Assert.That(MapTextFonts.SelectForScreen(bold, 2), Is.EqualTo(new MapTextFontSpec(MapTextFonts.SansBold, 18, false)));
+        Assert.That(MapTextFonts.SelectForScreen(bold with { Italic = true }, 2), Is.EqualTo(new MapTextFontSpec(MapTextFonts.SansBoldItalic, 18, false)));
+        Assert.That(MapTextFonts.SelectForScreen(bold with { Bold = false }, 2.1f), Is.EqualTo(new MapTextFontSpec(MapTextFonts.SansRegular, 19, false)));
+        Assert.That(MapTextFonts.SelectForScreen(bold with { Family = "monospace" }, 2), Is.EqualTo(new MapTextFontSpec(MapTextFonts.MonoRegular, 18, true)));
+
+        // Small Fonts stops at 8pt of the map's pixels
+        Assert.That(MapTextFonts.SelectForScreen(bold with { Family = "Small Fonts", SizePx = 24, Bold = false }, 2).EmPx, Is.EqualTo(22));
+    }
+
     [Test]
     public void OutlinesTakeInThePixelsAround() {
         Assert.That(MapTextTextures.OutlineOffsets(0), Is.EqualTo(new[] { Vector2.Zero }));
