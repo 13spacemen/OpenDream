@@ -1,13 +1,16 @@
+using System.Linq;
 using Robust.Client.Graphics;
 using Robust.Client.Input;
 using Robust.Client.UserInterface;
 using Robust.Client.UserInterface.Controls;
+using Robust.Shared.Timing;
 
 namespace OpenDreamClient.Interface.Prompts;
 
 /// <summary>
 /// An <see cref="ItemList"/> with a horizontal scroll bar for entries wider than it. The ItemList itself only scrolls up
 /// and down and cuts them off, so it's made as wide as its widest entry here, and moved sideways.
+/// It's also used with the keyboard as BYOND's, a Windows list box: typing selects an entry by how it starts.
 /// </summary>
 internal sealed class PromptItemList : Control {
     private const float ScrollSpeed = 50;
@@ -25,7 +28,7 @@ internal sealed class PromptItemList : Control {
 
     public PromptItemList(string[] entries) {
         _entries = entries;
-        Items = new WideItemList(this);
+        Items = new WideItemList(this) { CanKeyboardFocus = true };
         Items.AddItems(entries);
 
         MouseFilter = MouseFilterMode.Pass;
@@ -116,7 +119,14 @@ internal sealed class PromptItemList : Control {
     }
 
     private sealed class WideItemList(PromptItemList owner) : ItemList {
+        private static readonly TimeSpan TypingTimeout = TimeSpan.FromSeconds(1);
+
         private readonly IInputManager _inputManager = IoCManager.Resolve<IInputManager>();
+        private readonly IGameTiming _timing = IoCManager.Resolve<IGameTiming>();
+
+        private string _typed = string.Empty;
+        private TimeSpan _typedAt;
+        private int _typedSelection; // The entry that was selected by typing it
 
         protected override Vector2 MeasureOverride(Vector2 availableSize) {
             // ItemList doesn't do this, and the width of its scroll bar is needed before it's first arranged
@@ -150,5 +160,110 @@ internal sealed class PromptItemList : Control {
 
             base.MouseWheel(args);
         }
+
+        protected override void FrameUpdate(FrameEventArgs args) {
+            base.FrameUpdate(args);
+
+            // Only once the prompt's window has the focus, or the main window would forget which of its controls had it.
+            // Clicking something else in the prompt takes it from the list for as long as the mouse button is held.
+            if (UserInterfaceManager is { KeyboardFocused: null, ControlFocused: null } && Root?.Window is { IsFocused: true })
+                GrabKeyboardFocus();
+        }
+
+        protected override void KeyboardFocusEntered() {
+            base.KeyboardFocusEntered();
+
+            Root?.Window?.TextInputStart();
+            _inputManager.FirstChanceOnKeyEvent += MoveSelection; // Some of the keys have no function bound to them
+        }
+
+        protected override void KeyboardFocusExited() {
+            base.KeyboardFocusExited();
+
+            Root?.Window?.TextInputStop();
+            _inputManager.FirstChanceOnKeyEvent -= MoveSelection;
+        }
+
+        private void MoveSelection(KeyEventArgs args, KeyEventType type) {
+            if (type == KeyEventType.Up)
+                return;
+
+            var selected = GetSelectedIndex();
+            var page = Math.Max(1, (int)(VerticalBar.Page / GetEntryHeight()) - 1);
+            int? index = args.Key switch {
+                Keyboard.Key.Up or Keyboard.Key.Left => selected - 1,
+                Keyboard.Key.Down or Keyboard.Key.Right => selected + 1,
+                Keyboard.Key.PageUp => selected - page,
+                Keyboard.Key.PageDown => selected + page,
+                Keyboard.Key.Home => 0,
+                Keyboard.Key.End => Count - 1,
+                _ => null
+            };
+
+            if (index == null)
+                return;
+
+            SelectAndShow(Math.Clamp(index.Value, 0, Count - 1));
+            args.Handle();
+        }
+
+        protected override void TextEntered(GUITextEnteredEventArgs args) {
+            base.TextEntered(args);
+
+            var selected = GetSelectedIndex();
+            if (_timing.RealTime - _typedAt > TypingTimeout || selected != _typedSelection)
+                _typed = string.Empty;
+
+            // A first letter goes to the next entry with it. With more of them, the one that's selected may still be right.
+            var typed = _typed + args.Text;
+            var found = FindEntry(typed, _typed.Length == 0 ? selected + 1 : selected);
+
+            // The same letter again goes to the next entry too
+            if (found == null && _typed.Equals(args.Text, StringComparison.OrdinalIgnoreCase)) {
+                typed = _typed;
+                found = FindEntry(typed, selected + 1);
+            }
+
+            if (found == null) // Nothing starts with that, so leave this letter out
+                return;
+
+            _typed = typed;
+            _typedAt = _timing.RealTime;
+            _typedSelection = found.Value;
+            SelectAndShow(found.Value);
+        }
+
+        /// <summary>Finds the first entry from the given one on that starts with the text, going on from the top at the end</summary>
+        private int? FindEntry(string text, int from) {
+            for (var i = 0; i < Count; i++) {
+                var index = (from + i) % Count;
+                if (this[index].Text?.StartsWith(text, StringComparison.OrdinalIgnoreCase) == true)
+                    return index;
+            }
+
+            return null;
+        }
+
+        private int GetSelectedIndex() {
+            for (var i = 0; i < Count; i++) {
+                if (this[i].Selected)
+                    return i;
+            }
+
+            return 0;
+        }
+
+        private void SelectAndShow(int index) {
+            this[index].Selected = true;
+
+            var height = GetEntryHeight();
+            var top = index * height;
+            VerticalBar.Value = Math.Min(top, Math.Max(VerticalBar.ValueTarget, top + height - VerticalBar.Page));
+        }
+
+        // The base class's own, as it doesn't give access to it
+        private VScrollBar VerticalBar => Children.OfType<VScrollBar>().First();
+
+        private float GetEntryHeight() => ActualFont.GetHeight(UIScale) + ActualItemBackground.MinimumSize.Y * UIScale;
     }
 }

@@ -114,6 +114,7 @@ internal sealed class PromptHostWindow : OSWindow {
 
         _prompt = null;
         prompt.Host = null;
+        prompt.Visible = false; // Or the window gives the next prompt's keyboard focus to this one, if it had it last
         prompt.Orphan();
         prompt.OnClosed();
     }
