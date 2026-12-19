@@ -64,12 +64,12 @@ public static class BrowserDropDowns {
                     'select::picker(select) { appearance: base-select !important; box-sizing: border-box; max-width: 100vw; margin: 0; padding: 0;' +
                         'border: 1px solid #767676; border-radius: 0;' + keep(['color', 'font'], ';') +
                         'background: ' + (isFilled ? styles.backgroundColor : 'Canvas') + '; }' +
-                    'select hr { margin: 3px 0; }' +
-                    'option { min-height: 1lh; padding: 0 4px; outline: none; white-space: nowrap; }' +
-                    'optgroup option { padding-inline-start: 20px; }' +
-                    'option::checkmark { display: none; }' +
-                    'option:not(:focus) { background: none; }' +
-                    'option:focus { background: #1967d2 !important; color: #fff !important; } }';
+                    'select:open hr { margin: 3px 0; }' +
+                    'select:open option { min-height: 1lh; padding: 0 4px; outline: none; white-space: nowrap; }' +
+                    'select:open optgroup option { padding-inline-start: 20px; }' +
+                    'select:open option::checkmark { display: none; }' +
+                    'select:open option:not(:focus) { background: none; }' +
+                    'select:open option:focus { background: #1967d2 !important; color: #fff !important; } }';
 
                 var root = select.getRootNode();
                 if (root.adoptedStyleSheets.indexOf(sheet) < 0)
@@ -157,16 +157,7 @@ public static class BrowserDropDowns {
                 var select = e.composedPath()[0];
                 if (e.defaultPrevented || !isDropDown(select)) return;
 
-                if (isLetter(e)) {
-                    // RT sends typed letters only to text boxes, so the browser doesn't look for the option itself
-                    e.preventDefault();
-                    var found = find(select, select.selectedIndex, e.key.toLowerCase());
-                    if (!found || found.selected) return;
-
-                    found.selected = true;
-                    select.dispatchEvent(new Event('input', { bubbles: true, composed: true }));
-                    select.dispatchEvent(new Event('change', { bubbles: true }));
-                } else if (e.key === 'Enter' || e.key === ' ' || e.key === 'F4' || (e.altKey && /^Arrow(Up|Down)$/.test(e.key))) {
+                if (e.key === 'Enter' || e.key === ' ' || e.key === 'F4' || (e.altKey && /^Arrow(Up|Down)$/.test(e.key))) {
                     e.preventDefault();
                     open(select);
                 }
