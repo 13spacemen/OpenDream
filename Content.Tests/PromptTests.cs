@@ -1,12 +1,23 @@
+using System;
 using System.Collections.Generic;
 using System.Linq;
+using System.Numerics;
+using System.Reflection;
+using System.Text;
+using Moq;
 using NUnit.Framework;
 using OpenDreamClient.Interface;
 using OpenDreamClient.Interface.Prompts;
 using OpenDreamShared.Dream;
+using Robust.Client.Graphics;
+using Robust.Client.Input;
 using Robust.Client.UserInterface;
 using Robust.Client.UserInterface.Controls;
+using Robust.Shared.Input;
 using Robust.Shared.IoC;
+using Robust.Shared.Map;
+using Robust.Shared.Maths;
+using Robust.Shared.Timing;
 using Robust.UnitTesting;
 
 namespace Content.Tests;
@@ -111,5 +122,251 @@ public sealed class PromptTests : ContentUnitTest {
             // They ask for no height at all themselves
             Assert.That(control.MinHeight, Is.GreaterThanOrEqualTo(72), control.GetType().Name);
         }
+    }
+
+    private const string LongEntry = "/obj/item/weapon/storage/backpack/satchel_norm/with/a/very/long/typename";
+
+    /// <summary>
+    /// A list prompt, laid out as in its window, with characters 10 pixels wide
+    /// </summary>
+    private ListPrompt CreateListPrompt(string[] entries, string defaultValue = "", string message = "Message") {
+        var prompt = new ListPrompt("Title", message, defaultValue, true, entries, (type, value) => _answers.Add((type, value))) {
+            Stylesheet = new Stylesheet([
+                StylesheetHelpers.Element().Prop("font", new TestFont()),
+                StylesheetHelpers.Element<VScrollBar>().Prop(ScrollBar.StylePropertyGrabber, CreateScrollBarStyle()),
+                StylesheetHelpers.Element<HScrollBar>().Prop(ScrollBar.StylePropertyGrabber, CreateScrollBarStyle())
+            ])
+        };
+
+        // As PromptHostWindow does it
+        prompt.Measure(Vector2Helpers.Infinity);
+        prompt.SetSize = prompt.DesiredSize;
+        prompt.HorizontalAlignment = Control.HAlignment.Left;
+        prompt.VerticalAlignment = Control.VAlignment.Top;
+
+        var root = IoCManager.Resolve<IUserInterfaceManager>().RootControl;
+        foreach (var previous in root.Children.OfType<PromptWindow>().ToArray())
+            previous.Orphan();
+        root.AddChild(prompt);
+        UpdateFrame();
+        return prompt;
+
+        StyleBox CreateScrollBarStyle() => new StyleBoxFlat { ContentMarginLeftOverride = 10, ContentMarginTopOverride = 10 };
+    }
+
+    private static void UpdateFrame() {
+        var uiManager = IoCManager.Resolve<IUserInterfaceManager>();
+        uiManager.GetType().GetMethod("FrameUpdate")!.Invoke(uiManager, [new FrameEventArgs(0.01f)]);
+    }
+
+    private static void Scroll(ScrollBar scrollBar, float value) {
+        scrollBar.Value = value;
+        UpdateFrame();
+    }
+
+    private static ItemList GetList(PromptWindow prompt) => Descendants(prompt).OfType<ItemList>().Single();
+    private static VScrollBar GetVerticalBar(PromptWindow prompt) => Descendants(prompt).OfType<VScrollBar>().Single();
+
+    private static HScrollBar? GetHorizontalBar(PromptWindow prompt) =>
+        Descendants(prompt).OfType<HScrollBar>().SingleOrDefault(bar => bar.Visible);
+
+    /// <summary>The part of the window the list is seen in</summary>
+    private static UIBox2 GetVisibleBox(PromptWindow prompt) {
+        Control control = GetList(prompt);
+        var box = control.GlobalRect;
+        for (; control != prompt; control = control.Parent!) {
+            if (!control.RectClipContent)
+                continue;
+
+            var clip = control.GlobalRect;
+            box = new UIBox2(Vector2.Max(box.TopLeft, clip.TopLeft), Vector2.Min(box.BottomRight, clip.BottomRight));
+        }
+
+        return box;
+    }
+
+    /// <summary>Calls an input or drawing method the UI manager would call</summary>
+    private static void Call(Control control, string method, object argument) =>
+        control.GetType().GetMethod(method, BindingFlags.Instance | BindingFlags.NonPublic, [argument.GetType()])!
+            .Invoke(control, [argument]);
+
+    /// <summary>Draws the list, and returns where its characters went in the window</summary>
+    private static List<(string Character, UIBox2 Box)> Draw(PromptWindow prompt) {
+        var list = GetList(prompt);
+        var font = (TestFont)list.ActualFont;
+
+        font.Drawn.Clear();
+        Call(list, "Draw", new Mock<DrawingHandleScreen>(Texture.Transparent).Object);
+        return font.Drawn.Select(drawn => (drawn.Character, drawn.Box.Translated(list.GlobalPosition))).ToList();
+    }
+
+    /// <summary>Clicks in the window, after the list was drawn</summary>
+    private static void Click(PromptWindow prompt, Vector2 position) {
+        var list = GetList(prompt);
+        position -= list.GlobalPosition;
+        Call(list, "KeyBindDown", new GUIBoundKeyEventArgs(EngineKeyFunctions.UIClick, BoundKeyState.Down, default, true, position, position));
+    }
+
+    /// <summary>The UI manager gives the key to what's under the mouse</summary>
+    private static void PressEnter(Vector2 mousePosition) {
+        var uiManager = IoCManager.Resolve<IUserInterfaceManager>();
+        var pointer = new ScreenCoordinates(mousePosition, uiManager.RootControl.Window.Id);
+        uiManager.GetType().GetMethod("KeyBindDown")!
+            .Invoke(uiManager, [new BoundKeyEventArgs(EngineKeyFunctions.TextSubmit, BoundKeyState.Down, pointer, false)]);
+    }
+
+    private static void TurnWheel(PromptWindow prompt, Vector2 delta) {
+        var list = GetList(prompt);
+        Call(list, "MouseWheel", new GUIMouseWheelEventArgs(delta, list, default, default, default, default));
+    }
+
+    private static int[] GetSelected(PromptWindow prompt) {
+        var list = GetList(prompt);
+        return list.GetSelected().Select(list.IndexOf).ToArray();
+    }
+
+    /// <summary>Admins couldn't read the ends of long type paths, as ItemList only scrolls up and down</summary>
+    [TestCase(1)]
+    [TestCase(3)]
+    [TestCase(100)]
+    public void ListScrollsSidewaysToTheEndOfLongEntries(int count) {
+        var entries = Enumerable.Range(0, count).Select(i => $"/obj/{i}").ToArray();
+        entries[0] = LongEntry;
+
+        var prompt = CreateListPrompt(entries);
+        var visible = GetVisibleBox(prompt);
+        Assert.That(prompt.DesiredSize.X, Is.EqualTo(prompt.MinWidth), "The window doesn't grow");
+        Assert.That(Draw(prompt)[0].Box.Left, Is.GreaterThanOrEqualTo(visible.Left));
+
+        var bar = GetHorizontalBar(prompt);
+        Assert.That(bar, Is.Not.Null);
+        Assert.That(bar!.GlobalRect.Top, Is.GreaterThanOrEqualTo(GetList(prompt).GlobalRect.Bottom), "It doesn't cover an entry");
+        Assert.That(GetList(prompt).Height, Is.GreaterThanOrEqualTo(GetList(prompt).MinHeight), "It doesn't take the list's room");
+
+        Scroll(bar, bar.MaxValue);
+        var drawn = Draw(prompt).Take(LongEntry.Length).ToArray();
+        var verticalBar = GetVerticalBar(prompt);
+        Assert.That(string.Concat(drawn.Select(character => character.Character)), Is.EqualTo(LongEntry));
+        Assert.That(drawn[^1].Box.Right, Is.LessThanOrEqualTo(verticalBar.GlobalRect.Left));
+    }
+
+    [Test]
+    public void VerticalScrollBarStaysAtTheRightEdge() {
+        var prompt = CreateListPrompt(Enumerable.Repeat(LongEntry, 100).ToArray());
+        var horizontalBar = GetHorizontalBar(prompt);
+        Assert.That(horizontalBar, Is.Not.Null);
+
+        foreach (var value in new[] { 0, 123, horizontalBar!.MaxValue, 0 }) {
+            Scroll(horizontalBar, value);
+
+            var verticalBar = GetVerticalBar(prompt);
+            Assert.That(verticalBar.Visible);
+            Assert.That(verticalBar.Width, Is.EqualTo(10));
+            Assert.That(verticalBar.GlobalRect.Right, Is.EqualTo(GetVisibleBox(prompt).Right));
+            Assert.That(verticalBar.MaxValue - verticalBar.Page, Is.EqualTo(100 * TestFont.Height - GetList(prompt).Height));
+        }
+    }
+
+    [TestCase("Message")]
+    [TestCase("A message\nof several\nlines")]
+    public void ListWithoutLongEntriesHasNoHorizontalScrollBar(string message) {
+        var prompt = CreateListPrompt(["Zero", "One", "Two"], message: message);
+
+        Assert.That(GetHorizontalBar(prompt), Is.Null);
+        Assert.That(GetVerticalBar(prompt).Visible, Is.False);
+        Assert.That(GetList(prompt).GlobalRect, Is.EqualTo(GetVisibleBox(prompt)));
+        Assert.That(GetList(prompt).Width, Is.EqualTo(prompt.Width - 10));
+
+        // Nor does one that only fits because the message made the window wider
+        var height = GetList(CreateListPrompt(["Zero", "One", "Two"], message: LongEntry + LongEntry)).Height;
+        prompt = CreateListPrompt([LongEntry, "One", "Two"], message: LongEntry + LongEntry);
+        Assert.That(GetHorizontalBar(prompt), Is.Null);
+        Assert.That(GetList(prompt).Height, Is.EqualTo(height));
+    }
+
+    [Test]
+    public void ListSelectsWhatIsClicked([Values] bool scrolled) {
+        var prompt = CreateListPrompt(Enumerable.Repeat(LongEntry, 100).Append("Default").ToArray(), "Default");
+        Assert.That(GetSelected(prompt), Is.EqualTo(new[] { 100 }));
+
+        if (scrolled && GetHorizontalBar(prompt) is { } bar)
+            Scroll(bar, bar.MaxValue);
+
+        Draw(prompt);
+        for (var i = 0; i < 2; i++) { // The second click is on the selected entry
+            Click(prompt, GetVisibleBox(prompt).TopLeft + new Vector2(100, TestFont.Height * 2.5f));
+            Assert.That(GetSelected(prompt), Is.EqualTo(new[] { 2 }));
+        }
+
+        PressEnter(GetVisibleBox(prompt).Center);
+        Assert.That(_answers, Is.EqualTo(new[] { (DreamValueType.Num, (object)2f) }));
+    }
+
+    [Test]
+    public void EnterAnswersOnceUnlessTheMouseIsOnAButton() {
+        Func<PromptWindow, Control>[] places = [
+            GetList,
+            GetVerticalBar,
+            prompt => GetHorizontalBar(prompt)!,
+            prompt => Descendants(prompt).OfType<Label>().First() // The message
+        ];
+
+        foreach (var getPlace in places) {
+            var prompt = CreateListPrompt(Enumerable.Repeat(LongEntry, 100).ToArray());
+            var place = getPlace(prompt);
+            var box = place is ItemList ? GetVisibleBox(prompt) : place.GlobalRect;
+
+            _answers.Clear();
+            PressEnter(box.Center);
+            Assert.That(_answers, Is.EqualTo(new[] { (DreamValueType.Num, (object)0f) }), place.GetType().Name);
+        }
+    }
+
+    [Test]
+    public void WheelScrollsListBothWays() {
+        var prompt = CreateListPrompt(Enumerable.Repeat(LongEntry, 100).ToArray());
+        var vertical = GetVerticalBar(prompt);
+        var horizontal = GetHorizontalBar(prompt);
+        Assert.That(horizontal, Is.Not.Null);
+
+        TurnWheel(prompt, new Vector2(0, -1));
+        Assert.That(vertical.ValueTarget, Is.GreaterThan(0));
+        Assert.That(horizontal!.ValueTarget, Is.Zero);
+
+        TurnWheel(prompt, new Vector2(0, 1));
+        TurnWheel(prompt, new Vector2(1, 0));
+        Assert.That(vertical.ValueTarget, Is.Zero);
+        Assert.That(horizontal.ValueTarget, Is.GreaterThan(0));
+
+        TurnWheel(prompt, new Vector2(-1, 0));
+        Assert.That(horizontal.ValueTarget, Is.Zero);
+
+        var input = IoCManager.Resolve<IInputManager>();
+        var shift = new KeyEventArgs(Keyboard.Key.Shift, false, false, false, true, false, 0);
+        input.KeyDown(shift);
+        TurnWheel(prompt, new Vector2(0, -1));
+        input.KeyUp(shift);
+        Assert.That(vertical.ValueTarget, Is.Zero);
+        Assert.That(horizontal.ValueTarget, Is.GreaterThan(0));
+    }
+
+    private sealed class TestFont : Font {
+        public const int Height = 20;
+
+        public readonly List<(string Character, UIBox2 Box)> Drawn = new();
+
+        public override int GetAscent(float scale) => 15;
+        public override int GetHeight(float scale) => Height;
+        public override int GetDescent(float scale) => 5;
+        public override int GetLineHeight(float scale) => Height;
+
+        public override CharMetrics? GetCharMetrics(Rune rune, float scale, bool fallback = true) => new CharMetrics(0, 15, 10, 10, 15);
+
+        public override float DrawChar(DrawingHandleBase handle, Rune rune, Vector2 baseline, float scale, Color color, bool fallback = true) {
+            Drawn.Add((rune.ToString(), UIBox2.FromDimensions(baseline - new Vector2(0, 15), new Vector2(10, Height))));
+            return 10;
+        }
+
+        public override float DrawCharOutline(DrawingHandleBase handle, Rune rune, Vector2 baseline, float scale, TextOutline outline, bool fallback = true) => 10;
     }
 }
