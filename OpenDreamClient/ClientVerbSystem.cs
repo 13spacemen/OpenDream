@@ -29,11 +29,11 @@ public sealed partial class ClientVerbSystem : VerbSystem {
     [Dependency] private IDreamInterfaceManager _interfaceManager = default!;
     [Dependency] private IPlayerManager _playerManager = default!;
     [Dependency] private IEntityManager _entityManager = default!;
+    [Dependency] private ClientAppearanceSystem _appearanceSystem = default!;
     [Dependency] private ITaskManager _taskManager = default!;
     [Dependency] private IOverlayManager _overlayManager = default!;
     [Dependency] private IConfigurationManager _configurationManager = default!;
     [Dependency] private TransformSystem _transformSystem = default!;
-    [Dependency] private ClientAppearanceSystem _appearanceSystem = default!;
 
     private EntityQuery<TransformComponent> _xformQuery;
     private EntityQuery<DMISpriteComponent> _spriteQuery;
@@ -278,7 +278,10 @@ public sealed partial class ClientVerbSystem : VerbSystem {
                         }
 
                         if(verb.Accessibility.IsView()) {
-                            // TODO
+                            // Unlike range(), view() leaves out what we can't see
+                            // TODO: Line of sight
+                            if(appearance.Invisibility > seeInvisibility)
+                                continue;
                         }
 
                         break;
