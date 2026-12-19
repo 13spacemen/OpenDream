@@ -500,6 +500,57 @@ public sealed class PromptTests : ContentUnitTest {
         commandBar.Orphan();
     }
 
+    /// <summary>
+    /// When the server restarts, the prompts that are still open are closed, also if the player went back to the game.
+    /// The window remembered that its last prompt had the keyboard, and gave it to that one instead of to the next prompt.
+    /// </summary>
+    [Test]
+    public void ReusedWindowForgetsPromptLeftOpen([Values] bool leftList, [Values] bool nextList) {
+        var uiManager = IoCManager.Resolve<IUserInterfaceManager>();
+        var focused = false;
+
+        var window = new Mock<IClydeWindow>();
+        window.SetupGet(mock => mock.Id).Returns(new WindowId(1000));
+        window.SetupGet(mock => mock.RenderTarget.Size).Returns(new Vector2i(1000, 1000));
+        window.SetupGet(mock => mock.ContentScale).Returns(Vector2.One);
+        window.SetupGet(mock => mock.IsFocused).Returns(() => focused);
+        _promptWindow = window.Object;
+
+        var clyde = new Mock<IClyde>();
+        clyde.Setup(mock => mock.CreateWindow(It.IsAny<WindowCreateParameters>())).Returns(_promptWindow);
+        var host = new PromptHostWindow(new Mock<IClydeWindow>().Object);
+        typeof(OSWindow).GetField("_clyde", BindingFlags.Instance | BindingFlags.NonPublic)!.SetValue(host, clyde.Object);
+
+        var left = CreatePrompt(leftList);
+        host.ShowPrompt(left);
+        SetFocused(true);
+        Assert.That(Descendants(left), Does.Contain(uiManager.KeyboardFocused));
+
+        SetFocused(false);
+        left.Dismiss();
+        Assert.That(host.IsFree);
+
+        var next = CreatePrompt(nextList);
+        host.ShowPrompt(next);
+        SetFocused(true);
+        Assert.That(Descendants(next), Does.Contain(uiManager.KeyboardFocused));
+
+        Type("two");
+        Assert.That(nextList ? GetList(next).GetSelected().Single().Text : GetLineEdit(next).Text, Is.EqualTo("two"));
+        return;
+
+        PromptWindow CreatePrompt(bool isList) => isList
+            ? new ListPrompt("Title", "Message", "", false, ["zero", "one", "two"], null)
+            : new TextPrompt("Title", "Message", "", false, null);
+
+        void SetFocused(bool value) {
+            focused = value;
+            uiManager.GetType().GetMethod("ClydeOnWindowFocused", BindingFlags.Instance | BindingFlags.NonPublic)!
+                .Invoke(uiManager, [new WindowFocusedEventArgs(value, _promptWindow)]);
+            UpdateFrame();
+        }
+    }
+
     private sealed class TestFont : Font {
         public const int Height = 20;
 
