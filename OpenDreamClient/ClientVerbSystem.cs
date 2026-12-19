@@ -1,3 +1,4 @@
+using System.Linq;
 using System.Threading.Tasks;
 using OpenDreamClient.Interface;
 using OpenDreamClient.Rendering;
@@ -32,6 +33,7 @@ public sealed partial class ClientVerbSystem : VerbSystem {
     [Dependency] private IOverlayManager _overlayManager = default!;
     [Dependency] private IConfigurationManager _configurationManager = default!;
     [Dependency] private TransformSystem _transformSystem = default!;
+    [Dependency] private ClientAppearanceSystem _appearanceSystem = default!;
 
     private EntityQuery<TransformComponent> _xformQuery;
     private EntityQuery<DMISpriteComponent> _spriteQuery;
@@ -74,20 +76,6 @@ public sealed partial class ClientVerbSystem : VerbSystem {
     }
 
     /// <summary>
-    /// Prompt the user for the arguments to a verb, then ask the server to execute it
-    /// </summary>
-    /// <param name="src">The target of the verb</param>
-    /// <param name="verbId">ID of the verb to execute</param>
-    public async void ExecuteVerb(ClientObjectReference src, int verbId) {
-        if (TryRunView3DVerb(verbId))
-            return;
-
-        var verbInfo = _verbs[verbId];
-
-        RaiseNetworkEvent(new ExecuteVerbEvent(src, verbId, await PromptVerbArguments(verbInfo, [])));
-    }
-
-    /// <summary>
     /// Ask the server to execute a verb with the given arguments
     /// </summary>
     /// <param name="src">The target of the verb</param>
@@ -99,6 +87,29 @@ public sealed partial class ClientVerbSystem : VerbSystem {
             return;
 
         RaiseNetworkEvent(new ExecuteVerbEvent(src, verbId, await PromptVerbArguments(_verbs[verbId], arguments)));
+    }
+
+    /// <summary>
+    /// Execute the verb with the given command-name, as when it's typed or clicked in a verb panel.
+    /// If objects with different names have it, asks the user which one to execute it on.
+    /// </summary>
+    /// <param name="commandName">Command-name of the verb</param>
+    /// <param name="arguments">Arguments to the verb. Asks the user for those that are missing.</param>
+    public void ExecuteVerb(string commandName, IReadOnlyList<object?> arguments) {
+        var choices = FindVerbsWithCommandName(commandName);
+        if (choices.Length == 0)
+            return;
+
+        if (choices.Length == 1) {
+            ExecuteVerb(choices[0].Src, choices[0].Id, arguments);
+            return;
+        }
+
+        var names = choices.Select(choice => _appearanceSystem.GetNameUnformatted(choice.Src)).ToArray();
+        _interfaceManager.PromptList(choices[0].VerbInfo.Name, string.Empty, string.Empty, true, names, (_, response) => {
+            if (response is float index) // Null if they cancelled
+                ExecuteVerb(choices[(int)index].Src, choices[(int)index].Id, arguments);
+        });
     }
 
     public void StartRepeatingVerb(ClientObjectReference src, int verbId) {
@@ -155,8 +166,9 @@ public sealed partial class ClientVerbSystem : VerbSystem {
     /// Find all the verbs the client is currently capable of executing
     /// </summary>
     /// <param name="ignoreHiddenAttr">Whether to ignore "set hidden = TRUE"</param>
+    /// <param name="entities">The entities to look for verbs on, or null for all those in view</param>
     /// <returns>The ID, src, and information of every executable verb</returns>
-    public IEnumerable<(int Id, ClientObjectReference Src, VerbInfo VerbInfo)> GetExecutableVerbs(bool ignoreHiddenAttr = false) {
+    public IEnumerable<(int Id, ClientObjectReference Src, VerbInfo VerbInfo)> GetExecutableVerbs(bool ignoreHiddenAttr = false, HashSet<EntityUid>? entities = null) {
         sbyte? seeInvisibility = null;
         if (_playerManager.LocalEntity != null) {
             _sightQuery.TryGetComponent(_playerManager.LocalEntity.Value, out var mobSight);
@@ -189,7 +201,7 @@ public sealed partial class ClientVerbSystem : VerbSystem {
 
         // Then, the verbs on objects around us
         var viewOverlay = _overlayManager.GetOverlay<DreamViewOverlay>();
-        foreach (var entity in viewOverlay.EntitiesInView) {
+        foreach (var entity in entities ?? viewOverlay.EntitiesInView) {
             if (!_spriteQuery.TryGetComponent(entity, out var sprite))
                 continue;
             if (sprite.Icon.Appearance is not { } appearance)
@@ -330,12 +342,48 @@ public sealed partial class ClientVerbSystem : VerbSystem {
     /// <param name="commandName">Command-name to look for</param>
     /// <returns>The ID, target, and verb information if a verb was found</returns>
     public (int Id, ClientObjectReference Src, VerbInfo VerbInfo)? FindVerbWithCommandName(string commandName) {
-        foreach (var verb in GetExecutableVerbs(true)) {
-            if (verb.VerbInfo.GetCommandName() == commandName)
-                return verb;
-        }
+        var choices = FindVerbsWithCommandName(commandName);
 
-        return null;
+        return choices.Length != 0 ? choices[0] : null;
+    }
+
+    private (int Id, ClientObjectReference Src, VerbInfo VerbInfo)[] FindVerbsWithCommandName(string commandName) {
+        // Most commands are the user's own verbs. Those come first, so there's no need to go through everything in view then.
+        HashSet<EntityUid> user = _playerManager.LocalEntity is { } mob ? [mob] : [];
+        var verbs = GetExecutableVerbs(true, user).Where(verb => verb.VerbInfo.GetCommandName() == commandName);
+        if (verbs.All(verb => verb.VerbInfo.Accessibility.IsIn()))
+            verbs = GetExecutableVerbs(true).Where(verb => verb.VerbInfo.GetCommandName() == commandName);
+
+        return GetChoices(verbs, _appearanceSystem.GetNameUnformatted);
+    }
+
+    /// <summary>
+    /// Which of the verbs with the same command-name to execute. As in BYOND, that's the user's own one, or else the client's,
+    /// or else the first with a "set src = ...". If there are none of those, the user picks one of the objects that have it
+    /// by its name. Of objects with the same name, only the first can be picked.
+    /// </summary>
+    /// <param name="verbs">Verbs with the same command-name</param>
+    /// <param name="getName">Gives the name of a verb's src</param>
+    /// <returns>The verbs to choose from. Only one if there's no choice, none if there are no verbs.</returns>
+    public static (int Id, ClientObjectReference Src, VerbInfo VerbInfo)[] GetChoices(
+        IEnumerable<(int Id, ClientObjectReference Src, VerbInfo VerbInfo)> verbs, Func<ClientObjectReference, string> getName) {
+        const int own = 0, client = 1, automatic = 2, picked = 3; // In the order they're preferred in
+
+        var choices = verbs.OrderBy(verb => verb.Src.Entity).GroupBy(verb => { // The oldest object is the first
+            if (verb.Src.Type == ClientObjectReference.RefType.Client)
+                return client;
+            if (verb.VerbInfo.Accessibility.IsIn())
+                return picked;
+
+            return verb.VerbInfo.Accessibility == VerbAccessibility.Usr ? own : automatic;
+        }).MinBy(group => group.Key);
+
+        if (choices == null)
+            return [];
+
+        return choices.Key == picked
+            ? choices.DistinctBy(verb => getName(verb.Src), StringComparer.OrdinalIgnoreCase).ToArray()
+            : [choices.First()];
     }
 
     /// <summary>

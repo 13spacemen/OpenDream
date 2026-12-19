@@ -1,9 +1,15 @@
+using System.Collections.Generic;
 using System.Linq;
 using System.Numerics;
 using NUnit.Framework;
+using OpenDreamClient;
 using OpenDreamClient.Interface;
+using OpenDreamClient.Interface.Controls;
 using OpenDreamClient.Interface.Controls.UI;
+using OpenDreamShared.Dream;
 using Robust.Client.UserInterface;
+using Robust.Client.UserInterface.Controls;
+using Robust.Shared.GameObjects;
 using Robust.Shared.IoC;
 using Robust.Shared.Maths;
 using Robust.UnitTesting;
@@ -11,17 +17,69 @@ using Robust.UnitTesting;
 namespace Content.Tests;
 
 /// <summary>
-/// How verb panels lay out their verbs
+/// What verb panels show, how they lay it out, and which object a verb's name runs it on
 /// </summary>
 [TestFixture]
 public sealed class VerbPanelTests : ContentUnitTest {
     public override UnitTestProject Project => UnitTestProject.Client;
+
+    private static readonly ClientObjectReference Player = new(new NetEntity(1));
 
     protected override void OverrideIoC() {
         base.OverrideIoC();
 
         // The real one needs a running client
         IoCManager.Register<IDreamInterfaceManager, DummyDreamInterfaceManager>(overwrite: true);
+    }
+
+    private static (int Id, ClientObjectReference Src, VerbSystem.VerbInfo VerbInfo) Verb(int id, ClientObjectReference src,
+        string name, VerbSystem.VerbAccessibility accessibility, string category = "Object") {
+        return (id, src, new VerbSystem.VerbInfo {Name = name, Category = category, Accessibility = accessibility, Arguments = []});
+    }
+
+    /// <summary>A verb of an object next to the player</summary>
+    private static (int Id, ClientObjectReference Src, VerbSystem.VerbInfo VerbInfo) Verb(int id, int obj, string name, string category = "Object") {
+        return Verb(id, new ClientObjectReference(new NetEntity(obj)), name, VerbSystem.VerbAccessibility.InOView, category);
+    }
+
+    private static IEnumerable<string?> GetShown(VerbPanel panel) {
+        var grid = (VerbPanelGrid)panel.Children.OfType<ScrollContainer>().Single().Children.Single(child => child is VerbPanelGrid);
+
+        return grid.Children.Select(button => ((Button)button).Text);
+    }
+
+    [Test]
+    public void VerbOfSeveralObjectsIsShownOnce() {
+        var panel = new VerbPanel("Object");
+        var nearThree = new[] {
+            Verb(0, 10, "Rotate Clockwise"), Verb(1, 10, "Rotate Counter Clockwise"),
+            Verb(0, 11, "Rotate Clockwise"), Verb(1, 11, "Rotate Counter Clockwise"),
+            Verb(2, 12, "Rotate Clockwise"), // Another type's
+            Verb(3, 12, "Rotate Clockwise", "Other"),
+            Verb(4, 12, "flip"), Verb(5, 12, "Flip")
+        };
+
+        panel.RefreshVerbs(nearThree);
+        Assert.That(GetShown(panel), Is.EqualTo(new[] { "Flip", "Rotate Clockwise", "Rotate Counter Clockwise", "flip" }));
+
+        // It stays until the last object that has it is out of reach
+        panel.RefreshVerbs(nearThree[2..5]);
+        Assert.That(GetShown(panel), Is.EqualTo(new[] { "Rotate Clockwise", "Rotate Counter Clockwise" }));
+
+        panel.RefreshVerbs(nearThree[4..5]);
+        Assert.That(GetShown(panel), Is.EqualTo(new[] { "Rotate Clockwise" }));
+
+        panel.RefreshVerbs([]);
+        Assert.That(GetShown(panel), Is.Empty);
+    }
+
+    [Test]
+    public void VerbsStaySortedAsObjectsComeAndGo() {
+        var panel = new VerbPanel("Object");
+
+        panel.RefreshVerbs([Verb(0, 10, "Buckle In/Out"), Verb(1, 10, "Flip table"), Verb(2, 1, "Point To")]);
+        panel.RefreshVerbs([Verb(3, 11, "Rotate Clockwise"), Verb(4, 11, "Eject"), Verb(2, 1, "Point To")]);
+        Assert.That(GetShown(panel), Is.EqualTo(new[] { "Eject", "Point To", "Rotate Clockwise" }));
     }
 
     /// <summary>BYOND fits as many columns as it can, and doesn't spread them over the rest of the width</summary>
@@ -39,5 +97,42 @@ public sealed class VerbPanelTests : ContentUnitTest {
 
         Assert.That(grid.Children.Select(child => child.Position), Is.EqualTo(
             Enumerable.Range(0, 8).Select(i => new Vector2(i % columns * 149, i / columns * 19))));
+    }
+
+    private static int[] GetChoices(params (int, ClientObjectReference, VerbSystem.VerbInfo)[] verbs) {
+        string[] names = ["solar panel", "solar panel", "Solar Panel", "chair"];
+
+        return ClientVerbSystem.GetChoices(verbs, src => src.Equals(Player) ? "player" : names[src.Entity.Id - 10])
+            .Select(choice => choice.Src.Type == ClientObjectReference.RefType.Client ? 0 : choice.Src.Entity.Id)
+            .ToArray();
+    }
+
+    [Test]
+    public void UserPicksBetweenObjectsByName() {
+        const string name = "Rotate Clockwise";
+
+        Assert.Multiple(() => {
+            Assert.That(GetChoices(), Is.Empty);
+            Assert.That(GetChoices(Verb(0, 11, name)), Is.EqualTo(new[] { 11 }));
+            Assert.That(GetChoices(Verb(0, 11, name), Verb(0, 10, name), Verb(0, 12, name)), Is.EqualTo(new[] { 10 }),
+                "There's nothing to tell them apart by");
+            Assert.That(GetChoices(Verb(1, 13, name), Verb(0, 11, name), Verb(0, 10, name)), Is.EqualTo(new[] { 10, 13 }));
+            Assert.That(GetChoices(Verb(0, 11, name), Verb(1, Player, name, VerbSystem.VerbAccessibility.InView)), Is.EqualTo(new[] { 1, 11 }));
+        });
+    }
+
+    [Test]
+    public void SomeVerbsRunWithoutPicking() {
+        const string name = "Hide";
+        var near = new[] { Verb(0, 10, name), Verb(0, 13, name) };
+        var nearest = Verb(1, new ClientObjectReference(new NetEntity(12)), name, VerbSystem.VerbAccessibility.View); // set src = view()
+        var client = Verb(2, ClientObjectReference.Client, name, VerbSystem.VerbAccessibility.Usr);
+        var own = Verb(3, Player, name, VerbSystem.VerbAccessibility.Usr);
+
+        Assert.Multiple(() => {
+            Assert.That(GetChoices([..near, nearest]), Is.EqualTo(new[] { 12 }));
+            Assert.That(GetChoices([..near, nearest, client]), Is.EqualTo(new[] { 0 }));
+            Assert.That(GetChoices([client, ..near, nearest, own]), Is.EqualTo(new[] { 1 }));
+        });
     }
 }
