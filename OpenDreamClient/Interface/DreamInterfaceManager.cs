@@ -68,6 +68,7 @@ internal sealed partial class DreamInterfaceManager : IDreamInterfaceManager {
     public ControlOutput? DefaultOutput { get; private set; }
     public ControlInfo? DefaultInfo { get; private set; }
     public ControlMap? DefaultMap { get; private set; }
+    public ControlInput? DefaultInput { get; private set; }
 
     public Dictionary<string, ControlWindow> Windows { get; } = new();
     public Dictionary<string, InterfaceMenu> Menus { get; } = new();
@@ -93,6 +94,7 @@ internal sealed partial class DreamInterfaceManager : IDreamInterfaceManager {
 
     private ViewRange _view = new(5);
     private readonly List<PromptWindow> _openPrompts = new();
+    private string? _commandProblem; // What the status bar was last told is wrong with a typed command
 
     public void LoadInterfaceFromSource(string source) {
         Reset();
@@ -231,7 +233,7 @@ internal sealed partial class DreamInterfaceManager : IDreamInterfaceManager {
     /// Turns the 3D view on or off, if the player isn't typing
     /// </summary>
     private void ToggleView3D() {
-        if (_uiManager.KeyboardFocused is LineEdit or TextEdit)
+        if (IsTypingKey())
             return;
 
         View3DControls.Run(_configurationManager, []);
@@ -243,10 +245,22 @@ internal sealed partial class DreamInterfaceManager : IDreamInterfaceManager {
     private void TurnView3D(int quarterTurns) {
         if (!_configurationManager.GetCVar(OpenDreamCVars.View3D))
             return;
-        if (_uiManager.KeyboardFocused is LineEdit or TextEdit)
+        if (IsTypingKey())
             return;
 
         View3DControls.Turn(_configurationManager, quarterTurns);
+    }
+
+    /// <summary>
+    /// Whether the key being pressed types in a text box. If it doesn't, a command bar that waits for typing won't get it.
+    /// </summary>
+    private bool IsTypingKey() {
+        if (_uiManager.KeyboardFocused is InputLineEdit { IsWaiting: true } input) {
+            input.IgnoreHeldKey();
+            return false;
+        }
+
+        return _uiManager.KeyboardFocused is LineEdit or TextEdit;
     }
 
     public void Initialize() {
@@ -533,6 +547,31 @@ internal sealed partial class DreamInterfaceManager : IDreamInterfaceManager {
     public void FrameUpdate(FrameEventArgs frameEventArgs) {
         if (DefaultMap != null)
             DefaultMap.Viewport.Eye = _eyeManager.CurrentEye;
+
+        UpdateTypingFocus();
+    }
+
+    /// <summary>
+    /// Gives the command bar the focus while nothing else has it, so what the player types goes there without clicking it
+    /// first. As in BYOND, not if the active macros have letters or digits, as with vgstation13's hotkeys on.
+    /// </summary>
+    private void UpdateTypingFocus() {
+        if (DefaultInput?.CommandTextBox is not { } textBox)
+            return;
+
+        // Not while a mouse button is held, as what was clicked gets the keys then, and the macros would stop
+        var canWait = _uiManager.KeyboardFocused == null && _uiManager.ControlFocused == null &&
+                      textBox is { VisibleInTree: true, Root.Window.IsFocused: true };
+        var isWaiting = _uiManager.KeyboardFocused == textBox && textBox.IsWaiting;
+        if (!canWait && !isWaiting)
+            return;
+
+        var leavesTyping = _client.RunLevel == ClientRunLevel.InGame && // In a replay the keys move the camera
+                           MacroSets.Values.FirstOrDefault(set => set.IsActive) is { LeavesTypingToInput: true };
+        if (canWait && leavesTyping)
+            textBox.WaitForTyping();
+        else if (isWaiting && !leavesTyping)
+            textBox.ReleaseKeyboardFocus();
     }
 
     public InterfaceElement? FindElementWithId(string id) {
@@ -648,7 +687,12 @@ internal sealed partial class DreamInterfaceManager : IDreamInterfaceManager {
         }
     }
 
-    public void RunCommand(string fullCommand, bool repeating = false, bool typed = false) {
+    public bool RunCommand(string fullCommand, bool repeating = false, bool typed = false) {
+        if (typed && _commandProblem != null) {
+            DefaultWindow?.ClearStatus(_commandProblem);
+            _commandProblem = null;
+        }
+
         switch (fullCommand) {
             case not null when fullCommand.StartsWith("byond://?", StringComparison.OrdinalIgnoreCase):
                 // Calls client.Topic(), as a link to it would. vgstation13's interface windows have it as their on-close.
@@ -724,10 +768,10 @@ internal sealed partial class DreamInterfaceManager : IDreamInterfaceManager {
                 string arguments = nameEnd == -1 ? string.Empty : fullCommand[(nameEnd + 1)..];
 
                 if (!_entitySystemManager.TryGetEntitySystem(out ClientVerbSystem? verbSystem))
-                    return;
+                    return false;
                 var ret = verbSystem.FindVerbWithCommandName(command);
                 if (ret is not var (verbId, verbSrc, verbInfo))
-                    return;
+                    return false;
 
                 if (repeating && string.IsNullOrWhiteSpace(arguments)) {
                     verbSystem.StartRepeatingVerb(verbSrc, verbId);
@@ -735,14 +779,25 @@ internal sealed partial class DreamInterfaceManager : IDreamInterfaceManager {
                     verbSystem.ExecuteVerb(verbSrc, verbId, values);
                 } else {
                     _sawmill.Info($"Ignoring command with an invalid argument \"{invalid}\": {fullCommand}");
-                    DefaultOutput?.Output(
-                        $"Sorry, the following is not valid: {invalid}\nusage: {CommandArguments.GetUsage(verbInfo)}".Replace("&", "&amp;").Replace("<", "&lt;"),
-                        null);
+
+                    var problem = $"Sorry, the following is not valid: {invalid}";
+                    var usage = $"usage: {CommandArguments.GetUsage(verbInfo)}";
+                    DefaultOutput?.Output($"{problem}\n{usage}".Replace("&", "&amp;").Replace("<", "&lt;"), null);
+
+                    // vgstation13's skin has no output to say it in, only a chat page that the game fills
+                    if (typed && DefaultOutput is not { UIElement.VisibleInTree: true }) {
+                        _commandProblem = $"{problem}, {usage}";
+                        DefaultWindow?.SetStatus(_commandProblem);
+                    }
+
+                    return false;
                 }
 
                 break;
             }
         }
+
+        return true;
     }
 
     public void StopRepeatingCommand(string command) {
@@ -1222,6 +1277,7 @@ internal sealed partial class DreamInterfaceManager : IDreamInterfaceManager {
         DefaultOutput = null;
         DefaultInfo = null;
         DefaultMap = null;
+        DefaultInput = null;
     }
 
     private void Reset() {
@@ -1274,6 +1330,7 @@ internal sealed partial class DreamInterfaceManager : IDreamInterfaceManager {
                         case ControlOutput controlOutput: DefaultOutput = controlOutput; break;
                         case ControlInfo controlInfo: DefaultInfo = controlInfo; break;
                         case ControlMap controlMap: DefaultMap = controlMap; break;
+                        case ControlInput controlInput: DefaultInput = controlInput; break;
                     }
                 }
             }
@@ -1410,7 +1467,8 @@ public interface IDreamInterfaceManager {
     /// <param name="fullCommand">The command and its arguments</param>
     /// <param name="isRepeating">Whether to run it every tick, until the key is let go of</param>
     /// <param name="typed">Whether the player wrote all of it. A text argument then has to start with a quote.</param>
-    public void RunCommand(string fullCommand, bool isRepeating = false, bool typed = false);
+    /// <returns>False if there's no such command, or its arguments aren't valid</returns>
+    public bool RunCommand(string fullCommand, bool isRepeating = false, bool typed = false);
     public void StopRepeatingCommand(string command);
     public void WinSet(string? controlId, string winsetParams);
     public string WinGet(string controlId, string queryValue, bool forceJson = false, bool forceSnowflake = false);

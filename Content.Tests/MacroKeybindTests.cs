@@ -39,4 +39,33 @@ public sealed class MacroKeybindTests {
     public bool KeyTypesInInput(string macroName) {
         return ParsedKeybind.Parse(macroName).TypesInInput;
     }
+
+    /// <summary>
+    /// Which macros stop BYOND 516.1689 from sending what's typed on the map to the INPUT control. One in the set is enough.
+    /// </summary>
+    [Test]
+    [TestCase("B", ExpectedResult = true)]
+    [TestCase("1", ExpectedResult = true)]
+    [TestCase("B+UP", ExpectedResult = true)]
+    [TestCase("B+REP", ExpectedResult = true)]
+    [TestCase("SHIFT+B", ExpectedResult = true)]
+    [TestCase("SHIFT+1", ExpectedResult = true)]
+    [TestCase("ANY", ExpectedResult = true)]
+    [TestCase("ANY+UP", ExpectedResult = true)]
+    [TestCase("CTRL+B", ExpectedResult = false)]
+    [TestCase("CTRL+1", ExpectedResult = false)]
+    [TestCase("ALT+B", ExpectedResult = false)]
+    [TestCase("CTRL+SHIFT+B", ExpectedResult = false)]
+    [TestCase("SPACE", ExpectedResult = false)]
+    [TestCase("RETURN", ExpectedResult = false)]
+    [TestCase("BACK", ExpectedResult = false)]
+    [TestCase("DELETE", ExpectedResult = false)]
+    [TestCase(";", ExpectedResult = false)]
+    [TestCase("NUMPAD5", ExpectedResult = false)]
+    [TestCase("CENTER", ExpectedResult = false)]
+    [TestCase("MULTIPLY", ExpectedResult = false)]
+    [TestCase("F2", ExpectedResult = false)]
+    public bool KeyKeepsTypingFromInput(string macroName) {
+        return ParsedKeybind.Parse(macroName).KeepsTypingFromInput;
+    }
 }

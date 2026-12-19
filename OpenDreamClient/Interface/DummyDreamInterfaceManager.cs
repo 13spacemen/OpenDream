@@ -69,8 +69,12 @@ public sealed partial class DummyDreamInterfaceManager : IDreamInterfaceManager 
     /// </summary>
     public event Action<string>? CommandRun;
 
-    public void RunCommand(string fullCommand, bool repeating = false, bool typed = false) {
+    /// <summary>What <see cref="RunCommand"/> returns</summary>
+    public bool UnderstandsCommands { get; set; } = true;
+
+    public bool RunCommand(string fullCommand, bool repeating = false, bool typed = false) {
         CommandRun?.Invoke(fullCommand);
+        return UnderstandsCommands;
     }
 
     public void SaveParams(InterfaceElement element) {
