@@ -215,15 +215,14 @@ public struct ParsedKeybind {
             Keyboard.Key.BackSpace or Keyboard.Key.Delete or Keyboard.Key.Return => !up,
             Keyboard.Key.Shift or Keyboard.Key.Control or Keyboard.Key.Alt => true,
             Keyboard.Key.Space => !ctrlOrAlt && !up,
-            _ when IsPunctuation(key) => !ctrlOrAlt,
-            >= Keyboard.Key.A and <= Keyboard.Key.Z => !ctrlOrAlt,
-            >= Keyboard.Key.Num0 and <= Keyboard.Key.Num9 => !ctrlOrAlt,
+            _ when IsCharacter(key) => !ctrlOrAlt,
             _ => false
         };
     }
 
-    public static bool IsPunctuation(Key key) {
-        return key is Keyboard.Key.SemiColon or Keyboard.Key.Comma or Keyboard.Key.Period or Keyboard.Key.Tilde;
+    public static bool IsCharacter(Key key) {
+        return key is (>= Keyboard.Key.A and <= Keyboard.Key.Z) or (>= Keyboard.Key.Num0 and <= Keyboard.Key.Num9) or
+            Keyboard.Key.SemiColon or Keyboard.Key.Comma or Keyboard.Key.Period or Keyboard.Key.Tilde;
     }
 
     public static ParsedKeybind Parse(string keybind) {
@@ -359,11 +358,12 @@ public sealed class InterfaceMacro : InterfaceElement {
     }
 
     /// <summary>
-    /// Whether it runs while an INPUT control has the focus. If that only waits for the player to type, it's as if the map
-    /// had the focus: in BYOND macros on Space, Delete and the like run then, but punctuation still types.
+    /// Whether it runs while an INPUT control has the focus. In BYOND macros on Space, Return, Backspace, Delete, Shift,
+    /// Ctrl and Alt do while the control is empty, and with the map focused, which a waiting control stands for.
     /// </summary>
     internal bool WorksIn(InputLineEdit input) {
-        return WorksWhileTyping || (input.IsWaiting && Binding != null && !ParsedKeybind.IsPunctuation(Binding.BaseKey));
+        return WorksWhileTyping ||
+               (Binding != null && (input.IsWaiting || input.Text.Length == 0) && !ParsedKeybind.IsCharacter(Binding.BaseKey));
     }
 
     public override void Shutdown() {

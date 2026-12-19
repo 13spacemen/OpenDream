@@ -184,6 +184,10 @@ internal sealed partial class InputLineEdit : LineEdit {
         if (args.Function == EngineKeyFunctions.UIClick)
             IsWaiting = false;
 
+        // Escape is left for what else it does, such as closing a menu
+        if (IsWaiting && args.Function == EngineKeyFunctions.TextReleaseFocus)
+            return;
+
         if (HasKeyboardFocus() && _interfaceManager.MacroSets.Values.FirstOrDefault(set => set.IsActive) is { } macroSet) {
             var macro = macroSet.Macros.Values.FirstOrDefault(macro => macro.Binding?.Function == args.Function);
             if (macro != null) {

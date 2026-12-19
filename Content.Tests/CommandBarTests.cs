@@ -1,4 +1,5 @@
 using System.Linq;
+using System.Reflection;
 using NUnit.Framework;
 using OpenDreamClient.Interface;
 using OpenDreamClient.Interface.Controls;
@@ -7,6 +8,7 @@ using OpenDreamShared.Interface.DMF;
 using Robust.Client.Input;
 using Robust.Client.UserInterface;
 using Robust.Shared.GameObjects;
+using Robust.Shared.Input;
 using Robust.Shared.IoC;
 using Robust.Shared.Serialization.Manager;
 using Robust.UnitTesting;
@@ -105,8 +107,42 @@ public sealed class CommandBarTests : ContentUnitTest {
             Is.EqualTo(new[] { "SPACE", "DELETE", "SHIFT", "WEST", "CTRL+A" }));
 
         input.StartTyping();
+        input.Text = "a";
         Assert.That(macros.Where(macro => macro.WorksIn(input)).Select(macro => ((MacroDescriptor)macro.ElementDescriptor).Name.Value),
             Is.EqualTo(new[] { "WEST", "CTRL+A" }));
+    }
+
+    /// <summary>
+    /// With nothing in it there's nothing for Delete, Space or Shift to do, so BYOND runs their macros. "B" is typed.
+    /// </summary>
+    [Test]
+    public void MacrosRunWhileEmpty() {
+        var input = CreateInput();
+        var macros = CreateMacroSet("letters").Macros.Values;
+
+        input.StartTyping();
+        Assert.That(macros.Where(macro => macro.WorksIn(input)).Select(macro => ((MacroDescriptor)macro.ElementDescriptor).Name.Value),
+            Is.EqualTo(new[] { "SPACE" }));
+    }
+
+    /// <summary>
+    /// Escape takes the focus off a text box before it closes a menu. The player doesn't know that a waiting one has it.
+    /// </summary>
+    [Test]
+    public void EscapePassesWaitingInput() {
+        var input = CreateInput();
+
+        input.WaitForTyping();
+        Assert.That(TakesEscape(input), Is.False);
+
+        input.StartTyping();
+        Assert.That(TakesEscape(input), Is.True);
+    }
+
+    private static bool TakesEscape(InputLineEdit input) {
+        var args = new GUIBoundKeyEventArgs(EngineKeyFunctions.TextReleaseFocus, BoundKeyState.Down, default, false, default, default);
+        typeof(InputLineEdit).GetMethod("KeyBindDown", BindingFlags.Instance | BindingFlags.NonPublic)!.Invoke(input, new object[] { args });
+        return args.Handled;
     }
 
     /// <summary>
