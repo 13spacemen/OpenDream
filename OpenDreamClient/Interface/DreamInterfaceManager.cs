@@ -547,7 +547,7 @@ internal sealed partial class DreamInterfaceManager : IDreamInterfaceManager {
             outdated.Discard();
         }
 
-        var host = _promptHosts.Find(host => host.IsFree);
+        var host = _promptHosts.Find(host => host.IsFree && host.Fits(prompt));
         if (host == null) {
             host = new PromptHostWindow(_clyde.MainWindow);
             _promptHosts.Add(host);

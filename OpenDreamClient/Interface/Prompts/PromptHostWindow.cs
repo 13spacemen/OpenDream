@@ -13,6 +13,8 @@ internal sealed class PromptHostWindow : OSWindow {
     private readonly Vector2i _ownerSize;
     private readonly Vector2 _ownerScale;
 
+    private Vector2i _centeredSize; // The size this was centered with, before scaling
+    private Vector2i _firstSize;
     private PromptWindow? _prompt;
     private bool _discarding;
 
@@ -43,20 +45,33 @@ internal sealed class PromptHostWindow : OSWindow {
         // A size that changed while the window was hidden never reached what's drawn in it
         window.Size != window.RenderTarget.Size;
 
+    /// <summary>
+    /// Whether a prompt shown in this window would end inside the main window, or is no larger than the first one was.
+    /// This window's top left corner stays where it was for its first prompt, so a much larger one could leave the screen.
+    /// </summary>
+    public bool Fits(PromptWindow prompt) {
+        var size = ScaledSize(MeasurePrompt(prompt));
+        var room = (_ownerSize + _centeredSize) / 2;
+
+        return size.X <= Math.Max(_firstSize.X, room.X) && size.Y <= Math.Max(_firstSize.Y, room.Y);
+    }
+
     public void ShowPrompt(PromptWindow prompt) {
         _prompt = prompt;
         prompt.Host = this;
         Title = prompt.Title;
 
         if (ClydeWindow is { } window) {
-            // As OSWindow does it for a new window: measured on its own, then scaled
-            prompt.Measure(Vector2Helpers.Infinity);
-            var size = (Vector2i)prompt.DesiredSize;
+            var size = MeasurePrompt(prompt);
 
             AddChild(prompt);
-            window.Size = new Vector2i((int)(size.X * UIScale), (int)(size.Y * UIScale));
+            window.Size = ScaledSize(size);
         } else {
+            _centeredSize = MeasurePrompt(prompt);
+
             AddChild(prompt);
+            Create();
+            _firstSize = ScaledSize(_centeredSize);
         }
 
         Show();
@@ -81,6 +96,16 @@ internal sealed class PromptHostWindow : OSWindow {
         base.Shown();
 
         _prompt?.Shown();
+    }
+
+    // As OSWindow does it for a new window: measured on its own, then scaled
+    private static Vector2i MeasurePrompt(PromptWindow prompt) {
+        prompt.Measure(Vector2Helpers.Infinity);
+        return (Vector2i)prompt.DesiredSize;
+    }
+
+    private Vector2i ScaledSize(Vector2i size) {
+        return new Vector2i((int)(size.X * UIScale), (int)(size.Y * UIScale));
     }
 
     private void RemovePrompt() {
