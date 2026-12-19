@@ -17,6 +17,8 @@ using Robust.Shared.Input;
 using Robust.Shared.IoC;
 using Robust.Shared.Map;
 using Robust.Shared.Maths;
+using Robust.Shared.Prototypes;
+using Robust.Shared.Serialization.Manager;
 using Robust.Shared.Timing;
 using Robust.UnitTesting;
 
@@ -122,6 +124,44 @@ public sealed class PromptTests : ContentUnitTest {
             // They ask for no height at all themselves
             Assert.That(control.MinHeight, Is.GreaterThanOrEqualTo(72), control.GetType().Name);
         }
+    }
+
+    /// <summary>
+    /// The color prompt had white text on the window's light background, and a box darker than the color in it
+    /// </summary>
+    [Test]
+    public void ColorPromptIsReadableAndShowsItsColor() {
+        ClientResources.Mount();
+
+        // What draws the sliders
+        IoCManager.Resolve<ISerializationManager>().Initialize();
+        var prototypes = IoCManager.Resolve<IPrototypeManager>();
+        prototypes.Initialize();
+        prototypes.LoadString("""
+                              - type: shader
+                                id: ColorPicker
+                                kind: canvas
+                              """);
+        prototypes.ResolveResults();
+
+        DreamStylesheet.Make();
+        var prompt = new ColorPrompt("Title", "Message", "#7a7173", true, null);
+        prompt.ForceRunStyleUpdate();
+
+        var sliders = Descendants(prompt).OfType<ColorSelectorSliders>().Single();
+        foreach (var label in Descendants(sliders).OfType<Label>()) {
+            Assert.That(label.TryGetStyleProperty(Label.StylePropertyFontColor, out Color color), Is.True, label.Text);
+            Assert.That(color, Is.EqualTo(Color.Black), label.Text);
+        }
+
+        var preview = Descendants(prompt).OfType<PanelContainer>().Select(panel => panel.PanelOverride).OfType<StyleBoxFlat>().Single();
+        Assert.That(preview.BackgroundColor, Is.EqualTo(Color.FromHex("#7a7173")));
+
+        var hex = Descendants(prompt).OfType<LineEdit>().Last();
+        hex.Text = "#00ff00";
+        hex.ForceSubmitText();
+        Assert.That(sliders.Color, Is.EqualTo(Color.FromHex("#00ff00")));
+        Assert.That(preview.BackgroundColor, Is.EqualTo(Color.FromHex("#00ff00")));
     }
 
     private const string LongEntry = "/obj/item/weapon/storage/backpack/satchel_norm/with/a/very/long/typename";
