@@ -149,16 +149,32 @@ internal sealed partial class ControlBrowser : InterfaceControl {
     /// Says when a page's own scripts have run, so it can take output(), see <see cref="OnPageLoaded"/>.
     /// For a moment after that CEF still gives scripts to the page before it. So the page says it again until one
     /// reaches it, and then says that.
+    /// <br/>
+    /// Following any link while the page loads ends its loading there, without DOMContentLoaded. A page that did so to call
+    /// Topic(), as tgui's does to say it's ready, stays open and takes output(). One on its way to another page leaves it
+    /// to that page. A link can also turn out to be a download: a page still open after 5 seconds wasn't on its way.
     /// </summary>
-    private const string PageLoadedScript = "<script>if (window === top) document.addEventListener('DOMContentLoaded', function () {" +
-        "var url = '" + PageLoadedRequestPath + "' + location.pathname.slice(1), tries = 0;" +
-        "function say() { if (++tries > 200) clearInterval(timer); else fetch(url); }" +
+    private const string PageLoadedScript = "<script>if (window === top) (function () {" +
+        "var url = '" + PageLoadedRequestPath + "' + location.pathname.slice(1), tries = 0, loaded = false, leavingUntil = 0;" +
+        "function isLeaving() { return performance.now() < leavingUntil; }" +
+        "function say() {" +
+            "if (isLeaving() || (!loaded && document.readyState !== 'complete')) return;" +
+            "if (++tries > 200) clearInterval(timer); else fetch(url);" +
+        "}" +
         "var timer = setInterval(say, 25);" +
         "window.opendreamPageReached = function () {" +
+            "if (isLeaving()) return;" +
             "clearInterval(timer); delete window.opendreamPageReached; fetch(url + '?reached');" +
         "};" +
-        "say();" +
-        "});</script>";
+        "document.addEventListener('DOMContentLoaded', function () { loaded = true; say(); });" +
+        // Which links leave the page is up to BrowserLinks.GetAction(), this has to agree with it
+        "navigation.addEventListener('navigate', function (e) {" +
+            "var to = new URL(e.destination.url);" +
+            "var stays = e.destination.sameDocument || !/^https?:$/.test(to.protocol) ||" +
+                "(to.search && to.origin === location.origin && to.pathname === location.pathname);" +
+            "leavingUntil = stays ? 0 : performance.now() + 5000;" +
+        "});" +
+        "})();</script>";
 
     public void SetFileSource(ResPath? filepath) {
         if (_loadingPage != null)
