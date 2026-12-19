@@ -95,6 +95,7 @@ internal sealed partial class DreamInterfaceManager : IDreamInterfaceManager {
     private ViewRange _view = new(5);
     private readonly List<PromptWindow> _openPrompts = new();
     private string? _commandProblem; // What the status bar was last told is wrong with a typed command
+    private readonly List<PromptHostWindow> _promptHosts = new();
 
     public void LoadInterfaceFromSource(string source) {
         Reset();
@@ -538,10 +539,21 @@ internal sealed partial class DreamInterfaceManager : IDreamInterfaceManager {
     }
 
     private void ShowPrompt(PromptWindow prompt) {
-        prompt.Owner = _clyde.MainWindow;
         _openPrompts.Add(prompt);
         prompt.Closed += () => _openPrompts.Remove(prompt);
-        prompt.Show();
+
+        foreach (var outdated in _promptHosts.Where(host => host.IsFree && host.IsOutdated).ToArray()) {
+            _promptHosts.Remove(outdated);
+            outdated.Discard();
+        }
+
+        var host = _promptHosts.Find(host => host.IsFree && host.Fits(prompt));
+        if (host == null) {
+            host = new PromptHostWindow(_clyde.MainWindow);
+            _promptHosts.Add(host);
+        }
+
+        host.ShowPrompt(prompt);
     }
 
     public void FrameUpdate(FrameEventArgs frameEventArgs) {

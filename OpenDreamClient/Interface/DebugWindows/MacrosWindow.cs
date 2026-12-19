@@ -1,4 +1,4 @@
-﻿using OpenDreamClient.Interface.Prompts;
+﻿using OpenDreamShared.Dream;
 using Robust.Client.UserInterface.Controls;
 using Robust.Shared.Console;
 
@@ -52,15 +52,12 @@ internal sealed partial class MacrosWindow : OSWindow {
 
             executeButton.OnPressed += _ => {
                 if (macro.Command.Contains("[[*]]")) {
-                    var prompt = new TextPrompt("Key", "What key?", string.Empty, true, (_, value) => {
+                    _interfaceManager.Prompt(DreamValueType.Text | DreamValueType.Null, "Key", "What key?", string.Empty, (_, value) => {
                         if (value == null)
                             return; // Cancelled
 
                         _interfaceManager.RunCommand(macro.Command.Replace("[[*]]", (string)value));
                     });
-
-                    prompt.Owner = ClydeWindow;
-                    prompt.Show();
                 } else {
                     _interfaceManager.RunCommand(macro.Command);
                 }
