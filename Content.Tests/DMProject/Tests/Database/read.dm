@@ -20,24 +20,37 @@
 	ASSERT(assoc["name"] == "foo")
 	ASSERT(assoc["points"] == 1.5)
 
-	ASSERT(query.GetColumn(0) == 1)
-	ASSERT(query.GetColumn(1) == "foo")
-	ASSERT(query.GetColumn(2) == 1.5)
+	// Columns are numbered from 1
+	ASSERT(query.GetColumn(1) == 1)
+	ASSERT(query.GetColumn(2) == "foo")
+	ASSERT(query.GetColumn(3) == 1.5)
 	
 	var/list/columns = query.Columns()	
 	ASSERT(columns[1] == "id")
 	ASSERT(columns[2] == "name")
 	ASSERT(columns[3] == "points")
 	
-	ASSERT(query.Columns(0) == "id")
-	ASSERT(query.Columns(1) == "name")
-	ASSERT(query.Columns(2) == "points")
+	ASSERT(query.Columns(1) == "id")
+	ASSERT(query.Columns(2) == "name")
+	ASSERT(query.Columns(3) == "points")
 	
-	ASSERT(!query.Columns(10))
+	// A column that doesn't exist has a null value and an empty name, and isn't an error
+	for(var/column in list(-1, 0, 4, 10))
+		ASSERT(isnull(query.GetColumn(column)))
+		ASSERT(query.Columns(column) == "")
 
-	ASSERT(query.Error() && query.ErrorMsg())
+	ASSERT(!query.Error() && !query.ErrorMsg())
+
+	// Neither is reading a column once there are no more rows
+	ASSERT(!query.NextRow())
+	ASSERT(isnull(query.GetColumn(1)))
+	ASSERT(query.Columns(1) == "id")
+	ASSERT(!query.Error() && !query.ErrorMsg())
 	
 	query.Close()
+	ASSERT(isnull(query.GetColumn(1)))
+	ASSERT(query.Columns(1) == "")
+
 	db.Close()
 	
 	db.Open("database.db")
@@ -46,10 +59,13 @@
 	query.Execute(db)
 	query.NextRow()
 	
-	ASSERT(query.GetColumn(0) == 1)
+	ASSERT(query.GetColumn(1) == 1)
 	
-	ASSERT(!query.GetColumn(10))
-	ASSERT(query.Error() && query.ErrorMsg())
+	// Closing the database ends the query's results too
+	db.Close()
+	ASSERT(isnull(query.GetColumn(1)))
+	ASSERT(query.Columns(1) == "")
+	ASSERT(!query.Error() && !query.ErrorMsg())
 	
 	del(query)
 	del(db)
