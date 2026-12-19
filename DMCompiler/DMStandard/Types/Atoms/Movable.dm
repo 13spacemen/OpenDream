@@ -36,8 +36,13 @@
 			return FALSE
 
 		// Without a Dir, a move between turfs faces where it goes, and one into or out of anything else faces south
-		if (!Dir && loc != NewLoc)
-			Dir = (isturf(loc) && isturf(NewLoc)) ? get_dir(src, NewLoc) : SOUTH
+		if (!Dir)
+			if (isturf(loc) && isturf(NewLoc))
+				Dir = get_dir(loc, NewLoc)
+				if (!Dir || (Dir & (Dir - 1))) // Straight moves, most of them, are done here
+					Dir = opendream_nearest_dir(loc, NewLoc)
+			else
+				Dir = SOUTH
 		if (Dir)
 			dir = Dir
 
@@ -106,6 +111,17 @@
 				newarea?.Entered(src, oldloc)
 
 			return TRUE
+
+	// Not in BYOND: the one of the 8 directions that is nearest to the way from one turf to another, where get_dir() is
+	// diagonal unless they're in line. It ignores their z-levels. 0 if they only differ in that.
+	proc/opendream_nearest_dir(turf/From, turf/To) as num
+		var/dx = To.x - From.x
+		var/dy = To.y - From.y
+		. = 0
+		if (abs(dx) > abs(dy) * 0.41421356) // tan(22.5)
+			. |= (dx > 0) ? EAST : WEST
+		if (abs(dy) > abs(dx) * 0.41421356)
+			. |= (dy > 0) ? NORTH : SOUTH
 
 	// Not in BYOND: what Move() bumps when NewLoc's Enter() doesn't let it in. Like BYOND, one obstacle chosen by density
 	// alone: a dense NewLoc, else the first dense movable that Enter() asked, else NewLoc itself

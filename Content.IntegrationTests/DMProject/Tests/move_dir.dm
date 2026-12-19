@@ -63,10 +63,23 @@
 		M.Move(locate(4, 3, z), WEST)
 		check(M, WEST, "moved east with Dir WEST")
 
-		// Further than a step
-		M.loc = locate(2, 2, z)
-		M.Move(locate(3, 4, z))
-		check(M, NORTHEAST, "moved 1 east and 2 north")
+		// Further than a step, to the nearest of the 8 directions. Going to another z-level makes no difference.
+		for (var/to_z in list(z, 1))
+			for (var/list/offset in list(list(1, 3, NORTH), list(-1, -3, SOUTH), list(4, 1, EAST), list(-4, -1, WEST), list(2, 2, NORTHEAST), list(1, 2, NORTHEAST), list(-2, 1, NORTHWEST), list(4, -2, SOUTHEAST), list(-4, -3, SOUTHWEST), list(3, 0, EAST)))
+				var/dx = offset[1]
+				var/dy = offset[2]
+				M.loc = locate(dx > 0 ? 1 : 5, dy > 0 ? 1 : 5, z)
+				M.dir = turn(offset[3], 180)
+				M.Move(locate(M.x + dx, M.y + dy, to_z))
+				ASSERT(M.z == to_z)
+				check(M, offset[3], "moved [dx],[dy] from z-level [z] to [to_z]")
+
+		// Straight up or down, it doesn't turn
+		M.loc = center
+		M.dir = NORTHEAST
+		M.Move(locate(3, 3, 1))
+		ASSERT(M.z == 1)
+		check(M, NORTHEAST, "moved to another z-level")
 
 		// Where it already is, only a Dir turns it
 		M.Move(M.loc)
@@ -86,6 +99,9 @@
 		M.Move(box)
 		ASSERT(M.loc == box)
 		check(M, SOUTH, "moved into an obj")
+		M.dir = NORTH
+		M.Move(box)
+		check(M, SOUTH, "moved where it is in an obj")
 		M.dir = NORTH
 		M.Move(center)
 		ASSERT(M.loc == center)
