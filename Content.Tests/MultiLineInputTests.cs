@@ -86,6 +86,15 @@ public sealed class MultiLineInputTests : ContentUnitTest {
     }
 
     [Test]
+    public void PastedLineBreaks() {
+        var input = CreateInput("code");
+
+        input.SetProperty("text", "", manualWinset: true);
+        ((TextEdit)input.UIElement.Children.Single()).InsertAtCursor("first\r\nsecond\r\n");
+        Assert.That(GetText(input), Is.EqualTo("first\nsecond\n"));
+    }
+
+    [Test]
     public void SingleLineByDefault() {
         Assert.That(CreateInput("line").UIElement, Is.InstanceOf<LineEdit>());
     }
