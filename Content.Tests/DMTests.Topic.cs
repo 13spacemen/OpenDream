@@ -10,7 +10,7 @@ namespace Content.Tests;
 public sealed partial class DMTests {
     /// <summary>
     /// client.Topic()'s href_list is params2list(href). The values were decoded twice and cut at an encoded ';' or '&amp;',
-    /// so vgstation13's canvases lost what was painted on them.
+    /// so vgstation13's canvases could only be painted on once.
     /// </summary>
     [Test]
     public void TopicHrefList() {
