@@ -71,6 +71,7 @@ public sealed class OutputTextTests : ContentUnitTest {
                                  .notice					{color: #000099;}
                                  .warning				{color: #ff0000;	font-style: italic;}
                                  .siliconsay				{font-family: 'Courier New', Courier, monospace;}
+                                 .huge					{font-size: 10000%;}
                                  /* If you're adding a new class here, add it to browserOutput.css too! */
                                  ;
                                  """;
@@ -149,11 +150,29 @@ public sealed class OutputTextTests : ContentUnitTest {
         Assert.That(Width("<font size=4>Administrator</font>"), Is.GreaterThan(normal));
         Assert.That(Width("<b>Administrator</b>"), Is.GreaterThan(normal));
         Assert.That(Width("<font color='red'>Administrator</font>"), Is.EqualTo(normal));
+    }
 
-        static float Width(string html) {
-            var label = Output(html);
-            label.Measure(new Vector2(1000, 1000));
-            return label.DesiredSize.X;
-        }
+    /// <summary>Text from players can have any size in it, and letters that are too large for the engine's font textures make it throw</summary>
+    [Test]
+    public void SizesAreLimited() {
+        var largest = Width("<font size=7>W</font>");
+
+        Assert.That(Width("<font size=20>W</font>"), Is.EqualTo(largest));
+        Assert.That(Width("<font size=+9>W</font>"), Is.EqualTo(largest));
+        Assert.That(Width("<font size=99999999999>W</font>"), Is.EqualTo(largest));
+        Assert.That(Width("<font size=7><font size=7><big>W</big></font></font>"), Is.EqualTo(largest));
+
+        // Sizes in CSS aren't used
+        var normal = Width("W");
+        Assert.That(Width("<span style='font-size: 10000px'>W</span>"), Is.EqualTo(normal));
+        Assert.That(Width("<span style='font: 10000px sans-serif'>W</span>"), Is.EqualTo(normal));
+        Assert.That(Width("<font style='font-size: 10000%'>W</font>"), Is.EqualTo(normal));
+        Assert.That(Width("<span class='huge'>W</span>"), Is.EqualTo(normal));
+    }
+
+    private static float Width(string html) {
+        var label = Output(html);
+        label.Measure(new Vector2(1000, 1000));
+        return label.DesiredSize.X;
     }
 }

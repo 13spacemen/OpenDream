@@ -19,6 +19,9 @@ public sealed partial class TagFont : IMarkupTagHandler {
 
     public string Name => "font"; // Overrides RobustToolbox's font tag
 
+    /// <summary>The largest size in HTML. Much larger letters don't fit in the engine's font textures, and players can write this tag.</summary>
+    private const int MaxSize = 7;
+
     public void PushDrawContext(MarkupNode node, MarkupDrawingContext context) {
         var font = CreateFont(context.Font, node, _resourceCache, _prototypeManager);
 
@@ -56,9 +59,9 @@ public sealed partial class TagFont : IMarkupTagHandler {
         }
 
         if (node.Attributes.TryGetValue("size", out var sizeParameter))
-            size = (int)(sizeParameter.LongValue ?? size);
+            size = (int)Math.Clamp(sizeParameter.LongValue ?? size, 1, MaxSize);
 
-        size = Math.Max(size, 1);
+        size = Math.Clamp(size, 1, MaxSize);
 
         var fontResource = node.Value.StringValue is { } path
             ? cache.GetResource<FontResource>(path)
