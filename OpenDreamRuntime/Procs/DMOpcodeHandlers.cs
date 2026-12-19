@@ -2420,6 +2420,14 @@ namespace OpenDreamRuntime.Procs {
                     if (IsLocateMatch(item, ancestor))
                         return item;
                 }
+
+                if (turfContents.Reaching != null) {
+                    foreach (var movable in turfContents.Reaching) {
+                        var item = new DreamValue(movable);
+                        if (IsLocateMatch(item, ancestor))
+                            return item;
+                    }
+                }
             } else if (list.GetType() == typeof(DreamList)) {
                 foreach (var item in list.ElementsSpan) {
                     if (IsLocateMatch(item, ancestor))

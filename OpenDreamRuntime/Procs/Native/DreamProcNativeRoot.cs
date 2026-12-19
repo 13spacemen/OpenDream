@@ -1973,6 +1973,42 @@ internal static class DreamProcNativeRoot {
         return new DreamValue((light.X + light.Y + light.Z) / 3);
     }
 
+    /// <summary>
+    /// Not a BYOND proc: /atom/movable/Move() uses this to tell when a move involves something that covers several turfs.
+    /// See <see cref="DreamBounds.PlanMultiTileMove"/> for what it returns.
+    /// </summary>
+    [DreamProc("opendream_multi_tile_move")]
+    [DreamProcParameter("Mover", Type = DreamValueTypeFlag.DreamObject)]
+    [DreamProcParameter("NewLoc", Type = DreamValueTypeFlag.DreamObject)]
+    public static DreamValue NativeProc_opendream_multi_tile_move(NativeProc.Bundle bundle, DreamObject? src, DreamObject? usr) {
+        if (!bundle.GetArgument(0, "Mover").TryGetValueAsDreamObject<DreamObjectMovable>(out var mover) ||
+            !bundle.GetArgument(1, "NewLoc").TryGetValueAsDreamObject<DreamObjectAtom>(out var newLoc))
+            return DreamValue.Null;
+
+        var plan = DreamBounds.PlanMultiTileMove(bundle.ObjectTree, bundle.MapManager, mover, newLoc);
+        return plan != null ? new DreamValue(plan) : DreamValue.Null;
+    }
+
+    /// <summary>
+    /// Not a BYOND proc: the movables that a movable touches with its loc at To but not with it at From, for
+    /// /atom/movable/Move(). With NotAskedByEnter, only those that turf.Enter() leaves to it.
+    /// </summary>
+    [DreamProc("opendream_newly_touched")]
+    [DreamProcParameter("Mover", Type = DreamValueTypeFlag.DreamObject)]
+    [DreamProcParameter("From", Type = DreamValueTypeFlag.DreamObject)]
+    [DreamProcParameter("To", Type = DreamValueTypeFlag.DreamObject)]
+    [DreamProcParameter("NotAskedByEnter", Type = DreamValueTypeFlag.Float, DefaultValue = 0)]
+    public static DreamValue NativeProc_opendream_newly_touched(NativeProc.Bundle bundle, DreamObject? src, DreamObject? usr) {
+        if (!bundle.GetArgument(0, "Mover").TryGetValueAsDreamObject<DreamObjectMovable>(out var mover))
+            return DreamValue.Null;
+
+        bundle.GetArgument(1, "From").TryGetValueAsDreamObject<DreamObjectAtom>(out var from);
+        bundle.GetArgument(2, "To").TryGetValueAsDreamObject<DreamObjectAtom>(out var to);
+        var exceptSingleTile = bundle.GetArgument(3, "NotAskedByEnter").IsTruthy() && bundle.DreamManager.WorldInstance.LegacyMovement;
+
+        return new DreamValue(DreamBounds.GetNewlyTouched(bundle.ObjectTree, bundle.MapManager, mover, from, to, exceptSingleTile));
+    }
+
     [DreamProc("orange")]
     [DreamProcParameter("Dist", Type = DreamValueTypeFlag.Float, DefaultValue = 5)]
     [DreamProcParameter("Center", Type = DreamValueTypeFlag.DreamObject)]

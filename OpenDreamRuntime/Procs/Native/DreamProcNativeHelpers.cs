@@ -201,7 +201,8 @@ internal static partial class DreamProcNativeHelpers {
         opaque = appearance.Opacity;
         luminosity = appearance.Luminosity;
 
-        // Only what's directly on the turf blocks sight or gives light, not what's inside it
+        // Only what's directly on the turf blocks sight or gives light, not what's inside it, nor what covers it from
+        // another turf
         foreach (var movable in cell.Movables) {
             appearance = atomManager.MustGetAppearance(movable);
 
@@ -252,6 +253,7 @@ internal static partial class DreamProcNativeHelpers {
 
     public static DreamList HandleRange(DreamObjectAtom center, ViewRange range, bool includeCenter) {
         HashSet<DreamObjectArea> seenAreas = [];
+        HashSet<DreamObjectMovable>? seenMultiTile = null;
         DreamList rangeList = center.ObjectDefinition.ObjectTree.CreateList(range.Height * range.Width);
 
         var atomManager = center.ObjectDefinition.AtomManager;
@@ -259,6 +261,10 @@ internal static partial class DreamProcNativeHelpers {
         void AddToList(DreamValue value) {
             // The atom's own appearance, rather than the copy its appearance var would make
             if(value.TryGetValueAsDreamObject<DreamObjectAtom>(out var atomValue) && atomManager.MustGetAppearance(atomValue).Invisibility >= 101)
+                return;
+            // A movable is in the contents of every turf it covers, but only in range once
+            if(atomValue is DreamObjectMovable {Reach: not null} multiTile &&
+               ((multiTile == center && !includeCenter) || !(seenMultiTile ??= []).Add(multiTile)))
                 return;
 
             rangeList.Add(value);
@@ -400,6 +406,20 @@ internal static partial class DreamProcNativeHelpers {
         var includeCenterTile = !excludeCenter || center is not DreamObjectTurf;
         DreamObjectArea? lastArea = null;
         List<DreamObjectArea>? seenAreas = null;
+        HashSet<DreamObjectMovable>? seenMultiTile = null;
+
+        void AddMovables(List<DreamObjectMovable> movables) {
+            foreach (var movable in movables) {
+                if (excludeCenter && movable == center)
+                    continue;
+                if (!CanSeeInvisibility(atomManager, movable, seeInvisible))
+                    continue;
+                if (movable.Reach != null && !(seenMultiTile ??= new()).Add(movable)) // Seen on another turf it covers
+                    continue;
+
+                view.Add(new(movable));
+            }
+        }
 
         foreach (var tile in MakeViewSpiral(tiles, includeCenterTile)) {
             if (tile == null || !(seesEverything || tile.IsVisible))
@@ -422,14 +442,9 @@ internal static partial class DreamProcNativeHelpers {
                 }
             }
 
-            foreach (var movable in cell.Movables) {
-                if (excludeCenter && movable == center)
-                    continue;
-                if (!CanSeeInvisibility(atomManager, movable, seeInvisible))
-                    continue;
-
-                view.Add(new(movable));
-            }
+            AddMovables(cell.Movables);
+            if (cell.Reaching != null)
+                AddMovables(cell.Reaching);
         }
 
         ReturnViewData(tiles);

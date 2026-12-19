@@ -30,6 +30,12 @@ var/global/list/areas_by_type = list()
 /datum/unit_test/proc/RunTest()
 	throw EXCEPTION("You must override RunTest()")
 
+// CI runs these tests in both movement modes: Move() and Enter() share the work differently in this one
+#ifdef TILE_MOVEMENT
+/world
+	movement_mode = TILE_MOVEMENT_MODE
+#endif
+
 /world/New()
 	// prepare areas
 	for(var/area_subtype in typesof(/area) - /area)

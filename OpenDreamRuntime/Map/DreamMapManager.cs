@@ -593,7 +593,23 @@ public interface IDreamMapManager {
         }
 
         public readonly DreamObjectTurf Turf;
+
+        /// <summary>The movables whose loc is this turf</summary>
         public readonly List<DreamObjectMovable> Movables = new();
+
+        /// <summary>
+        /// The movables on other turfs whose bounds reach onto this one, or null if there never were any. Like BYOND, the
+        /// turf's contents have them too, after <see cref="Movables"/>.
+        /// </summary>
+        public List<DreamObjectMovable>? Reaching;
+
+        /// <summary>
+        /// How many of <see cref="Movables"/> don't cover exactly this turf
+        /// </summary>
+        public int MultiTileMovables;
+
+        /// <summary>Whether anything on this turf, or reaching onto it, covers other turfs too</summary>
+        public bool HasMultiTile => MultiTileMovables > 0 || Reaching is { Count: > 0 };
 
         private DreamObjectArea _area;
 

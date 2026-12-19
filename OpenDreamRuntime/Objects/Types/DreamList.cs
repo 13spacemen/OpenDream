@@ -197,6 +197,8 @@ public class DreamList : DreamObject, IDreamList {
     /// </summary>
     /// <returns>The amount of elements copied</returns>
     public int RentElementsCopy(out DreamValue[] buffer) {
+        if (this is TurfContentsList turfContents)
+            return turfContents.RentMovablesCopy(out buffer);
         if (GetType() != typeof(DreamList)) // Special lists enumerate something other than _elements
             return ListSnapshot.RentCopy(Enumerate(), 16, out buffer);
 
@@ -1815,13 +1817,38 @@ public sealed class TurfContentsList(DreamObjectDefinition listDef, DreamObjectT
     /// </summary>
     public List<DreamObjectMovable> Movables => Cell.Movables;
 
+    /// <summary>
+    /// The movables on other turfs that cover this one too. They're in the contents as well, after <see cref="Movables"/>.
+    /// </summary>
+    public List<DreamObjectMovable>? Reaching => Cell.Reaching;
+
+    /// <summary>
+    /// What <see cref="DreamList.RentElementsCopy"/> does, without the cost of <see cref="Enumerate"/>: every Move() loops
+    /// over turf contents several times
+    /// </summary>
+    public int RentMovablesCopy(out DreamValue[] buffer) {
+        var cell = Cell;
+        var count = 0;
+
+        buffer = System.Buffers.ArrayPool<DreamValue>.Shared.Rent(GetLength());
+        foreach (var movable in cell.Movables)
+            buffer[count++] = new(movable);
+
+        if (cell.Reaching != null) {
+            foreach (var movable in cell.Reaching)
+                buffer[count++] = new(movable);
+        }
+
+        return count;
+    }
+
     public override DreamValue GetElement(DreamValue key) {
         if (!key.TryGetValueAsInteger(out var index))
             throw new DMException($"Invalid index into turf contents list: {key}");
-        if (index < 1 || index > Cell.Movables.Count)
+        if (index < 1 || index > GetLength())
             throw new DMException($"Out of bounds index on turf contents list: {index}");
 
-        var value = Cell.Movables[index - 1];
+        var value = (index <= Cell.Movables.Count) ? Cell.Movables[index - 1] : Cell.Reaching![index - Cell.Movables.Count - 1];
         value.IncRef();
         return new DreamValue(value);
     }
@@ -1833,6 +1860,11 @@ public sealed class TurfContentsList(DreamObjectDefinition listDef, DreamObjectT
     public override IEnumerable<DreamValue> Enumerate() {
         foreach (var movable in Cell.Movables)
             yield return new(movable);
+
+        if (Cell.Reaching != null) {
+            foreach (var movable in Cell.Reaching)
+                yield return new(movable);
+        }
     }
 
     public override void Set(DreamValue key, DreamValue value, bool allowGrowth = false) {
@@ -1856,7 +1888,7 @@ public sealed class TurfContentsList(DreamObjectDefinition listDef, DreamObjectT
     }
 
     public override int GetLength() {
-        return Cell.Movables.Count;
+        return Cell.Movables.Count + (Cell.Reaching?.Count ?? 0);
     }
 
     public override int FindIndex(DreamValue value, int start = 1, int end = 0) {
@@ -1867,7 +1899,7 @@ public sealed class TurfContentsList(DreamObjectDefinition listDef, DreamObjectT
         if (!value.TryGetValueAsDreamObject<DreamObjectMovable>(out var dreamObject))
             return false;
 
-        return dreamObject.Loc == turf;
+        return dreamObject.Loc == turf || Cell.Reaching?.Contains(dreamObject) is true;
     }
 }
 
@@ -1887,14 +1919,14 @@ public sealed class AreaContentsList(DreamObjectDefinition listDef, DreamObjectA
             }
 
             index -= 1;
-            int contentsLength = turf.Contents.GetLength();
+            var movables = turf.Contents.Movables; // Only those whose loc is the turf, so nothing is in here twice
 
-            if (index <= contentsLength) { // The index references one of the turf's contents
-                var contentsItem = turf.Contents.GetElement(new(index));
-                return contentsItem;
+            if (index <= movables.Count) { // The index references one of the turf's contents
+                movables[index - 1].IncRef();
+                return new(movables[index - 1]);
             }
 
-            index -= contentsLength;
+            index -= movables.Count;
         }
 
         throw new DMException($"Out of bounds index on turf contents list: {key}");
@@ -1908,8 +1940,8 @@ public sealed class AreaContentsList(DreamObjectDefinition listDef, DreamObjectA
         foreach (var turf in area.Turfs) {
             yield return new(turf);
 
-            foreach (var content in turf.Contents.Enumerate())
-                yield return content;
+            foreach (var movable in turf.Contents.Movables)
+                yield return new(movable);
         }
     }
 
@@ -1940,7 +1972,7 @@ public sealed class AreaContentsList(DreamObjectDefinition listDef, DreamObjectA
         int length = area.Turfs.Count;
 
         foreach (var turf in area.Turfs)
-            length += turf.Contents.GetLength();
+            length += turf.Contents.Movables.Count;
 
         return length;
     }

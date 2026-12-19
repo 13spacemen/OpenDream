@@ -10,13 +10,17 @@
 	var/list/vis_contents = null
 	var/vis_flags = 0
 
+	// Not in BYOND: the contents that Enter() asks with Cross(). Those that don't cover this turf alone are left to
+	// /atom/movable/Move(), and outside of LEGACY_MOVEMENT_MODE they all are.
+	var/tmp/list/opendream_enter_contents = null as opendream_readonly|opendream_nocompiletimeset
+
 	Enter(atom/movable/O, atom/oldloc)
 		if (!..())
 			return FALSE
 		if (!src.Cross(O))
 			return FALSE
 		
-		for (var/atom/content in src.contents)
+		for (var/atom/content in src.opendream_enter_contents)
 			if (!content.Cross(O))
 				return FALSE
 

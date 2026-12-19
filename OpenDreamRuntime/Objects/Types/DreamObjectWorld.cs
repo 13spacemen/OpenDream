@@ -26,6 +26,12 @@ public sealed partial class DreamObjectWorld : DreamObject {
     public float Cpu { get; set; }
     public readonly int IconSize;
 
+    /// <summary>
+    /// Whether world.movement_mode is LEGACY_MOVEMENT_MODE. Everything moves by the tile in the others too, but there it's
+    /// Move() that asks a turf's contents, rather than the turf's Enter().
+    /// </summary>
+    public readonly bool LegacyMovement;
+
     [Dependency] private IBaseServer _server = default!;
     [Dependency] private IGameTiming _gameTiming = default!;
     [Dependency] private INetManager _netManager = default!;
@@ -99,6 +105,8 @@ public sealed partial class DreamObjectWorld : DreamObject {
             _sawmill.Warning("world.icon_size did not contain a valid value. A default of 32 is being used.");
             IconSize = 32;
         }
+
+        LegacyMovement = !objectDefinition.Variables["movement_mode"].IsTruthy();
 
         DreamValue view = objectDefinition.Variables["view"];
         if (view.TryGetValueAsString(out var viewString)) {
