@@ -10,8 +10,6 @@ using Robust.Client.GameObjects;
 using Robust.Client.Graphics;
 using Robust.Client.Input;
 using Robust.Client.UserInterface;
-using Robust.Shared;
-using Robust.Shared.Configuration;
 using Robust.Shared.Input;
 using Robust.Shared.Input.Binding;
 using Robust.Shared.Map;
@@ -25,7 +23,6 @@ internal sealed partial class MouseInputSystem : SharedMouseInputSystem {
     [Dependency] private IOverlayManager _overlayManager = default!;
     [Dependency] private IEntityManager _entityManager = default!;
     [Dependency] private MapSystem _mapSystem = default!;
-    [Dependency] private IConfigurationManager _configurationManager = default!;
     [Dependency] private IDreamInterfaceManager _dreamInterfaceManager = default!;
     [Dependency] private ClientAppearanceSystem _appearanceSystem = default!;
     [Dependency] private IClyde _clyde = default!;
@@ -162,22 +159,16 @@ internal sealed partial class MouseInputSystem : SharedMouseInputSystem {
 
     public (ClientObjectReference Atom, Vector2i IconPosition, bool IsScreen)? GetAtomUnderMouse(ScalingViewport viewport, Vector2 relativePos, ScreenCoordinates globalPos) {
         _dreamViewOverlay ??= _overlayManager.GetOverlay<DreamViewOverlay>();
-        if(_dreamViewOverlay.MouseMap == null)
-            return null;
-
         var viewportBox = viewport.GetDrawBox();
         if (!viewportBox.Contains((int)relativePos.X, (int)relativePos.Y))
             return null; // Was outside of the viewport
 
         var mapCoords = viewport.ScreenToMap(globalPos.Position);
         var mousePos = (relativePos - viewportBox.TopLeft) / viewportBox.Size * viewport.ViewportSize;
-        if (mousePos.X >= _dreamViewOverlay.MouseMap.Size.X || mousePos.Y >= _dreamViewOverlay.MouseMap.Size.Y)
+        if (mousePos.X >= viewport.ViewportSize.X || mousePos.Y >= viewport.ViewportSize.Y)
             return null;
 
-        if(_configurationManager.GetCVar(CVars.DisplayCompat))
-            return null; //Compat mode causes crashes with RT's GetPixel because OpenGL ES doesn't support GetTexImage()
-        var lookupColor = _dreamViewOverlay.MouseMap.GetPixel((int)mousePos.X, (int)mousePos.Y);
-        var underMouse = _dreamViewOverlay.MouseMapLookup.GetValueOrDefault(lookupColor);
+        var underMouse = _dreamViewOverlay.FindSpriteAt(mousePos);
         if (underMouse == null)
             return null;
 

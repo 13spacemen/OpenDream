@@ -98,6 +98,7 @@ internal sealed class DreamPlane(IRenderTexture mainRenderTarget) : IDisposable 
 
                 if (sprite.HasRenderSource && overlay.RenderSourceLookup.TryGetValue(sprite.RenderSource!, out var renderSourceTexture)) {
                     sprite.TextureOverride = renderSourceTexture.Texture;
+                    sprite.OverrideLayers = overlay.RenderSourceLayers.GetValueOrDefault(sprite.RenderSource!);
                 }
 
                 overlay.DrawIcon(handle, size, sprite, positionOffset, project3D: true);
@@ -109,9 +110,10 @@ internal sealed class DreamPlane(IRenderTexture mainRenderTarget) : IDisposable 
     }
 
     /// <summary>
-    /// Draws this plane's mouse map onto the current render target
+    /// Draws what can be clicked on this plane onto the current render target, each sprite in its own color, or puts it on
+    /// the click map (DreamViewOverlay.Clicks.cs)
     /// </summary>
-    public void DrawMouseMap(DrawingHandleWorld handle, DreamViewOverlay overlay, Vector2i renderTargetSize, Box2 worldAABB) {
+    public void DrawClickable(DrawingHandleWorld handle, DreamViewOverlay overlay, Vector2i renderTargetSize, Box2 worldAABB) {
         if (Master?.MouseOpacity == MouseOpacity.Transparent || !Enabled)
             return;
 
@@ -121,7 +123,7 @@ internal sealed class DreamPlane(IRenderTexture mainRenderTarget) : IDisposable 
             if (sprite.MouseOpacity == MouseOpacity.Transparent || sprite.ShouldPassMouse)
                 continue;
 
-            var texture = sprite.MainIcon?.LastRenderedTexture;
+            var texture = sprite.DrawnTexture;
             if (texture == null)
                 continue;
 
@@ -133,20 +135,12 @@ internal sealed class DreamPlane(IRenderTexture mainRenderTarget) : IDisposable 
 
             var posOffset = -worldAABB.BottomLeft + sprite.RenderPosOffset;
 
-            var pos = (sprite.Position + posOffset) * overlay.IconSize;
-            if (sprite.MainIcon != null)
-                pos += sprite.MainIcon.TextureRenderOffset;
+            var pos = (sprite.Position + posOffset) * overlay.IconSize + sprite.DrawnOffset;
 
-            int hash = sprite.GetHashCode();
-            var colorR = (byte)(hash & 0xFF);
-            var colorG = (byte)((hash >> 8) & 0xFF);
-            var colorB = (byte)((hash >> 16) & 0xFF);
-            Color targetColor = new Color(colorR, colorG, colorB); //TODO - this could result in mis-clicks due to hash-collision since we ditch a whole byte.
-            overlay.MouseMapLookup[targetColor] = sprite;
             overlay.DrawFogBehind(handle, renderTargetSize, sprite);
             overlay.DrawSpriteQuad(handle, texture, textureSize,
                 DreamViewOverlay.CalculateDrawingMatrix(sprite.TransformToApply, pos, textureSize, renderTargetSize),
-                targetColor, sprite, renderTargetSize, overlay.GetMouseMapShader(sprite), project3D: true);
+                overlay.GetClickColor(sprite), sprite, renderTargetSize, overlay.GetMouseMapShader(sprite), project3D: true);
         }
 
         overlay.EndGround3D(handle, renderTargetSize);

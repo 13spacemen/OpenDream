@@ -1,5 +1,6 @@
 ﻿using OpenDreamClient.Audio;
 using OpenDreamClient.Interface;
+using OpenDreamClient.Rendering;
 using OpenDreamClient.Rendering.Particles;
 using OpenDreamClient.Replays;
 using OpenDreamClient.Resources;
@@ -15,5 +16,6 @@ public static class ClientContentIoC {
         IoCManager.Register<IDreamSoundEngine, DreamSoundEngine>();
         IoCManager.Register<ParticlesManager>(); //TODO remove when particles RT PR is merged
         IoCManager.Register<DreamReplayManager>();
+        IoCManager.Register<TextureMasks>();
     }
 }

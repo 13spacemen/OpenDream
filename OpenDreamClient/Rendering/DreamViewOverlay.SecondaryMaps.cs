@@ -89,6 +89,7 @@ internal sealed partial class DreamViewOverlay {
 
         // Filters are cleaned up by the default map's overlay, which sees what this one used
         RenderSourceLookup.Clear();
+        RenderSourceLayers.Clear();
         _mapTextTextures.EndFrame();
         _renderTargetPool.HandleEndOfFrame();
         while (_rendererMetaDataToReturn.Count > 0)
@@ -162,7 +163,6 @@ internal sealed partial class DreamViewOverlay {
         _baseRenderTarget = null;
         _mouseMapRenderTarget?.Dispose();
         _mouseMapRenderTarget = null;
-        MouseMapLookup.Clear();
     }
 
     /// <summary>

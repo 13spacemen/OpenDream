@@ -106,6 +106,9 @@ internal sealed partial class DreamResourceManager : IDreamResourceManager {
     /// and doesn't know what this one was still sending.
     /// </summary>
     private void ForgetResources() {
+        foreach (var resource in _resourceCache.Values)
+            resource.OnForgotten();
+
         _resourceCache.Clear();
         _loadingResources.Clear();
         _resourcePathToIdCache.Clear();
@@ -142,8 +145,8 @@ internal sealed partial class DreamResourceManager : IDreamResourceManager {
 
     public void ReloadIcon3Ds() {
         foreach (var icon3DId in _icon3DIds.Values) {
-            if (icon3DId != 0)
-                _resourceCache.Remove(icon3DId);
+            if (icon3DId != 0 && _resourceCache.Remove(icon3DId, out var resource))
+                resource.OnForgotten();
         }
 
         _icon3DIds.Clear();

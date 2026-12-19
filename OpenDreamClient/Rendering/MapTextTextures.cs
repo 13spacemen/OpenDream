@@ -35,6 +35,7 @@ public sealed class MapTextTextures(MapTextRenderer renderer, RenderTargetPool r
 
     private sealed class Entry(IRenderTexture texture) {
         public readonly IRenderTexture Texture = texture;
+        public readonly TextureLayers Layers = TextureLayers.Unknown();
         public int LastUsedFrame;
     }
 
@@ -50,7 +51,8 @@ public sealed class MapTextTextures(MapTextRenderer renderer, RenderTargetPool r
     }
 
     /// <summary>The maptext drawn in a box of the given size, drawing it if it wasn't already</summary>
-    public Texture GetTexture(DrawingHandleWorld handle, string maptext, Vector2i size, MapTextDefaults defaults) {
+    /// <param name="layers">Remembers which of the texture's pixels show</param>
+    public Texture GetTexture(DrawingHandleWorld handle, string maptext, Vector2i size, MapTextDefaults defaults, out TextureLayers layers) {
         var key = new Key(maptext, size, defaults);
         if (!_textures.TryGetValue(key, out var entry)) {
             entry = new Entry(Draw(handle, maptext, size, defaults));
@@ -58,6 +60,7 @@ public sealed class MapTextTextures(MapTextRenderer renderer, RenderTargetPool r
         }
 
         entry.LastUsedFrame = _frame;
+        layers = entry.Layers;
         return entry.Texture.Texture;
     }
 

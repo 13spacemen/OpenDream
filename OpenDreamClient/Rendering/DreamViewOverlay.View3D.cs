@@ -2005,6 +2005,11 @@ internal sealed partial class DreamViewOverlay {
         if (_drawScale != 1)
             drawMatrix *= Matrix3x2.CreateScale(_drawScale);
 
+        if (_fillingClickMap) {
+            AddClickable(texture, size, drawMatrix, color, shader);
+            return;
+        }
+
         handle.UseShader(shader);
         handle.SetTransform(drawMatrix);
         handle.DrawTextureRect(texture, Box2.FromDimensions(Vector2.Zero, size), color);
@@ -3419,6 +3424,11 @@ internal sealed partial class DreamViewOverlay {
             projected[i] = MapToRenderTarget(point, renderTargetSize) * _drawScale;
         }
 
+        if (_fillingClickMap) {
+            AddClickable(source, projected, uvs, colors[0], shader);
+            return;
+        }
+
         if (_view3DVertices.Count > 0 &&
             (_view3DBatchTexture != source || _view3DBatchShader != shader || _view3DVertices.Count >= View3DMaxBatchVertices))
             FlushView3D(handle);
@@ -3454,7 +3464,7 @@ internal sealed partial class DreamViewOverlay {
     /// <summary>
     /// The texture DrawPrimitives() can draw, and the texture coordinates of this texture within it
     /// </summary>
-    private static Texture GetSourceTexture(Texture texture, out Box2 uv) {
+    public static Texture GetSourceTexture(Texture texture, out Box2 uv) {
         if (texture is AtlasTexture atlas) {
             var sourceSize = atlas.SourceTexture.Size;
             float width = sourceSize.X, height = sourceSize.Y;
