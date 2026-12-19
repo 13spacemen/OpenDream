@@ -14,7 +14,14 @@ public sealed class DreamObjectImage : DreamObject {
     private readonly DreamList _visContents;
     private readonly DreamList _filters;
     public readonly bool IsMutableAppearance;
+
+    /// <summary>
+    /// A /mutable_appearance's own vars. Its overlays and underlays vars are lists apart from this,
+    /// so use <see cref="UpdateMutableAppearance"/> where those matter too.
+    /// </summary>
     public MutableAppearance? MutableAppearance;
+
+    private bool _convertingLists;
 
     /// <summary>
     /// All the args in /image/New() after "icon" and "loc", in their correct order
@@ -82,6 +89,102 @@ public sealed class DreamObjectImage : DreamObject {
 
         AtomManager.SetAtomAppearance(this, mutableAppearance);
         mutableAppearance.Dispose();
+        TakeListsFromAppearance();
+    }
+
+    /// <summary>
+    /// Gives <see cref="MutableAppearance"/> the overlays and underlays that are on a /mutable_appearance's lists now.
+    /// </summary>
+    /// <remarks>
+    /// BYOND does this whenever the mutable appearance is used as an appearance, not when something is put on the lists:
+    /// an image changed in between shows the change. From then on the lists hold appearances, and it no longer does.
+    /// </remarks>
+    public MutableAppearance UpdateMutableAppearance() {
+        if (Deleted)
+            return MutableAppearance!;
+
+        _convertingLists = true;
+        try {
+            MutableAppearance!.Overlays.Clear();
+            MutableAppearance.Underlays.Clear();
+            ConvertList(ref _overlays, MutableAppearance.Overlays);
+            ConvertList(ref _underlays, MutableAppearance.Underlays);
+        } finally {
+            _convertingLists = false;
+        }
+
+        return MutableAppearance;
+    }
+
+    private void ConvertList(ref DreamList list, List<ImmutableAppearance> appearances) {
+        if (list.GetLength() == 0)
+            return;
+
+        var converted = ObjectTree.CreateList(list.GetLength());
+        foreach (var value in list.Enumerate()) {
+            if (CreateOverlay(value) is not { } overlay) // BYOND leaves out what can't be an overlay
+                continue;
+
+            appearances.Add(AppearanceSystem!.AddAppearance(overlay));
+            converted.Add(new(overlay));
+        }
+
+        // A new list, because code that still has the old one no longer changes this with it
+        ReplaceList(ref list, converted);
+    }
+
+    private MutableAppearance? CreateOverlay(DreamValue value) {
+        // Not itself, nor one that this is an overlay of
+        if (value.IsNull || value.RefEqualsObject(this) || value.TryGetValueAsDreamObject<DreamObjectImage>(out var image) && image._convertingLists)
+            return null;
+
+        return DreamOverlaysList.CreateOverlayAppearance(AtomManager, value, MutableAppearance!.Icon);
+    }
+
+    /// <summary>
+    /// Fills a /mutable_appearance's overlays and underlays lists after <see cref="MutableAppearance"/> was set to a whole appearance
+    /// </summary>
+    private void TakeListsFromAppearance() {
+        if (!IsMutableAppearance)
+            return;
+
+        TakeList(ref _overlays, MutableAppearance!.Overlays);
+        TakeList(ref _underlays, MutableAppearance.Underlays);
+    }
+
+    private void TakeList(ref DreamList list, List<ImmutableAppearance> appearances) {
+        if (appearances.Count == 0 && list.GetLength() == 0)
+            return;
+
+        var taken = ObjectTree.CreateList(appearances.Count);
+        foreach (var appearance in appearances)
+            taken.Add(new(appearance.ToMutable()));
+
+        ReplaceList(ref list, taken);
+    }
+
+    /// <summary>
+    /// Sets the overlays or underlays var of a /mutable_appearance, which are normal lists and not the special DreamOverlaysList.<br/>
+    /// A list is copied. Anything else becomes the only overlay, or leaves none if it can't be one.
+    /// </summary>
+    private void SetMutableAppearanceList(ref DreamList list, DreamValue value) {
+        if (value.TryGetValueAsDreamList(out var valueList)) {
+            ReplaceList(ref list, (DreamList)valueList.CreateCopy());
+            return;
+        }
+
+        var newList = ObjectTree.CreateList();
+        if (CreateOverlay(value) is { } overlay)
+            newList.Add(new(overlay));
+
+        ReplaceList(ref list, newList);
+    }
+
+    private static void ReplaceList(ref DreamList list, DreamList newList) {
+        var oldList = list;
+
+        list = newList;
+        oldList.DecRef();
     }
 
     /// <summary>
@@ -130,7 +233,7 @@ public sealed class DreamObjectImage : DreamObject {
                 // Only those of its vars: an image has no vis_flags, unlike a mutable appearance
                 if (AtomManager.IsValidAppearanceVar(varName) && ObjectDefinition.Variables.ContainsKey(varName)) {
                     if (IsMutableAppearance)
-                        value = AtomManager.GetAppearanceVar(MutableAppearance!, varName);
+                        value = AtomManager.GetAppearanceVar(varName == "appearance" ? UpdateMutableAppearance() : MutableAppearance!, varName);
                     else
                         value = AtomManager.GetAppearanceVar(AtomManager.MustGetAppearance(this), varName);
 
@@ -164,34 +267,17 @@ public sealed class DreamObjectImage : DreamObject {
 
                 AtomManager.SetAtomAppearance(this, newAppearance);
                 newAppearance.Dispose();
+                TakeListsFromAppearance();
                 break;
             case "loc":
                 // An image holds no reference to its loc, as in BYOND, so there is none to release here
                 value.TryGetValueAsDreamObject(out _loc);
                 break;
+            case "overlays" when IsMutableAppearance:
+                SetMutableAppearanceList(ref _overlays, value);
+                break;
             case "overlays": {
                 value.TryGetValueAsDreamList(out var valueList);
-
-                // /mutable_appearance has some special behavior for its overlays and underlays vars
-                // They're normal lists, not the special DreamOverlaysList.
-                // Setting them to a list will create a copy of that list.
-                // Otherwise it attempts to create an appearance and creates a new (normal) list with that appearance
-                if (ObjectDefinition.IsSubtypeOf(ObjectTree.MutableAppearance)) {
-                    if (valueList != null) {
-                        _overlays.DecRef();
-                        _overlays = (DreamList)valueList.CreateCopy();
-                    } else {
-                        var overlay = DreamOverlaysList.CreateOverlayAppearance(AtomManager, value, AtomManager.MustGetAppearance(this).Icon);
-                        if (overlay == null)
-                            return;
-
-                        _overlays.Cut();
-                        _overlays.Add(new(overlay));
-                        overlay.Dispose();
-                    }
-
-                    return;
-                }
 
                 _overlays.Cut();
 
@@ -206,26 +292,11 @@ public sealed class DreamObjectImage : DreamObject {
 
                 break;
             }
+            case "underlays" when IsMutableAppearance:
+                SetMutableAppearanceList(ref _underlays, value);
+                break;
             case "underlays": {
                 value.TryGetValueAsDreamList(out var valueList);
-
-                // See the comment in the overlays setter for info on this
-                if (ObjectDefinition.IsSubtypeOf(ObjectTree.MutableAppearance)) {
-                    if (valueList != null) {
-                        _underlays.DecRef();
-                        _underlays = (DreamList)valueList.CreateCopy();
-                    } else {
-                        var underlay = DreamOverlaysList.CreateOverlayAppearance(AtomManager, value, AtomManager.MustGetAppearance(this).Icon);
-                        if (underlay == null)
-                            return;
-
-                        _underlays.Cut();
-                        _underlays.Add(new(underlay));
-                        underlay.Dispose();
-                    }
-
-                    return;
-                }
 
                 _underlays.Cut();
 
