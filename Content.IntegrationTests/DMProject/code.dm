@@ -38,6 +38,10 @@ var/global/list/areas_by_type = list()
 /mob/with_verb/verb/own_verb()
 	src.name = "used"
 
+/mob/with_verb/verb/say_verb(message as text)
+	set name = "Say"
+	usr.desc = message
+
 /obj/carried/verb/carried_verb()
 	set src in usr
 	src.name = "used"
