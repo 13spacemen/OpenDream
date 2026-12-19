@@ -28,15 +28,21 @@ internal class InfoPanel : Control {
 }
 
 internal sealed class StatPanel : InfoPanel {
+    public const string StyleClassDMFStat = "DMFStat";
+
     private sealed class StatEntry {
-        public readonly RichTextLabel NameLabel = new() { VerticalAlignment = VAlignment.Top };
+        public readonly RichTextLabel NameLabel = new() {
+            VerticalAlignment = VAlignment.Top,
+            StyleClasses = { StyleClassDMFStat }
+        };
 
         /// <summary>The value, after its icon if it's an atom. A click on either clicks the atom.</summary>
         public readonly BoxContainer ValueCell;
 
         private readonly RichTextLabel _valueLabel = new() {
             VerticalAlignment = VAlignment.Top,
-            HorizontalExpand = true
+            HorizontalExpand = true,
+            StyleClasses = { StyleClassDMFStat }
         };
         private readonly StatIcon _valueIcon = new();
         private readonly ControlInfo _owner;
