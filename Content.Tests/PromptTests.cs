@@ -142,6 +142,22 @@ public sealed class PromptTests : ContentUnitTest {
     }
 
     /// <summary>
+    /// Cancelling a verb's argument doesn't run the verb, so leaving the argument out has its own button
+    /// </summary>
+    [TestCase("None", DreamValueType.Anything)]
+    [TestCase("Cancel", DreamValueType.Null)]
+    public void NoneIsNotCancel(string button, DreamValueType expected) {
+        var prompt = new ListPrompt("Title", "Message", "", true, ["Zero"], (type, value) => _answers.Add((type, value)));
+
+        prompt.AddNoneButton();
+        Assert.That(Descendants(prompt).OfType<Button>().SelectMany(Descendants).OfType<Label>().Select(label => label.Text),
+            Is.SupersetOf(new[] { "Ok", "Cancel", "None" }));
+
+        typeof(PromptWindow).GetMethod("ButtonClicked", BindingFlags.NonPublic | BindingFlags.Instance)!.Invoke(prompt, [button]);
+        Assert.That(_answers, Is.EqualTo(new[] { (expected, (object?)null) }));
+    }
+
+    /// <summary>
     /// The color prompt had white text on the window's light background, and a box darker than the color in it
     /// </summary>
     [Test]

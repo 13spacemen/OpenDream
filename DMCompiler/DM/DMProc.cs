@@ -23,6 +23,12 @@ internal sealed class DMProc {
         /// <code>var/parameter as mob</code>
         /// </summary>
         public DMComplexValueType? ExplicitValueType = explicitValueType;
+
+        /// <summary>For a parameter, see <see cref="ProcArgumentJson.ListProc"/></summary>
+        public int? ListProc;
+
+        /// <summary>For a parameter, whether it has a default value</summary>
+        public bool HasDefaultValue;
     }
 
     public sealed class LocalConstVariable(string name, int id, DreamPath? type, Constant value)
@@ -75,6 +81,10 @@ internal sealed class DMProc {
 
     /// <summary>The next dereference of this AST node reads its base from a hidden local instead of evaluating it</summary>
     public DereferenceBase? ReusedDereferenceBase;
+
+    /// <summary>The types that a verb's player enters, rather than picks from a list</summary>
+    private const DMValueType EnteredTypes = DMValueType.Text | DMValueType.Num | DMValueType.Message | DMValueType.Color |
+                                             DMValueType.File | DMValueType.CommandText | DMValueType.Sound | DMValueType.Icon;
 
     public string Name => _astDefinition?.Name ?? "<init>";
     public bool IsVerb { get; set; }
@@ -154,6 +164,43 @@ internal sealed class DMProc {
                     ProcessSetStatement(setStatement);
                 }
             }
+        }
+    }
+
+    /// <summary>
+    /// Gives every parameter with a list of possible values, as in <c>mob/M in mob_list</c>, a proc that returns the list.
+    /// The server runs it when a player uses this as a verb. It has the same parameters, as the list can depend on those before it.
+    /// </summary>
+    public void CreateArgumentListProcs() {
+        if (_astDefinition == null)
+            return;
+
+        DMASTDefinitionParameter[]? parameters = null;
+        foreach (var parameter in _astDefinition.Parameters) {
+            if (!_parameters.TryGetValue(parameter.Name, out var variable))
+                continue;
+
+            variable.HasDefaultValue = parameter.Value != null;
+
+            // BYOND ignores the list of an "as text in list(...)" and asks for any text
+            if (parameter.Type is { } type && (type.Type & EnteredTypes) != 0)
+                continue;
+
+            if (parameter.PossibleValues == null) {
+                if (parameter.Type is { Type: DMValueType.Anything or DMValueType.Null })
+                    variable.ListProc = ProcArgumentJson.ViewList;
+                continue;
+            }
+
+            // Without their default values, which would be evaluated, and lists, which would get procs too
+            parameters ??= _astDefinition.Parameters
+                .Select(other => new DMASTDefinitionParameter(other.Location, other.AstPath, null, other.Type, null)).ToArray();
+
+            var location = parameter.PossibleValues.Location;
+            var body = new DMASTProcBlockInner(location, new DMASTProcStatementReturn(location, parameter.PossibleValues));
+            var path = _astDefinition.ObjectPath.AddToPath($"proc/{Name}({parameter.Name})"); // Shown in runtime errors
+            var definition = new DMASTProcDefinition(_astDefinition.Location, path, parameters, body, null);
+            variable.ListProc = _compiler.DMObjectTree.CreateDMProc(_dmObject, definition).Id;
         }
     }
 
@@ -237,9 +284,15 @@ internal sealed class DMProc {
                     }
                 }
 
+                // A verb's player can leave out an argument that has a default value
+                var types = argumentType.Type;
+                if (parameter.HasDefaultValue)
+                    types |= DMValueType.Null;
+
                 arguments.Add(new ProcArgumentJson {
                     Name = parameter.Name,
-                    Type = argumentType.Type
+                    Type = types,
+                    ListProc = parameter.ListProc
                 });
             }
         }

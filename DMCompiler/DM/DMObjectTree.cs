@@ -64,6 +64,7 @@ internal class DMObjectTree(DMCompiler compiler) {
     public DMProc CreateDMProc(DMObject dmObject, DMASTProcDefinition? astDefinition) {
         DMProc dmProc = new DMProc(compiler, _dmProcIdCounter++, dmObject, astDefinition);
         AllProcs.Add(dmProc);
+        dmProc.CreateArgumentListProcs();
 
         return dmProc;
     }

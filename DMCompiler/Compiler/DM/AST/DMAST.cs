@@ -81,6 +81,7 @@ public sealed class DMASTDefinitionParameter(
     DMASTExpression? value,
     DMComplexValueType? type,
     DMASTExpression? possibleValues) : DMASTNode(location) {
+    public readonly DMASTPath AstPath = astPath;
     public DreamPath? ObjectType => _paramDecl.IsList ? DreamPath.List : _paramDecl.TypePath;
     public string Name => _paramDecl.VarName;
     public DMASTExpression? Value = value;

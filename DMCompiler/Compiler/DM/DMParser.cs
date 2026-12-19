@@ -1823,6 +1823,10 @@ namespace DMCompiler.Compiler.DM {
                     value = Expression();
                 }
 
+                // "a = 1 in list(1, 2)" is a default value and what else there is to choose from, not whether 1 is in the list
+                if (value is DMASTExpressionIn valueIn)
+                    (value, possibleValues) = (valueIn.LHS, valueIn.RHS);
+
                 var type = AsComplexTypes();
                 Compiler.DMObjectTree.TryGetDMObject(path.Path, out var dmType);
                 if (type is { Type: not DMValueType.Anything } && (value is null or DMASTConstantNull) && (dmType?.IsSubtypeOf(DreamPath.Datum) ?? false)) {

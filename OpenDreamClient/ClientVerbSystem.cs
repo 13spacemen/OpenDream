@@ -58,6 +58,8 @@ public sealed partial class ClientVerbSystem : VerbSystem {
         SubscribeNetworkEvent<AllVerbsEvent>(OnAllVerbsEvent);
         SubscribeNetworkEvent<RegisterVerbEvent>(OnRegisterVerbEvent);
         SubscribeNetworkEvent<UpdateClientVerbsEvent>(OnUpdateClientVerbsEvent);
+        SubscribeNetworkEvent<VerbChoicesEvent>(OnVerbChoicesEvent);
+        SubscribeNetworkEvent<InvalidVerbArgumentEvent>(OnInvalidVerbArgumentEvent);
 
         Subs.CVar(_configurationManager, OpenDreamCVars.View3DVerbCategory, category => {
             _view3DCategory = category;
@@ -74,6 +76,7 @@ public sealed partial class ClientVerbSystem : VerbSystem {
     public override void Shutdown() {
         _verbs.Clear();
         _clientVerbs = null;
+        _choiceRequests.Clear();
     }
 
     /// <summary>
@@ -87,7 +90,8 @@ public sealed partial class ClientVerbSystem : VerbSystem {
         if (TryRunView3DVerb(verbId))
             return;
 
-        RaiseNetworkEvent(new ExecuteVerbEvent(src, verbId, await PromptVerbArguments(_verbs[verbId], arguments)));
+        if (await PromptVerbArguments(src, verbId, arguments) is { } values) // Null if they cancelled
+            RaiseNetworkEvent(new ExecuteVerbEvent(src, verbId, values));
     }
 
     /// <summary>
@@ -426,37 +430,6 @@ public sealed partial class ClientVerbSystem : VerbSystem {
             ? choices.GroupBy(verb => getName(verb.Src), StringComparer.OrdinalIgnoreCase)
                 .Select(sameName => sameName.MinBy(verb => getDistance(verb.Src))).ToArray()
             : [choices.First()];
-    }
-
-    /// <summary>
-    /// Open prompt windows for the user to enter the arguments to a verb
-    /// </summary>
-    /// <param name="verbInfo">The verb to get arguments for</param>
-    /// <param name="given">The first arguments, which the user already gave</param>
-    /// <returns>The values the user gives</returns>
-    private async Task<object?[]> PromptVerbArguments(VerbInfo verbInfo, IReadOnlyList<object?> given) {
-        var argumentCount = verbInfo.Arguments.Length;
-        var arguments = (argumentCount > 0) ? new object?[argumentCount] : Array.Empty<object?>();
-
-        for (int i = 0; i < argumentCount; i++) {
-            if (i < given.Count) {
-                arguments[i] = given[i];
-                continue;
-            }
-
-            var arg = verbInfo.Arguments[i];
-            var tcs = new TaskCompletionSource<object?>();
-
-            _taskManager.RunOnMainThread(() => {
-                _interfaceManager.Prompt(arg.Types, verbInfo.Name, arg.Name, string.Empty, (_, value) => {
-                    tcs.SetResult(value);
-                });
-            });
-
-            arguments[i] = await tcs.Task; // Wait for this prompt to finish before moving on to the next
-        }
-
-        return arguments;
     }
 
     private void OnAllVerbsEvent(AllVerbsEvent e) {

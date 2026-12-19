@@ -68,6 +68,25 @@ public sealed partial class DummyDreamInterfaceManager : IDreamInterfaceManager 
     public void PromptList(string title, string message, string defaultValue, bool canCancel, string[] values, Action<DreamValueType, object?>? onClose) {
     }
 
+    public void PromptVerbArgument(DreamValueType types, string title, string message, string[]? choices, Action<DreamValueType, object?> onClose) {
+        VerbArgumentPrompted?.Invoke(types, message, choices, onClose);
+    }
+
+    public void ShowCommandProblem(string problem, string? usage, bool inStatusBar) {
+        CommandProblems.Add(problem);
+    }
+
+    public void ClearCommandProblem() {
+    }
+
+    /// <summary>What <see cref="ShowCommandProblem"/> was told, so tests can see it</summary>
+    public List<string> CommandProblems { get; } = new();
+
+    /// <summary>
+    /// Raised with the types, message, choices and answer callback of each verb argument asked for, so tests can see and answer them
+    /// </summary>
+    public event Action<DreamValueType, string, string[]?, Action<DreamValueType, object?>>? VerbArgumentPrompted;
+
     /// <summary>
     /// Raised with each prompt the server asks for, so tests can see and answer them
     /// </summary>

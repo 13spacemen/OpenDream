@@ -101,3 +101,81 @@ var/global/list/areas_by_type = list()
 		TEST.RunTest()
 		del(TEST) //and clean up
 	world.log << "IntegrationTests successful, /world/New() exiting..."
+
+//Used by GameTests.VerbArguments.cs. Each verb writes what it got to its mob's desc.
+var/global/list/args_mobs = list()
+var/global/args_evaluated = ""
+
+/proc/args_set_mobs(...)
+	args_mobs = args.Copy()
+
+/proc/args_describe(value)
+	if(isnull(value)) return "null"
+	if(isnum(value)) return "num [value]"
+	if(istext(value)) return "text [value]"
+	if(ispath(value)) return "path [value]"
+	var/atom/A = value
+	return "[A.type] [A.name]"
+
+/proc/args_list_after(first)
+	args_evaluated += "([args_describe(first)])"
+	return list(first, "other")
+
+/mob/args
+	name = "Tester"
+	var/list/held = list("card one", "card two")
+
+/mob/args/human
+	name = "Human"
+
+/obj/args_thing
+
+/mob/args/proc/held_cards()
+	return held
+
+/mob/args/verb/mob_in_global(mob/M in args_mobs)
+	desc = args_describe(M)
+/mob/args/verb/human_in_global(mob/args/human/M as mob in args_mobs)
+	desc = args_describe(M)
+/mob/args/verb/atom_in_world(atom/A in world)
+	desc = args_describe(A)
+/mob/args/verb/turf_in_world(turf/T in world)
+	desc = args_describe(T)
+/mob/args/verb/movable_in_world(atom/movable/A in world)
+	desc = args_describe(A)
+/mob/args/verb/mob_or_obj(atom/A as mob|obj in args_mobs)
+	desc = args_describe(A)
+/mob/args/verb/untyped_in(A in args_mobs)
+	desc = args_describe(A)
+/mob/args/verb/in_constants(task in list("write", "show it", "delete"))
+	desc = args_describe(task)
+/mob/args/verb/in_one(task in list("only"))
+	desc = args_describe(task)
+/mob/args/verb/in_none(task in list())
+	desc = args_describe(task)
+/mob/args/verb/in_src_proc(card in held_cards())
+	desc = args_describe(card)
+/mob/args/verb/in_src_contents(obj/O in src)
+	desc = args_describe(O)
+/mob/args/verb/nullable(task as null|anything in list("a", "b"))
+	desc = args_describe(task)
+/mob/args/verb/with_default(task = "b" in list("a", "b"))
+	desc = args_describe(task)
+/mob/args/verb/with_null(task as anything in list("explosion", null))
+	desc = args_describe(task)
+/mob/args/verb/in_view(obj/args_thing/O in oview(1))
+	desc = args_describe(O)
+/mob/args/verb/without_list(obj/O as obj)
+	desc = args_describe(O)
+/mob/args/verb/anything_without_list(datum/D as anything)
+	desc = args_describe(D)
+/mob/args/verb/text_in(task as text in list("a", "b"))
+	desc = args_describe(task)
+/mob/args/verb/several(first in list("1", "2"), second in args_list_after(first), third as num)
+	desc = "[args_describe(first)], [args_describe(second)], [args_describe(third)]"
+/mob/args/verb/a_sound(S as sound)
+	desc = args_describe(S)
+/mob/args/verb/optional_sound(sound/S as null|sound)
+	desc = args_describe(S)
+/mob/args/verb/just_text(message as text)
+	desc = args_describe(message)

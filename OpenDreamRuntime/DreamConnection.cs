@@ -748,6 +748,7 @@ public sealed partial class DreamConnection {
 
     public bool TryConvertPromptResponse(DreamValueType type, object? value, out DreamValue converted) {
         bool CanBe(DreamValueType canBeType) => (type == DreamValueType.Anything) || ((type & canBeType) != 0x0);
+        bool anything = (type & ~DreamValueType.Null) == DreamValueType.Anything; // Also "null|anything", which is just Null
 
         if (CanBe(DreamValueType.Null) && value == null) {
             converted = DreamValue.Null;
@@ -761,12 +762,13 @@ public sealed partial class DreamConnection {
         } else if (CanBe(DreamValueType.Color) && value is Color colorVal) {
             converted = new DreamValue(colorVal.ToHexNoAlpha());
             return true;
-        } else if (CanBe(type & DreamValueType.AllAtomTypes) && value is ClientObjectReference clientRef) {
+        } else if (((type & DreamValueType.AllAtomTypes) != 0 || anything) && value is ClientObjectReference clientRef) {
             var atom = _dreamManager.GetFromClientReference(this, clientRef);
 
             if (atom != null) {
-                if ((atom.IsSubtypeOf(_objectTree.Obj) && !CanBe(DreamValueType.Obj)) ||
-                    (atom.IsSubtypeOf(_objectTree.Mob) && !CanBe(DreamValueType.Mob))) {
+                if (!anything && ((atom.IsSubtypeOf(_objectTree.Obj) && !CanBe(DreamValueType.Obj)) ||
+                    (atom.IsSubtypeOf(_objectTree.Mob) && !CanBe(DreamValueType.Mob)) ||
+                    (atom.IsSubtypeOf(_objectTree.Turf) && !CanBe(DreamValueType.Turf)))) {
                     converted = default;
                     return false;
                 }
