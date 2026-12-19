@@ -222,33 +222,16 @@ internal static class DreamProcNativeRoot {
             return new DreamValue(float.PositiveInfinity);
         }
 
-        var position1 = bundle.AtomManager.GetAtomPosition(origin);
-        var position2 = bundle.AtomManager.GetAtomPosition(target);
-        if (position1.Z != position2.Z) {
+        var iconSize = bundle.DreamManager.WorldInstance.IconSize;
+        if (!DreamBounds.TryGetBox(origin, iconSize, out var box1) ||
+            !DreamBounds.TryGetBox(target, iconSize, out var box2) ||
+            box1.Z != box2.Z) {
             return new DreamValue(float.PositiveInfinity);
         }
 
-        //todo, support step for pixel movement
-        if (!origin.TryGetVariable("bound_width", out var originWidth)) {
-            originWidth = new(bundle.DreamManager.WorldInstance.IconSize);
-        }
-
-        if (!origin.TryGetVariable("bound_height", out var originHeight)) {
-            originHeight = new(bundle.DreamManager.WorldInstance.IconSize);
-        }
-
-        if (!target.TryGetVariable("bound_width", out var targetWidth)) {
-            targetWidth = new(bundle.DreamManager.WorldInstance.IconSize);
-        }
-
-        if (!origin.TryGetVariable("bound_height", out var targetHeight)) {
-            targetHeight = new(bundle.DreamManager.WorldInstance.IconSize);
-        }
-
-        return new DreamValue(MathF.Max(MathF.Abs(position2.X - position1.X) * bundle.DreamManager.WorldInstance.IconSize -
-                                    MathF.Abs(originWidth.MustGetValueAsFloat() + targetWidth.MustGetValueAsFloat()) / 2,
-                                    MathF.Abs(position2.Y - position1.Y) * bundle.DreamManager.WorldInstance.IconSize -
-                                    MathF.Abs(originHeight.MustGetValueAsFloat() + targetHeight.MustGetValueAsFloat()) / 2));
+        var distanceX = Math.Max(box2.Left - box1.Right, box1.Left - box2.Right);
+        var distanceY = Math.Max(box2.Bottom - box1.Top, box1.Bottom - box2.Top);
+        return new DreamValue((float)Math.Max(distanceX, distanceY));
     }
 
     [DreamProc("ceil")]
