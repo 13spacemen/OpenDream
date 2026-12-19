@@ -4,7 +4,6 @@ using System.Net;
 using System.Security.Cryptography;
 using System.Text;
 using System.Threading.Tasks;
-using System.Web;
 using DMCompiler.Bytecode;
 using OpenDreamRuntime.Objects;
 using OpenDreamRuntime.Objects.Types;
@@ -323,7 +322,8 @@ public sealed partial class DreamConnection {
     }
 
     public void HandleMsgTopic(MsgTopic pTopic) {
-        var hrefList = DreamProcNativeRoot.Params2List(_objectTree, HttpUtility.UrlDecode(pTopic.Query));
+        // href_list is params2list(href), which does the decoding. Decoded before that, a value with an encoded ';' or '&' was cut there.
+        var hrefList = DreamProcNativeRoot.Params2List(_objectTree, pTopic.Query);
         using var srcRefValue = hrefList.GetElement(new DreamValue("src"));
         var src = DreamValue.Null;
 
