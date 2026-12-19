@@ -6,6 +6,7 @@ using OpenDreamClient.Interface;
 using OpenDreamClient.Interface.Controls;
 using OpenDreamShared.Interface.Descriptors;
 using OpenDreamShared.Interface.DMF;
+using Robust.Client.Graphics;
 using Robust.Client.UserInterface;
 using Robust.Shared.IoC;
 using Robust.Shared.Maths;
@@ -163,6 +164,22 @@ public sealed class ControlWindowLayoutTests : ContentUnitTest {
 
         window.CloseChildWindow();
         Assert.That(window.CreateWindow().SetSize, Is.EqualTo(new Vector2(700, 500 + 19)), "It grew when it was closed again");
+    }
+
+    /// <summary>
+    /// The default window is made as its own window, then moved to the client's main window. It has to stay visible.
+    /// </summary>
+    [TestCase(true)]
+    [TestCase(false)]
+    public void WindowMovedToTheMainWindowKeepsItsVisibility(bool isVisible) {
+        var mainWindow = IoCManager.Resolve<IClyde>().MainWindow;
+        var window = new ControlWindow(new WindowDescriptor("main") { IsVisible = new DMFPropertyBool(isVisible) });
+        window.CreateWindow();
+
+        window.RegisterOnClydeWindow(mainWindow);
+
+        Assert.That(window.WindowDescriptor.IsVisible.Value, Is.EqualTo(isVisible));
+        Assert.That(mainWindow.IsVisible, Is.EqualTo(isVisible));
     }
 
     [Test]

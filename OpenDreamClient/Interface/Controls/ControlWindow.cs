@@ -208,7 +208,10 @@ public sealed partial class ControlWindow : InterfaceControl {
     public void RegisterOnClydeWindow(IClydeWindow window) {
         // todo: listen for closed.
         if(_myWindow.osWindow is not null){
+            // Closing a window hides it, but this one only moves
+            var isVisible = WindowDescriptor.IsVisible;
             _myWindow.osWindow.Close();
+            WindowDescriptor.IsVisible = isVisible;
             UIElement.Orphan();
         }
 
