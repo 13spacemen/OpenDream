@@ -30,7 +30,7 @@ namespace OpenDreamClient.Rendering;
 /// <item>Every light is drawn on top, as bright as the game has it, with soft shadows from its row. That's one draw call.
 /// Without shadows (opendream.light_shadows), each tile's light is drawn as the glow instead.</item>
 /// <item>The lightmap is made from that: the sum is fitted into what can be shown, and walls take the light from the floor on
-/// the sides of them that the player sees.</item>
+/// the sides of them that the player sees, see <see cref="WallLight"/>.</item>
 /// </list>
 /// The lightmap is kept too, until something changes.
 /// </remarks>
@@ -717,33 +717,13 @@ internal sealed partial class DreamViewOverlay {
         // The floor. The walls go over it.
         AddQuad(Vector2.Zero, _lightmapTiles, new Color(0, 0, 0, 0));
 
+        Func<Vector2i, bool> isSeen = IsSeen;
         for (var y = 0; y < _lightmapTiles.Y; y++) {
             for (var x = 0; x < _lightmapTiles.X; x++) {
                 if (!IsWall(x, y))
                     continue;
 
-                // A side the player is level with doesn't count for much, so nothing jumps as they walk past it
-                var sides = new Color(
-                    IsSeen(x, y - 1) ? Math.Clamp((y - eye.Y) * 2, 0.02f, 1) : 0,
-                    IsSeen(x, y + 1) ? Math.Clamp((eye.Y - y - 1) * 2, 0.02f, 1) : 0,
-                    IsSeen(x - 1, y) ? Math.Clamp((x - eye.X) * 2, 0.02f, 1) : 0,
-                    IsSeen(x + 1, y) ? Math.Clamp((eye.X - x - 1) * 2, 0.02f, 1) : 0);
-
-                if (sides is { R: 0, G: 0, B: 0, A: 0 }) {
-                    // The corner of a room. The one nearest the player, if there are several.
-                    var nearest = float.MaxValue;
-                    for (var i = 0; i < 4; i++) {
-                        var corner = new Vector2i(i & 1, i >> 1);
-                        var distance = (new Vector2(x, y) + corner - eye).LengthSquared();
-                        if (distance >= nearest || !IsSeen(x + corner.X * 2 - 1, y + corner.Y * 2 - 1))
-                            continue;
-
-                        nearest = distance;
-                        sides = new Color(-1, corner.X, corner.Y, 0);
-                    }
-                }
-
-                AddQuad(new(x, y), Vector2.One, sides);
+                AddQuad(new(x, y), Vector2.One, WallLight.SidesOf(new(x, y), eye, seeTurfs, isSeen));
             }
         }
 
@@ -751,7 +731,8 @@ internal sealed partial class DreamViewOverlay {
 
         bool IsWall(int x, int y) => _lightWalls.IsOpaque(new(x + LightMargin, y + LightMargin));
 
-        bool IsSeen(int x, int y) {
+        bool IsSeen(Vector2i position) {
+            var (x, y) = position;
             if (x < 0 || y < 0 || x >= _lightmapTiles.X || y >= _lightmapTiles.Y || IsWall(x, y))
                 return false;
 
