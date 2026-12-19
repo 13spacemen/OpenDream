@@ -19,10 +19,10 @@
 	var/list/vis_contents = null
 	var/vis_flags = 0
 	var/step_size as opendream_unimplemented
-	var/tmp/bound_x as opendream_unimplemented
-	var/tmp/bound_y as opendream_unimplemented
-	var/tmp/bound_width as opendream_unimplemented
-	var/tmp/bound_height as opendream_unimplemented
+	var/tmp/bound_x
+	var/tmp/bound_y
+	var/tmp/bound_width
+	var/tmp/bound_height
 
 	//Undocumented var. "[x],[y]" or "[x],[y] to [x2],[y2]" based on bound_* vars
 	var/bounds = "32,32" as opendream_unimplemented
@@ -37,7 +37,11 @@
 
 		if (Dir != 0)
 			dir = Dir
-		
+
+		var/list/multi_tile_move = opendream_multi_tile_move(src, NewLoc)
+		if (!isnull(multi_tile_move))
+			return opendream_move_multi_tile(NewLoc, multi_tile_move)
+
 		var/area/oldarea = isarea(loc?.loc) ? loc.loc : null
 		var/area/newarea = isarea(NewLoc.loc) ? NewLoc.loc : null
 		var/consider_area = (oldarea != newarea)
@@ -56,19 +60,19 @@
 						return FALSE
 
 		var/loc_entered = NewLoc.Enter(src, loc)
+		var/list/obstacles
+		if (world.movement_mode != LEGACY_MOVEMENT_MODE && isturf(NewLoc))
+			// Enter() leaves the contents to us, and each one that refuses is an obstacle. BYOND bumps the last one first.
+			for (var/atom/movable/crossing in NewLoc)
+				if (!crossing.Cross(src))
+					obstacles = list(crossing) + obstacles
 		var/area_entered = !consider_area || isnull(newarea) || newarea.Enter(src, loc)
-		if (!loc_entered || !area_entered)
-			if (!loc_entered)
-				// Like BYOND, bump one obstacle chosen by density alone: a dense NewLoc,
-				// else the first dense movable in it, else NewLoc itself
-				var/atom/obstacle = NewLoc
-				if (!NewLoc.density)
-					for (var/atom/movable/content in NewLoc)
-						if (content != src && content.density)
-							obstacle = content
-							break
+		if (!loc_entered || !area_entered || obstacles)
+			for (var/atom/obstacle in obstacles)
 				src.Bump(obstacle)
-			else
+			if (!loc_entered)
+				src.Bump(opendream_obstacle_in(NewLoc))
+			else if (!obstacles)
 				src.Bump(newarea)
 
 			return FALSE
@@ -96,3 +100,82 @@
 				newarea?.Entered(src, oldloc)
 
 			return TRUE
+
+	// Not in BYOND: what Move() bumps when NewLoc's Enter() doesn't let it in. Like BYOND, one obstacle chosen by density
+	// alone: a dense NewLoc, else the first dense movable that Enter() asked, else NewLoc itself
+	proc/opendream_obstacle_in(atom/NewLoc)
+		if (!NewLoc.density)
+			var/turf/new_turf = NewLoc
+			for (var/atom/movable/content in (isturf(NewLoc) ? new_turf.opendream_enter_contents : NewLoc.contents))
+				if (content != src && content.density)
+					return content
+
+		return NewLoc
+
+	// Not in BYOND: Move() for when something that covers several turfs is involved, be it src or something that it moves
+	// onto or away from. Every turf src stops covering has to let it out and every turf it starts covering has to let it
+	// in, and it doesn't cross what it already touches. Plan is what opendream_multi_tile_move() returned.
+	proc/opendream_move_multi_tile(atom/NewLoc, list/Plan) as num
+		var/atom/oldloc = loc
+		var/list/left = Plan[1]
+		var/list/entered = Plan[2]
+		var/list/left_areas = Plan[3]
+		var/list/entered_areas = Plan[4]
+
+		for (var/atom/exiting in left)
+			if (!exiting.Exit(src, NewLoc))
+				return FALSE
+		for (var/atom/movable/exiting in opendream_newly_touched(src, NewLoc, oldloc))
+			if (!exiting.Uncross(src))
+				return FALSE
+		for (var/area/exiting in left_areas)
+			if (!exiting.Exit(src, NewLoc))
+				return FALSE
+
+		if (isnull(entered)) // It would go past the edge of the map
+			return FALSE
+
+		// Every obstacle is bumped: what's on the turfs, from the last one that refused to the first, then the turfs
+		var/list/obstacles = list()
+		var/list/turf_obstacles = list()
+		for (var/atom/entering in entered)
+			if (!entering.Enter(src, oldloc))
+				var/atom/obstacle = opendream_obstacle_in(entering)
+				if (obstacle == entering)
+					turf_obstacles += obstacle
+				else
+					obstacles.Insert(1, obstacle)
+		for (var/atom/movable/crossing in opendream_newly_touched(src, oldloc, NewLoc, TRUE))
+			if (!crossing.Cross(src))
+				obstacles.Insert(1, crossing)
+		obstacles += turf_obstacles
+
+		var/area/area_obstacle
+		for (var/area/entering in entered_areas)
+			if (!entering.Enter(src, oldloc))
+				area_obstacle = entering
+		if (!obstacles.len && !isnull(area_obstacle))
+			obstacles += area_obstacle
+
+		if (obstacles.len)
+			for (var/atom/obstacle in obstacles)
+				src.Bump(obstacle)
+			return FALSE
+
+		loc = NewLoc
+
+		for (var/atom/exited in left)
+			exited.Exited(src, NewLoc)
+		for (var/atom/movable/uncrossed in opendream_newly_touched(src, NewLoc, oldloc))
+			uncrossed.Uncrossed(src)
+		for (var/area/exited in left_areas)
+			exited.Exited(src, NewLoc)
+
+		for (var/atom/entering in entered)
+			entering.Entered(src, oldloc)
+		for (var/atom/movable/crossed in opendream_newly_touched(src, oldloc, NewLoc))
+			crossed.Crossed(src)
+		for (var/area/entering in entered_areas)
+			entering.Entered(src, oldloc)
+
+		return TRUE

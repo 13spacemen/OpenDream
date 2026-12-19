@@ -1,5 +1,7 @@
 ﻿using Robust.Shared.GameObjects;
 using Robust.Shared.GameStates;
+using Robust.Shared.Serialization;
+using System;
 
 namespace OpenDreamShared.Rendering;
 
@@ -23,4 +25,12 @@ public sealed class DreamMobSightSystem : EntitySystem {
         component.Sight = state.Sight;
         component.SeeInDark = state.SeeInDark;
     }
+}
+
+/// <summary>
+/// Tells a client which mob is theirs (client.mob), or that they have none
+/// </summary>
+[Serializable, NetSerializable]
+public sealed class ClientMobEvent(NetEntity mob) : EntityEventArgs {
+    public readonly NetEntity Mob = mob;
 }

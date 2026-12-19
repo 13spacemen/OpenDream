@@ -59,6 +59,13 @@ jobs:
       run: |
         $env:COMPlus_gcServer=1
         dotnet test --no-build --collect:"XPlat Code Coverage" --results-directory ./TestResults Content.IntegrationTests/Content.IntegrationTests.csproj --filter "FullyQualifiedName!~Content.IntegrationTests.SandboxTests" -v n
+    - name: Content.IntegrationTests (Tile Movement Mode)
+      shell: pwsh
+      env:
+        TILE_MOVEMENT: "true"
+      run: |
+        $env:COMPlus_gcServer=1
+        dotnet test --no-build Content.IntegrationTests/Content.IntegrationTests.csproj --filter "FullyQualifiedName~Content.IntegrationTests.GameTests" -v n
     # Probes what each built-in var allows in OpenDream and compares it with what BYOND allowed, in
     # Tools/BuiltinVarProbe/byond-516.1689.json. Fails on a difference allowed.txt doesn't explain.
     - name: Built-in vars match BYOND

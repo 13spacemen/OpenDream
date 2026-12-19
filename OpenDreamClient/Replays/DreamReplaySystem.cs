@@ -91,6 +91,7 @@ internal sealed partial class DreamReplaySystem : EntitySystem {
 
     // What's shown
     private NetUserId? _followedPlayer; // Whose view is shown, or null for the free camera
+    private NetEntity _followedMob; // The shown player's mob, whose sight they see with
     private EntityUid? _followedEntity; // An entity the free camera follows
     private NetUserId? _referencePlayer; // Whose plane masters the free camera uses, since vgstation13 draws with them
     private bool _perspectiveDirty = true;
@@ -496,6 +497,7 @@ internal sealed partial class DreamReplaySystem : EntitySystem {
     private void Rebuild(int index) {
         _screen.Clear();
         _imagesSystem.ClearClientImages();
+        _followedMob = NetEntity.Invalid;
         _eventCursor = 0;
 
         var images = new List<AddClientImageEvent>();
@@ -509,6 +511,9 @@ internal sealed partial class DreamReplaySystem : EntitySystem {
                         break;
                     case ReplayClientInfoMessage info:
                         clientInfo = info;
+                        break;
+                    case ReplayClientEventMessage { Event: ClientMobEvent mob }:
+                        _followedMob = mob.Mob;
                         break;
                     case ReplayClientEventMessage { Event: AddScreenObjectEvent add }:
                         _screen.Add(add.ScreenObject);
@@ -557,6 +562,9 @@ internal sealed partial class DreamReplaySystem : EntitySystem {
                 case ReplayClientInfoMessage info:
                     if (_followedPlayer != null)
                         ApplyClientInfo(info);
+                    break;
+                case ReplayClientEventMessage { Event: ClientMobEvent mob }:
+                    _followedMob = mob.Mob;
                     break;
                 case ReplayClientEventMessage { Event: AddScreenObjectEvent add }:
                     _screen.Add(add.ScreenObject);
@@ -740,8 +748,8 @@ internal sealed partial class DreamReplaySystem : EntitySystem {
                 FollowedPlayerPresent = true;
                 target = _transform.GetMapCoordinates(eyeUid);
 
-                // See what they saw
-                if (TryComp<DreamMobSightComponent>(eyeUid, out var eyeSight)) {
+                // See what they saw, which is up to their mob. Replays from before that was recorded only have the eye.
+                if (TryComp<DreamMobSightComponent>(TryGetEntity(_followedMob, out var mob) ? mob : eyeUid, out var eyeSight)) {
                     sight.SeeInvisibility = eyeSight.SeeInvisibility;
                     sight.Sight = eyeSight.Sight;
                     sight.SeeInDark = eyeSight.SeeInDark;

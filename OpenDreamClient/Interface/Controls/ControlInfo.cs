@@ -192,13 +192,14 @@ internal sealed class StatPanel : InfoPanel {
 }
 
 internal sealed partial class VerbPanel : InfoPanel {
+    public const string StyleClassDMFVerb = "DMFVerb";
     public static readonly string DefaultVerbPanel = "Verbs"; // TODO: default_verb_category
 
     [Dependency] private IEntitySystemManager _entitySystemManager = default!;
     private readonly ClientVerbSystem? _verbSystem;
 
     private readonly VerbPanelGrid _grid;
-    private readonly Dictionary<(int VerbId, ClientObjectReference Src), Button> _verbButtons = new();
+    private readonly Dictionary<string, Button> _verbButtons = new();
 
     private Color _highlightColor;
     private Color _textColor;
@@ -212,6 +213,7 @@ internal sealed partial class VerbPanel : InfoPanel {
         };
 
         _grid = new VerbPanelGrid {
+            HorizontalAlignment = HAlignment.Left,
             VerticalAlignment = VAlignment.Top
         };
 
@@ -236,27 +238,34 @@ internal sealed partial class VerbPanel : InfoPanel {
     public void RefreshVerbs(IEnumerable<(int, ClientObjectReference, VerbSystem.VerbInfo)> verbs) {
         var panelVerbs = verbs
             .Where(v => v.Item3.GetCategoryOrDefault(DefaultVerbPanel) == PanelName)
-            .Order(VerbNameComparer.OrdinalInstance);
+            .DistinctBy(v => v.Item3.Name) // Any number of objects can have the same verb
+            .Order(VerbNameComparer.OrdinalInstance)
+            .ToArray();
 
-        var seenKeys = new HashSet<(int, ClientObjectReference)>();
+        // Before adding any, so that those are put in the right place
+        var names = panelVerbs.Select(v => v.Item3.Name).ToHashSet();
+        foreach (var name in _verbButtons.Keys) {
+            if (names.Contains(name)) continue;
+
+            _grid.RemoveChild(_verbButtons[name]);
+            _verbButtons.Remove(name);
+        }
+
         var gridIndex = 0;
-        foreach (var (verbId, src, verbInfo) in panelVerbs) {
-            var key = (verbId, src);
-            seenKeys.Add(key);
-
-            if (!_verbButtons.ContainsKey(key)) {
+        foreach (var (_, _, verbInfo) in panelVerbs) {
+            if (!_verbButtons.ContainsKey(verbInfo.Name)) {
                 var verbButton = new Button {
-                    Margin = new Thickness(2),
-                    Text = verbInfo.Name,
-                    TextAlign = Label.AlignMode.Center
+                    Margin = new Thickness(2, 2, 2, 1),
+                    Text = verbInfo.Name
                 };
 
-                verbButton.Label.Margin = new Thickness(6, 0, 6, 2);
+                verbButton.Label.AddStyleClass(StyleClassDMFVerb);
+                verbButton.Label.Margin = new Thickness(3, 0, 9, 0); // Fits about as many verbs as BYOND does
                 verbButton.Label.FontColorOverride = _textColor;
                 verbButton.StyleBoxOverride = new StyleBoxEmpty();
 
                 verbButton.OnButtonDown += _ => {
-                    _verbSystem?.ExecuteVerb(src, verbId);
+                    _verbSystem?.ExecuteVerb(verbInfo.GetCommandName(), []);
                 };
 
                 verbButton.OnMouseEntered += _ => {
@@ -267,19 +276,12 @@ internal sealed partial class VerbPanel : InfoPanel {
                     verbButton.Label.FontColorOverride = _textColor;
                 };
 
-                _verbButtons[key] = verbButton;
+                _verbButtons[verbInfo.Name] = verbButton;
                 _grid.AddChild(verbButton);
                 verbButton.SetPositionInParent(gridIndex);
             }
 
             gridIndex++;
-        }
-
-        foreach (var key in _verbButtons.Keys) {
-            if (seenKeys.Contains(key)) continue;
-
-            _grid.RemoveChild(_verbButtons[key]);
-            _verbButtons.Remove(key);
         }
     }
 }

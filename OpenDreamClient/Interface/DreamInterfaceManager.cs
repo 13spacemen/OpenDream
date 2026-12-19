@@ -95,6 +95,7 @@ internal sealed partial class DreamInterfaceManager : IDreamInterfaceManager {
     private ViewRange _view = new(5);
     private readonly List<PromptWindow> _openPrompts = new();
     private string? _commandProblem; // What the status bar was last told is wrong with a typed command
+    private readonly List<PromptHostWindow> _promptHosts = new();
 
     public void LoadInterfaceFromSource(string source) {
         Reset();
@@ -341,7 +342,7 @@ internal sealed partial class DreamInterfaceManager : IDreamInterfaceManager {
     }
 
     private void RxPromptList(MsgPromptList pPromptList) {
-        var prompt = new ListPrompt(
+        PromptList(
             pPromptList.Title,
             pPromptList.Message,
             pPromptList.DefaultValue,
@@ -349,8 +350,10 @@ internal sealed partial class DreamInterfaceManager : IDreamInterfaceManager {
             pPromptList.Values,
             (responseType, response) => OnPromptFinished(pPromptList.PromptId, responseType, response)
         );
+    }
 
-        ShowPrompt(prompt);
+    public void PromptList(string title, string message, string defaultValue, bool canCancel, string[] values, Action<DreamValueType, object?>? onClose) {
+        ShowPrompt(new ListPrompt(title, message, defaultValue, canCancel, values, onClose));
     }
 
     private void RxBrowse(MsgBrowse pBrowse) {
@@ -538,10 +541,21 @@ internal sealed partial class DreamInterfaceManager : IDreamInterfaceManager {
     }
 
     private void ShowPrompt(PromptWindow prompt) {
-        prompt.Owner = _clyde.MainWindow;
         _openPrompts.Add(prompt);
         prompt.Closed += () => _openPrompts.Remove(prompt);
-        prompt.Show();
+
+        foreach (var outdated in _promptHosts.Where(host => host.IsFree && host.IsOutdated).ToArray()) {
+            _promptHosts.Remove(outdated);
+            outdated.Discard();
+        }
+
+        var host = _promptHosts.Find(host => host.IsFree && host.Fits(prompt));
+        if (host == null) {
+            host = new PromptHostWindow(_clyde.MainWindow);
+            _promptHosts.Add(host);
+        }
+
+        host.ShowPrompt(prompt);
     }
 
     public void FrameUpdate(FrameEventArgs frameEventArgs) {
@@ -776,7 +790,7 @@ internal sealed partial class DreamInterfaceManager : IDreamInterfaceManager {
                 if (repeating && string.IsNullOrWhiteSpace(arguments)) {
                     verbSystem.StartRepeatingVerb(verbSrc, verbId);
                 } else if (CommandArguments.TryParse(ExpandCommandWingets(arguments), verbInfo.Arguments, typed, out var values, out var invalid)) {
-                    verbSystem.ExecuteVerb(verbSrc, verbId, values);
+                    verbSystem.ExecuteVerb(command, values);
                 } else {
                     _sawmill.Info($"Ignoring command with an invalid argument \"{invalid}\": {fullCommand}");
 
@@ -1460,6 +1474,12 @@ public interface IDreamInterfaceManager {
 
     public void OpenAlert(string title, string message, string button1, string? button2, string? button3, Action<DreamValueType, object?>? onClose);
     public void Prompt(DreamValueType types, string title, string message, string defaultValue, Action<DreamValueType, object?>? onClose);
+
+    /// <summary>
+    /// Asks the user to choose one of the values
+    /// </summary>
+    /// <param name="onClose">Gets the number of the one they chose, counting from 0, or null if they cancelled</param>
+    public void PromptList(string title, string message, string defaultValue, bool canCancel, string[] values, Action<DreamValueType, object?>? onClose);
 
     /// <summary>
     /// Runs a client command, or a verb with the arguments after its name
