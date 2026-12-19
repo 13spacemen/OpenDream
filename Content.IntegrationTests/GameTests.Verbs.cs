@@ -25,7 +25,7 @@ public sealed partial class GameTests {
         await _server.WaitAssertion(() => {
             var objectTree = _server.ResolveDependency<DreamObjectTree>();
             var mapManager = _server.ResolveDependency<IDreamMapManager>();
-            var connection = _server.ResolveDependency<DreamManager>().Connections.Single();
+            var connection = _server.ResolveDependency<DreamManager>().Connections.Single(c => c.Session != null);
 
             DreamObjectMovable Create(string type, DreamObject loc) {
                 var created = objectTree.CreateObject<DreamObjectMovable>(objectTree.GetTreeEntry(type));

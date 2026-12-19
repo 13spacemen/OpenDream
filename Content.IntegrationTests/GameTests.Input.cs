@@ -28,7 +28,7 @@ public sealed partial class GameTests {
 
             await _server.WaitPost(() => {
                 var objectTree = _server.ResolveDependency<DreamObjectTree>();
-                var connection = _server.ResolveDependency<DreamManager>().Connections.Single();
+                var connection = _server.ResolveDependency<DreamManager>().Connections.Single(c => c.Session != null);
                 Assert.That(objectTree.TryGetGlobalProc(procName, out var proc));
 
                 DreamThread.Run(procName, async state => {

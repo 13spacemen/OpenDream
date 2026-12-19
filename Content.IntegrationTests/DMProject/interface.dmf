@@ -1,3 +1,5 @@
+macro "macro"
+
 window "mapwindow"
 	elem "mapwindow"
 		type = MAIN
@@ -60,6 +62,7 @@ window "mainwindow"
 	elem "mainwindow"
 		type = MAIN
 		size = 640x440
+		macro = "macro"
 		is-default = true
 	elem "split"
 		type = CHILD

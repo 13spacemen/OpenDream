@@ -17,11 +17,15 @@ public sealed class MsgUpdateClientInfo : NetMessage {
 
     public bool ShowPopupMenus;
 
+    /// <summary>world.name, which the main window has as its title</summary>
+    public string WorldName = string.Empty;
+
     public override void ReadFromBuffer(NetIncomingMessage buffer, IRobustSerializer serializer) {
         IconSize = buffer.ReadInt32();
         View = new(buffer.ReadInt32(), buffer.ReadInt32());
         ShowPopupMenus = buffer.ReadBoolean();
         CursorResource = buffer.ReadInt32();
+        WorldName = buffer.ReadString();
     }
 
     public override void WriteToBuffer(NetOutgoingMessage buffer, IRobustSerializer serializer) {
@@ -30,5 +34,6 @@ public sealed class MsgUpdateClientInfo : NetMessage {
         buffer.Write(View.Height);
         buffer.Write(ShowPopupMenus);
         buffer.Write(CursorResource);
+        buffer.Write(WorldName);
     }
 }
