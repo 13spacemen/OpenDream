@@ -230,6 +230,10 @@ internal static partial class DreamProcNativeHelpers {
             lit = MapManager.IsLit(cell);
             return true;
         }
+
+        public bool IsLightOn(int x, int y) {
+            return MapManager.IsLightOn(x, y, Z);
+        }
     }
 
     /// <summary>
@@ -391,9 +395,11 @@ internal static partial class DreamProcNativeHelpers {
         }
 
         var eyePos = atomManager.GetAtomPosition(center);
-        var tiles = CollectViewData(atomManager, bundle.MapManager, eyePos, range);
+        var mapManager = bundle.MapManager;
+        var tiles = CollectViewData(atomManager, mapManager, eyePos, range);
 
-        ViewAlgorithm.CalculateVisibility(tiles, seeInDark: mob?.SeeInDark ?? 0);
+        ViewAlgorithm.CalculateVisibility(tiles, seeInDark: mob?.SeeInDark ?? 0,
+            isLit: tile => mapManager.IsLightOn(eyePos.X + tile.DeltaX, eyePos.Y + tile.DeltaY, eyePos.Z));
 
         // Seeing turfs, objs and mobs (like observers do) shows everything in range, even behind walls
         var seesEverything = (sight & SeeAllTypes) == SeeAllTypes;
@@ -542,7 +548,8 @@ internal static partial class DreamProcNativeHelpers {
             return false;
 
         var tiles = CollectViewData(atomManager, mapManager, eyePos, range);
-        ViewAlgorithm.CalculateVisibility(tiles, ignoreLight, mob.SeeInDark);
+        ViewAlgorithm.CalculateVisibility(tiles, ignoreLight, mob.SeeInDark,
+            tile => mapManager.IsLightOn(eyePos.X + tile.DeltaX, eyePos.Y + tile.DeltaY, eyePos.Z));
 
         // Read what's needed before the grid goes back for reuse
         var tile = tiles[x, y];

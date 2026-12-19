@@ -34,6 +34,8 @@ public sealed class DummyDreamMapManager : IDreamMapManager {
 
     public bool IsLit(IDreamMapManager.Cell cell) => cell.Area.IsLit;
 
+    public bool IsLightOn(int x, int y, int z) => false;
+
     public void SetAreaAppearance(DreamObjectArea area, MutableAppearance appearance) { }
 
     public bool TryGetCellAt(Vector2i pos, int z, [NotNullWhen(true)] out IDreamMapManager.Cell? cell) {

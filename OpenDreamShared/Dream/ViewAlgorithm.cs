@@ -71,7 +71,11 @@ public static class ViewAlgorithm {
     /// </param>
     /// <param name="ignoreLight">Skip the lighting checks, for hearers()</param>
     /// <param name="seeInDark">The eye's see_in_dark. The eye sees as if it were a light of this luminosity.</param>
-    public static void CalculateVisibility(Tile?[,] tiles, bool ignoreLight = false, int seeInDark = 0) {
+    /// <param name="isLit">
+    /// Whether a tile is lit in a way that takes work to find out, as if by <see cref="Tile.Lit"/>. Only asked about tiles in
+    /// the line of sight that nothing else lights.
+    /// </param>
+    public static void CalculateVisibility(Tile?[,] tiles, bool ignoreLight = false, int seeInDark = 0, Func<Tile, bool>? isLit = null) {
         var width = tiles.GetLength(0);
         var height = tiles.GetLength(1);
         var viewRange = new ViewRange(width, height);
@@ -171,7 +175,7 @@ public static class ViewAlgorithm {
             tile.Vis2 = tile.Vis;
 
             // Luminosity & lit area check: unlit tiles can't be seen
-            if (!ignoreLight && tile.Lamp <= 0 && !tile.Lit)
+            if (!ignoreLight && tile.Vis != 0 && tile.Lamp <= 0 && !tile.Lit && isLit?.Invoke(tile) is not true)
                 tile.Vis = 0;
         }
 

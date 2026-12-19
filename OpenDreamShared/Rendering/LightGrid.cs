@@ -68,6 +68,12 @@ public sealed class LightGrid {
     /// </summary>
     private const float BounceMaxLight = 1.5f;
 
+    /// <summary>
+    /// A tile with at least this much light on it can be seen in the dark. Less is as good as black, so the edge of what's
+    /// seen doesn't show.
+    /// </summary>
+    private const float SeenLight = 0.01f;
+
     private static readonly Vector2[] Rays = CreateRays();
 
     /// <summary>
@@ -304,6 +310,15 @@ public sealed class LightGrid {
             light *= (1 - 0.4f * MathF.Exp((0.6f - brightest) / 0.4f)) / brightest;
 
         return light;
+    }
+
+    /// <summary>
+    /// Whether some light on a tile is enough to see the tile by, for the view algorithm. Light bounces onto tiles that no
+    /// light shines on directly, so the luminosity the game gives those a light reaches doesn't cover them all.
+    /// </summary>
+    /// <param name="light">The light on the tile, whether or not it's as <see cref="Shown"/> gives it</param>
+    public static bool IsSeenBy(Vector3 light) {
+        return Math.Max(light.X, Math.Max(light.Y, light.Z)) >= SeenLight;
     }
 
     /// <summary>

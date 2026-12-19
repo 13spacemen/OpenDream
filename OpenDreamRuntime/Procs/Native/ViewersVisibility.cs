@@ -35,6 +35,11 @@ public sealed class ViewersVisibility {
         /// Reads the tile at a map position. False if there is none (off the map).
         /// </summary>
         bool TryGetTile(int x, int y, out bool opaque, out int luminosity, out bool lit);
+
+        /// <summary>
+        /// Whether a tile that nothing else lights is lit anyway, see isLit in <see cref="ViewAlgorithm.CalculateVisibility"/>
+        /// </summary>
+        bool IsLightOn(int x, int y);
     }
 
     /// <summary>
@@ -80,6 +85,11 @@ public sealed class ViewersVisibility {
     private ViewAlgorithm.Tile?[,]? _grid;
 
     /// <summary>
+    /// What <see cref="ITileSource.IsLightOn"/> says of the target, once it has been asked. The same for every eye.
+    /// </summary>
+    private bool? _targetLightOn;
+
+    /// <summary>
     /// Whether a range is small enough to use this for
     /// </summary>
     public static bool CanHandle(ViewRange range) {
@@ -101,6 +111,7 @@ public sealed class ViewersVisibility {
         _width = range.Width;
         _height = range.Height;
         _haveEye = false;
+        _targetLightOn = null;
 
         if (_width <= 0 || _height <= 0) // Nothing is in view
             return;
@@ -327,14 +338,18 @@ public sealed class ViewersVisibility {
         // Otherwise no path is short enough for the eye's light, so only the tiles' own lights are left,
         // and the answer is the same whatever the eye's see_in_dark
         if (_maxTileLevel < 2) // Light 1 doesn't spread
-            return false;
+            return TargetLightOn();
 
         if (_litEyeStamp != _eyeStamp) {
             _litEyeStamp = _eyeStamp;
             _lit = TileLightReaches(target);
         }
 
-        return _lit;
+        return _lit || TargetLightOn();
+    }
+
+    private bool TargetLightOn() {
+        return _targetLightOn ??= _source!.IsLightOn(_targetX, _targetY);
     }
 
     /// <summary>
@@ -395,7 +410,7 @@ public sealed class ViewersVisibility {
 
         var target = Index(_targetX, _targetY);
         var level = (_targetX == _eyeX && _targetY == _eyeY) ? EyeLevel(target, seeInDark) : Level(target);
-        return level >= 1;
+        return level >= 1 || TargetLightOn();
     }
 
     /// <summary>
@@ -460,7 +475,8 @@ public sealed class ViewersVisibility {
             }
         }
 
-        ViewAlgorithm.CalculateVisibility(_grid, ignoreLight, seeInDark);
+        ViewAlgorithm.CalculateVisibility(_grid, ignoreLight, seeInDark,
+            tile => _source!.IsLightOn(_eyeX + tile.DeltaX, _eyeY + tile.DeltaY));
 
         _solvedEyeStamp = _eyeStamp;
         _solvedSeeInDark = seeInDark;

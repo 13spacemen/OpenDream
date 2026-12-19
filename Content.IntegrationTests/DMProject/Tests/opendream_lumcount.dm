@@ -8,6 +8,12 @@
 /turf/opendream_lumcount_wall
 	opacity = 1
 
+/area/opendream_lumcount_dark
+	luminosity = 0
+
+/mob/opendream_lumcount_mob
+	see_in_dark = 0
+
 /datum/unit_test/opendream_lumcount/proc/T(x, y)
 	return locate(x, y, 3)
 
@@ -85,5 +91,35 @@
 
 	del(blocker)
 	del(unseen)
+
+	// A turf is seen by the light on it, even if that only got there by bouncing around a corner: the lamp and the mob have a
+	// wall between them that's open at the top
+	var/area/old_area = middle.loc
+	var/area/opendream_lumcount_dark/dark = new
+	for(var/turf/X in block(T(1, 1), T(5, 5)))
+		dark.contents += X
+	for(var/y in 1 to 4)
+		new /turf/opendream_lumcount_wall(T(3, y))
+	lamp = new /obj/opendream_lumcount_test(T(1, 1))
+	var/mob/opendream_lumcount_mob/M = new(T(5, 1))
+	ASSERT(!(T(5, 2) in view(5, M)))
+	ASSERT(!(M in viewers(5, T(5, 2))))
+
+	light = opendream_light(null, lamp, 5)
+	ASSERT(opendream_lumcount(T(5, 2)) > 0.01)
+	ASSERT(T(5, 2) in view(5, M))
+	ASSERT(M in viewers(5, T(5, 2)))
+	ASSERT(!(T(1, 2) in view(5, M))) // Lit, but behind the wall
+
+	opendream_light(light)
+	ASSERT(!(T(5, 2) in view(5, M)))
+	ASSERT(!(M in viewers(5, T(5, 2))))
+
+	del(M)
+	del(lamp)
+	for(var/y in 1 to 4)
+		new old_type(T(3, y))
+	for(var/turf/X in block(T(1, 1), T(5, 5)))
+		old_area.contents += X
 	world.maxx = old_maxx
 	world.maxy = old_maxy

@@ -80,6 +80,7 @@ public sealed class LightField {
 
             _bounce = value;
             _settingsVersion++;
+            _changes++;
         }
     }
 
@@ -115,6 +116,12 @@ public sealed class LightField {
     private readonly int[] _skyVersions;
 
     private int _settingsVersion;
+
+    /// <summary>
+    /// How many times any of these changed. While it stays the same, so does all the light.
+    /// </summary>
+    private long _changes;
+
     private float _bounce;
 
     private readonly Dictionary<int, FieldLight> _lights = new();
@@ -165,6 +172,7 @@ public sealed class LightField {
                 return;
 
             _lightVersions[light.InChunk]++;
+            _changes++;
             if (light.InChunk != chunk)
                 _lightsIn[light.InChunk]!.Remove(id);
         } else {
@@ -180,6 +188,7 @@ public sealed class LightField {
         light.Color = color;
         light.InChunk = chunk;
         _lightVersions[chunk]++;
+        _changes++;
     }
 
     public void RemoveLight(int id) {
@@ -188,6 +197,7 @@ public sealed class LightField {
 
         _lightsIn[light.InChunk]!.Remove(id);
         _lightVersions[light.InChunk]++;
+        _changes++;
     }
 
     /// <summary>
@@ -206,6 +216,7 @@ public sealed class LightField {
         if (outdoors != _outdoors[index]) {
             _outdoors[index] = outdoors;
             _skyVersions[chunk]++;
+            _changes++;
         }
 
         var opaque = _tiles.IsOpaque(tile);
@@ -214,6 +225,7 @@ public sealed class LightField {
 
         _walls.SetOpaque(tile, opaque);
         _wallVersions[chunk]++;
+        _changes++;
     }
 
     /// <summary>
@@ -225,6 +237,7 @@ public sealed class LightField {
         if (high.X < 0 || high.Y < 0 || low.X >= Size.X || low.Y >= Size.Y)
             return;
 
+        _changes++;
         var (lowChunk, highChunk) = (ChunkOf(low), ChunkOf(high));
         for (var y = lowChunk.Y; y <= highChunk.Y; y++) {
             for (var x = lowChunk.X; x <= highChunk.X; x++)
@@ -262,12 +275,16 @@ public sealed class LightField {
     private Vector3 FloorLightAt(Vector2i tile) {
         var chunk = ChunkOf(tile);
         var index = ChunkIndex(chunk);
-        var stamp = StampOf(chunk);
         var light = _chunkLight[index] ??= new();
-        if (!light.Found || light.Stamp != stamp) {
-            FindChunkLight(chunk, light);
-            light.Stamp = stamp;
-            light.Found = true;
+        if (!light.Found || light.CheckedAt != _changes) { // view() asks about many tiles in a row
+            var stamp = StampOf(chunk);
+            if (!light.Found || light.Stamp != stamp) {
+                FindChunkLight(chunk, light);
+                light.Stamp = stamp;
+                light.Found = true;
+            }
+
+            light.CheckedAt = _changes;
         }
 
         return light.Light[(tile.Y - chunk.Y * ChunkSize) * ChunkSize + tile.X - chunk.X * ChunkSize];
@@ -457,5 +474,6 @@ public sealed class LightField {
         public readonly Vector3[] Light = new Vector3[ChunkSize * ChunkSize];
         public (long Walls, long Lights, long Sky, int Settings) Stamp;
         public bool Found;
+        public long CheckedAt; // What _changes was when the stamp was last checked
     }
 }
