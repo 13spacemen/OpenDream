@@ -51,6 +51,8 @@ public static class CommandArguments {
 
                 values.Add(number);
                 pos += word.Length;
+            } else if (verbArgs[i].List != VerbSystem.VerbArgList.None && text[pos] != '"') {
+                values.Add(new VerbSystem.VerbArgChoice(ReadName(text, ref pos)));
             } else { // TODO: The other types
                 break;
             }
@@ -112,6 +114,8 @@ public static class CommandArguments {
                 usage = "\"text\"";
             else if ((arg.Types & DreamValueType.Num) != 0)
                 usage = "number";
+            else if ((arg.Types & DreamValueType.AllAtomTypes) != 0)
+                usage = (arg.Types & DreamValueType.AllAtomTypes).ToString().ToLowerInvariant().Replace(", ", "|");
 
             return (arg.Types & DreamValueType.Null) != 0 ? $"[{usage}]" : usage;
         }).Prepend(verb.GetCommandName()));
@@ -138,6 +142,20 @@ public static class CommandArguments {
 
         pos = text.Length;
         return Unescape(text[start..]);
+    }
+
+    /// <summary>
+    /// Reads a name from a verb's list, in which every space is written as <c>\ </c> or as a dash
+    /// </summary>
+    private static string ReadName(string text, ref int pos) {
+        var name = new StringBuilder();
+        for (; pos < text.Length && !IsSpace(text[pos]); pos++) {
+            if (text[pos] == '\\' && pos + 1 < text.Length)
+                pos++;
+            name.Append(text[pos]);
+        }
+
+        return name.ToString();
     }
 
     private static string Unescape(string text) {

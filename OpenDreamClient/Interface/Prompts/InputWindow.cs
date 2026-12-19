@@ -14,6 +14,13 @@ internal class InputWindow : PromptWindow {
         if (canCancel) CreateButton("Cancel", false);
     }
 
+    /// <summary>
+    /// Adds a button that answers with no value, when Cancel does something else
+    /// </summary>
+    public void AddNoneButton() {
+        CreateButton("None", false);
+    }
+
     protected void SetPromptControl(Control promptControl, bool grabKeyboard = true) {
         InputControl.RemoveAllChildren();
         InputControl.AddChild(promptControl);
@@ -28,6 +35,7 @@ internal class InputWindow : PromptWindow {
 
     protected override void ButtonClicked(string button) {
         if (button == "Ok") OkButtonClicked();
+        else if (button == "None") FinishPrompt(DreamValueType.Anything, null);
         else FinishPrompt(DreamValueType.Null, null);
 
         base.ButtonClicked(button);

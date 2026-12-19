@@ -262,6 +262,12 @@ internal sealed class DMObject(DMCompiler compiler, int id, DreamPath path, DMOb
             return DMValueType.Obj;
         if (IsSubtypeOf(DreamPath.Area))
             return DMValueType.Area;
+        if (IsSubtypeOf(DreamPath.Turf))
+            return DMValueType.Turf;
+        if (IsSubtypeOf(DreamPath.Movable))
+            return DMValueType.Mob | DMValueType.Obj;
+        if (IsSubtypeOf(DreamPath.Atom))
+            return DMValueType.Mob | DMValueType.Obj | DMValueType.Turf | DMValueType.Area;
 
         return DMValueType.Anything;
     }

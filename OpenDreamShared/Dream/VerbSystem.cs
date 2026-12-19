@@ -75,8 +75,16 @@ public class VerbSystem : EntitySystem {
 
         // If the verb's first argument is an atom type, it takes that type as a target
         [Pure]
-        public DreamValueType? GetTargetType() =>
-            (Arguments.Length != 0) ? Arguments[0].Types : null;
+        public DreamValueType? GetTargetType() {
+            if (Arguments.Length == 0)
+                return null;
+
+            var types = Arguments[0].Types & ~DreamValueType.Null;
+            if (types == DreamValueType.Anything && Arguments[0].List == VerbArgList.Values)
+                return null; // As in BYOND, the values in a list without a type don't count as targets
+
+            return types;
+        }
 
         public override string ToString() => GetCommandName();
     }
@@ -92,6 +100,33 @@ public class VerbSystem : EntitySystem {
         /// Types the argument is allowed to be
         /// </summary>
         public DreamValueType Types;
+
+        /// <summary>
+        /// Where the values the player picks this argument from come from. Only the server has them.
+        /// </summary>
+        public VerbArgList List;
+    }
+
+    [Serializable, NetSerializable]
+    public enum VerbArgList : byte {
+        /// <summary>There's no list: the player enters the value</summary>
+        None,
+
+        /// <summary>The argument's own list: <c>mob/M in mob_list</c></summary>
+        Values,
+
+        /// <summary>What's in view(), as with every atom or <c>as anything</c> argument that has no list of its own</summary>
+        View
+    }
+
+    /// <summary>
+    /// An argument that the player picked from the verb's list, or typed, by its name. Those in the list all have different ones.
+    /// </summary>
+    [Serializable, NetSerializable]
+    public sealed class VerbArgChoice(string name) {
+        public string Name = name;
+
+        public override string ToString() => Name;
     }
 
     [Serializable, NetSerializable]
@@ -132,6 +167,44 @@ public class VerbSystem : EntitySystem {
         public ClientObjectReference Src = src;
         public int VerbId = verbId;
         public object?[] Arguments = arguments;
+    }
+
+    /// <summary>
+    /// Asks the server for the names of what the player can pick for an argument of a verb
+    /// </summary>
+    [Serializable, NetSerializable]
+    public sealed class RequestVerbChoicesEvent(int requestId, ClientObjectReference src, int verbId, object?[] arguments, string filter) : EntityEventArgs {
+        public int RequestId = requestId;
+        public ClientObjectReference Src = src;
+        public int VerbId = verbId;
+
+        /// <summary>The arguments before this one, which its list can depend on</summary>
+        public object?[] Arguments = arguments;
+
+        /// <summary>Only names with this in them are asked for</summary>
+        public string Filter = filter;
+    }
+
+    [Serializable, NetSerializable]
+    public sealed class VerbChoicesEvent(int requestId, string[]? names, bool hasMore) : EntityEventArgs {
+        /// <summary>The most names the server sends. With more than this, the player is asked for a part of the name first.</summary>
+        public const int MaxNames = 500;
+
+        public int RequestId = requestId;
+
+        /// <summary>Null if the arguments before this one aren't valid</summary>
+        public string[]? Names = names;
+
+        public bool HasMore = hasMore;
+    }
+
+    /// <summary>
+    /// Tells the player that their verb didn't run, as one of the arguments wasn't valid
+    /// </summary>
+    [Serializable, NetSerializable]
+    public sealed class InvalidVerbArgumentEvent(int verbId, string argument) : EntityEventArgs {
+        public int VerbId = verbId;
+        public string Argument = argument;
     }
 
     [Serializable, NetSerializable]

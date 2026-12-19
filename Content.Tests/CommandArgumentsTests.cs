@@ -67,6 +67,27 @@ public sealed class CommandArgumentsTests {
         Assert.That(Parse("  \"a\" b ", true, DreamValueType.CommandText), Is.EqualTo(new object[] { "  \"a\" b " }));
     }
 
+    [TestCase("bob", "bob")]
+    [TestCase("big\\ ben  ", "big ben")]
+    [TestCase("big-ben", "big-ben")] // The server finds the space
+    [TestCase("bob \"hi", "bob", "hi")]
+    [TestCase("\"bob")] // Names don't take quotes
+    [TestCase("big ben")]
+    public void NamesFromLists(string text, params string[] expected) {
+        VerbSystem.VerbArg[] args = [
+            new() { Name = "target", Types = DreamValueType.Mob, List = VerbSystem.VerbArgList.Values },
+            new() { Name = "message", Types = Text }
+        ];
+
+        var parsed = CommandArguments.TryParse(text, args, true, out var values, out _);
+        Assert.That(parsed, Is.EqualTo(expected.Length != 0));
+        if (!parsed)
+            return;
+
+        Assert.That(values[0], Is.TypeOf<VerbSystem.VerbArgChoice>());
+        Assert.That(values.Select(value => value!.ToString()), Is.EqualTo(expected));
+    }
+
     [Test]
     public void MissingArguments() { // The player is asked for these
         Assert.That(Parse("\"a b", true, Text, Text), Is.EqualTo(new object[] { "a b" }));
@@ -112,7 +133,7 @@ public sealed class CommandArgumentsTests {
             Arguments = [new() { Types = Num }, new() { Types = Text | DreamValueType.Null }, new() { Types = DreamValueType.Mob }]
         };
 
-        Assert.That(CommandArguments.GetUsage(verb), Is.EqualTo("big-verb number [\"text\"] parameter"));
+        Assert.That(CommandArguments.GetUsage(verb), Is.EqualTo("big-verb number [\"text\"] mob"));
     }
 
     // A space is typed at the end of it

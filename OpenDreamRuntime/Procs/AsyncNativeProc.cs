@@ -180,16 +180,7 @@ namespace OpenDreamRuntime.Procs {
                     return ProcStatus.Returned;
                 }
 
-                // We need to call a proc.
-                if (_callProcNotify != null) {
-                    var callProcNotify = _callProcNotify;
-                    _callProcNotify = null;
-
-                    Thread.PushProcState(callProcNotify);
-                    return ProcStatus.Called;
-                }
-
-                // We've just finished calling a proc, notify our task
+                // We've just finished calling a proc, notify our task. It may go on to call another.
                 if (_callResult != null) {
                     var callTcs = _callTcs;
                     var callResult = _callResult.Value;
@@ -197,6 +188,15 @@ namespace OpenDreamRuntime.Procs {
                     _callResult = null;
 
                     callTcs.SetResult(callResult);
+                }
+
+                // We need to call a proc.
+                if (_callProcNotify != null) {
+                    var callProcNotify = _callProcNotify;
+                    _callProcNotify = null;
+
+                    Thread.PushProcState(callProcNotify);
+                    return ProcStatus.Called;
                 }
 
                 // Otherwise, we are still pending

@@ -27,6 +27,7 @@ public sealed partial class ServerVerbSystem : VerbSystem {
         _playerManager.PlayerStatusChanged += OnPlayerStatusChanged;
 
         SubscribeNetworkEvent<ExecuteVerbEvent>(OnVerbExecuted);
+        SubscribeNetworkEvent<RequestVerbChoicesEvent>(OnVerbChoicesRequested);
         SubscribeNetworkEvent<RegisterRepeatVerbEvent>(OnRepeatVerbStart);
         SubscribeNetworkEvent<UnregisterRepeatVerbEvent>(OnRepeatVerbStop);
     }
@@ -46,7 +47,8 @@ public sealed partial class ServerVerbSystem : VerbSystem {
             for (int i = 0; i < verb.ArgumentTypes.Count; i++) {
                 verbArguments[i] = new VerbArg {
                     Name = verb.ArgumentNames![i],
-                    Types = verb.ArgumentTypes[i]
+                    Types = verb.ArgumentTypes[i],
+                    List = GetArgumentList(verb, i)
                 };
             }
         }
@@ -205,19 +207,31 @@ public sealed partial class ServerVerbSystem : VerbSystem {
                 return;
             }
 
-            // Convert the values the client gave to DreamValues
-            DreamValue[] arguments = new DreamValue[argCount];
-            for (int i = 0; i < argCount; i++) {
-                var argType = verb.ArgumentTypes![i];
+            DreamThread.Run($"Get arguments of verb {msg.VerbId} by {args.SenderSession.Name}", async state => {
+                var arguments = new DreamValue[argCount];
 
-                if (!connection.TryConvertPromptResponse(argType, msg.Arguments[i], out arguments[i])) {
-                    _sawmill.Error(
-                        $"User \"{args.SenderSession.Name}\" gave an invalid value for argument #{i + 1} of verb \"{verb.Name}\"");
-                    return;
+                try {
+                    var invalid = await ConvertArguments(state, connection, src, verb, msg.Arguments, arguments);
+                    if (connection.Session == null)
+                        return DreamValue.Null; // They left while we were getting a list
+
+                    if (invalid != null) {
+                        RaiseNetworkEvent(new InvalidVerbArgumentEvent(msg.VerbId, invalid), connection.Session);
+                        return DreamValue.Null;
+                    }
+
+                    // Getting a list may have taken a while or changed things
+                    if (src.Deleted || !CanExecute(connection, src, verb))
+                        return DreamValue.Null;
+
+                    // In its own thread, as this one holds on to the last list until it ends
+                    RunVerb(verb, $"verb {msg.VerbId}", src, connection, arguments);
+                    return DreamValue.Null;
+                } finally {
+                    foreach (var argument in arguments)
+                        argument.DecRef();
                 }
-            }
-
-            RunVerb(verb, $"verb {msg.VerbId}", src, connection, arguments);
+            }).Dispose();
         }
     }
 

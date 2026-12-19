@@ -683,29 +683,64 @@ internal sealed partial class DreamInterfaceManager : IDreamInterfaceManager {
     }
 
     public void Prompt(DreamValueType types, string title, string message, string defaultValue, Action<DreamValueType, object?>? onClose) {
-        PromptWindow? prompt = null;
         bool canCancel = (types & DreamValueType.Null) == DreamValueType.Null;
-
-        if ((types & DreamValueType.Text) == DreamValueType.Text) {
-            prompt = new TextPrompt(title, message, defaultValue, canCancel, onClose);
-        } else if ((types & DreamValueType.Num) == DreamValueType.Num) {
-            prompt = new NumberPrompt(title, message, defaultValue, canCancel, onClose);
-        } else if ((types & DreamValueType.Message) == DreamValueType.Message) {
-            prompt = new MessagePrompt(title, message, defaultValue, canCancel, onClose);
-        } else if ((types & DreamValueType.Color) == DreamValueType.Color) {
-            prompt = new ColorPrompt(title, message, defaultValue, canCancel, onClose);
-        }
+        var prompt = CreatePrompt(types, title, message, defaultValue, canCancel, onClose);
 
         if (prompt != null) {
             ShowPrompt(prompt);
         }
     }
 
-    public bool RunCommand(string fullCommand, bool repeating = false, bool typed = false) {
-        if (typed && _commandProblem != null) {
-            DefaultWindow?.ClearStatus(_commandProblem);
-            _commandProblem = null;
+    /// <returns>The prompt that asks for one of these types, or null if there's none for them</returns>
+    private static InputWindow? CreatePrompt(DreamValueType types, string title, string message, string defaultValue, bool canCancel, Action<DreamValueType, object?>? onClose) {
+        if ((types & (DreamValueType.Text | DreamValueType.CommandText)) != 0)
+            return new TextPrompt(title, message, defaultValue, canCancel, onClose);
+        if ((types & DreamValueType.Num) != 0)
+            return new NumberPrompt(title, message, defaultValue, canCancel, onClose);
+        if ((types & DreamValueType.Message) != 0)
+            return new MessagePrompt(title, message, defaultValue, canCancel, onClose);
+        if ((types & DreamValueType.Color) != 0)
+            return new ColorPrompt(title, message, defaultValue, canCancel, onClose);
+
+        return null;
+    }
+
+    public void PromptVerbArgument(DreamValueType types, string title, string message, string[]? choices, Action<DreamValueType, object?> onClose) {
+        var prompt = choices != null
+            ? new ListPrompt(title, message, string.Empty, true, choices, onClose)
+            : CreatePrompt(types, title, message, string.Empty, true, onClose);
+
+        if (prompt == null) {
+            onClose(DreamValueType.Null, null);
+            return;
         }
+
+        if ((types & DreamValueType.Null) != 0)
+            prompt.AddNoneButton();
+        ShowPrompt(prompt);
+    }
+
+    public void ShowCommandProblem(string problem, string? usage, bool inStatusBar) {
+        DefaultOutput?.Output((usage == null ? problem : $"{problem}\n{usage}").Replace("&", "&amp;").Replace("<", "&lt;"), null);
+
+        // vgstation13's skin has no output to say it in, only a chat page that the game fills
+        if (inStatusBar && DefaultOutput is not { UIElement.VisibleInTree: true }) {
+            _commandProblem = usage == null ? problem : $"{problem}, {usage}";
+            DefaultWindow?.SetStatus(_commandProblem);
+        }
+    }
+
+    public void ClearCommandProblem() {
+        if (_commandProblem == null)
+            return;
+
+        DefaultWindow?.ClearStatus(_commandProblem);
+        _commandProblem = null;
+    }
+
+    public bool RunCommand(string fullCommand, bool repeating = false, bool typed = false) {
+        if (typed)
+            ClearCommandProblem();
 
         switch (fullCommand) {
             case not null when fullCommand.StartsWith("byond://?", StringComparison.OrdinalIgnoreCase):
@@ -794,16 +829,8 @@ internal sealed partial class DreamInterfaceManager : IDreamInterfaceManager {
                 } else {
                     _sawmill.Info($"Ignoring command with an invalid argument \"{invalid}\": {fullCommand}");
 
-                    var problem = $"Sorry, the following is not valid: {invalid}";
-                    var usage = $"usage: {CommandArguments.GetUsage(verbInfo)}";
-                    DefaultOutput?.Output($"{problem}\n{usage}".Replace("&", "&amp;").Replace("<", "&lt;"), null);
-
-                    // vgstation13's skin has no output to say it in, only a chat page that the game fills
-                    if (typed && DefaultOutput is not { UIElement.VisibleInTree: true }) {
-                        _commandProblem = $"{problem}, {usage}";
-                        DefaultWindow?.SetStatus(_commandProblem);
-                    }
-
+                    ShowCommandProblem($"Sorry, the following is not valid: {invalid}",
+                        $"usage: {CommandArguments.GetUsage(verbInfo)}", typed);
                     return false;
                 }
 
@@ -1487,6 +1514,28 @@ public interface IDreamInterfaceManager {
     /// </summary>
     /// <param name="onClose">Gets the number of the one they chose, counting from 0, or null if they cancelled</param>
     public void PromptList(string title, string message, string defaultValue, bool canCancel, string[] values, Action<DreamValueType, object?>? onClose);
+
+    /// <summary>
+    /// Asks the user for an argument of a verb. Unlike the other prompts this one can always be cancelled, and then the verb isn't run.
+    /// </summary>
+    /// <param name="types">What to ask for. With <see cref="DreamValueType.Null"/> there's a button to leave it out.</param>
+    /// <param name="title">The prompt's title</param>
+    /// <param name="message">The text above the input</param>
+    /// <param name="choices">What to choose from, or null to let the user enter a value</param>
+    /// <param name="onClose">Gets <see cref="DreamValueType.Null"/> if they cancelled, <see cref="DreamValueType.Anything"/> and null
+    /// if they left it out, the number of the choice counting from 0, or the value they entered</param>
+    public void PromptVerbArgument(DreamValueType types, string title, string message, string[]? choices, Action<DreamValueType, object?> onClose);
+
+    /// <summary>
+    /// Tells the user what's wrong with a command or verb they ran
+    /// </summary>
+    /// <param name="problem">What's wrong</param>
+    /// <param name="usage">How to write the command, or null</param>
+    /// <param name="inStatusBar">Whether to show it in the status bar if there's no output to see it in</param>
+    public void ShowCommandProblem(string problem, string? usage, bool inStatusBar);
+
+    /// <summary>Clears what <see cref="ShowCommandProblem"/> put in the status bar</summary>
+    public void ClearCommandProblem();
 
     /// <summary>
     /// Runs a client command, or a verb with the arguments after its name

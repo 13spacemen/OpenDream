@@ -25,6 +25,9 @@ public sealed class DMProc : DreamProc {
     public readonly List<SourceInfoJson> SourceInfo;
     public readonly int LocalCount;
 
+    /// <summary>For each argument, the <see cref="ProcArgumentJson.ListProc"/> that a verb's player picks it from</summary>
+    public readonly int?[]? ArgumentListProcs;
+
     public readonly AtomManager AtomManager;
     public readonly DreamManager DreamManager;
     public readonly DreamRefManager RefManager;
@@ -43,6 +46,8 @@ public sealed class DMProc : DreamProc {
         LocalNames = json.Locals ?? [];
         SourceInfo = json.SourceInfo;
         LocalCount = json.MaxVariableId;
+        if (json.Arguments?.Any(argument => argument.ListProc != null) == true)
+            ArgumentListProcs = json.Arguments.Select(argument => argument.ListProc).ToArray();
         _maxStackSize = json.MaxStackSize;
         IsNullProc = CheckIfNullProc();
 

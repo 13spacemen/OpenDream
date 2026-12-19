@@ -26,6 +26,15 @@ public sealed class ProcDefinitionJson {
 public struct ProcArgumentJson {
     public required string Name { get; init; }
     public DMValueType Type { get; init; }
+
+    /// <summary>
+    /// The proc that returns the list a verb's player picks this argument from, <c>in mob_list</c> for example.
+    /// It's an element of <see cref="DreamCompiledJson.Procs"/>, or <see cref="ViewList"/>.
+    /// </summary>
+    public int? ListProc { get; init; }
+
+    /// <summary>The argument is <c>as anything</c> without a list, which means everything in view()</summary>
+    public const int ViewList = -1;
 }
 
 public struct LocalVariableJson {
