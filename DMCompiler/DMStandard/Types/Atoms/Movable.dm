@@ -32,11 +32,17 @@
 	proc/Bump(atom/Obstacle)
 
 	proc/Move(atom/NewLoc, Dir=0) as num
-		if (isnull(NewLoc) || loc == NewLoc)
+		if (isnull(NewLoc))
 			return FALSE
 
-		if (Dir != 0)
+		// Without a Dir, a move between turfs faces where it goes, and one into or out of anything else faces south
+		if (!Dir && loc != NewLoc)
+			Dir = (isturf(loc) && isturf(NewLoc)) ? get_dir(src, NewLoc) : SOUTH
+		if (Dir)
 			dir = Dir
+
+		if (loc == NewLoc)
+			return FALSE
 
 		var/list/multi_tile_move = opendream_multi_tile_move(src, NewLoc)
 		if (!isnull(multi_tile_move))
