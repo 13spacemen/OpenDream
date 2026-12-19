@@ -222,33 +222,16 @@ internal static class DreamProcNativeRoot {
             return new DreamValue(float.PositiveInfinity);
         }
 
-        var position1 = bundle.AtomManager.GetAtomPosition(origin);
-        var position2 = bundle.AtomManager.GetAtomPosition(target);
-        if (position1.Z != position2.Z) {
+        var iconSize = bundle.DreamManager.WorldInstance.IconSize;
+        if (!DreamBounds.TryGetBox(origin, iconSize, out var box1) ||
+            !DreamBounds.TryGetBox(target, iconSize, out var box2) ||
+            box1.Z != box2.Z) {
             return new DreamValue(float.PositiveInfinity);
         }
 
-        //todo, support step for pixel movement
-        if (!origin.TryGetVariable("bound_width", out var originWidth)) {
-            originWidth = new(bundle.DreamManager.WorldInstance.IconSize);
-        }
-
-        if (!origin.TryGetVariable("bound_height", out var originHeight)) {
-            originHeight = new(bundle.DreamManager.WorldInstance.IconSize);
-        }
-
-        if (!target.TryGetVariable("bound_width", out var targetWidth)) {
-            targetWidth = new(bundle.DreamManager.WorldInstance.IconSize);
-        }
-
-        if (!origin.TryGetVariable("bound_height", out var targetHeight)) {
-            targetHeight = new(bundle.DreamManager.WorldInstance.IconSize);
-        }
-
-        return new DreamValue(MathF.Max(MathF.Abs(position2.X - position1.X) * bundle.DreamManager.WorldInstance.IconSize -
-                                    MathF.Abs(originWidth.MustGetValueAsFloat() + targetWidth.MustGetValueAsFloat()) / 2,
-                                    MathF.Abs(position2.Y - position1.Y) * bundle.DreamManager.WorldInstance.IconSize -
-                                    MathF.Abs(originHeight.MustGetValueAsFloat() + targetHeight.MustGetValueAsFloat()) / 2));
+        var distanceX = Math.Max(box2.Left - box1.Right, box1.Left - box2.Right);
+        var distanceY = Math.Max(box2.Bottom - box1.Top, box1.Bottom - box2.Top);
+        return new DreamValue((float)Math.Max(distanceX, distanceY));
     }
 
     [DreamProc("ceil")]
@@ -1988,6 +1971,42 @@ internal static class DreamProcNativeRoot {
 
         var light = lightsSystem.LightAt(turf.X, turf.Y, turf.Z);
         return new DreamValue((light.X + light.Y + light.Z) / 3);
+    }
+
+    /// <summary>
+    /// Not a BYOND proc: /atom/movable/Move() uses this to tell when a move involves something that covers several turfs.
+    /// See <see cref="DreamBounds.PlanMultiTileMove"/> for what it returns.
+    /// </summary>
+    [DreamProc("opendream_multi_tile_move")]
+    [DreamProcParameter("Mover", Type = DreamValueTypeFlag.DreamObject)]
+    [DreamProcParameter("NewLoc", Type = DreamValueTypeFlag.DreamObject)]
+    public static DreamValue NativeProc_opendream_multi_tile_move(NativeProc.Bundle bundle, DreamObject? src, DreamObject? usr) {
+        if (!bundle.GetArgument(0, "Mover").TryGetValueAsDreamObject<DreamObjectMovable>(out var mover) ||
+            !bundle.GetArgument(1, "NewLoc").TryGetValueAsDreamObject<DreamObjectAtom>(out var newLoc))
+            return DreamValue.Null;
+
+        var plan = DreamBounds.PlanMultiTileMove(bundle.ObjectTree, bundle.MapManager, mover, newLoc);
+        return plan != null ? new DreamValue(plan) : DreamValue.Null;
+    }
+
+    /// <summary>
+    /// Not a BYOND proc: the movables that a movable touches with its loc at To but not with it at From, for
+    /// /atom/movable/Move(). With NotAskedByEnter, only those that turf.Enter() leaves to it.
+    /// </summary>
+    [DreamProc("opendream_newly_touched")]
+    [DreamProcParameter("Mover", Type = DreamValueTypeFlag.DreamObject)]
+    [DreamProcParameter("From", Type = DreamValueTypeFlag.DreamObject)]
+    [DreamProcParameter("To", Type = DreamValueTypeFlag.DreamObject)]
+    [DreamProcParameter("NotAskedByEnter", Type = DreamValueTypeFlag.Float, DefaultValue = 0)]
+    public static DreamValue NativeProc_opendream_newly_touched(NativeProc.Bundle bundle, DreamObject? src, DreamObject? usr) {
+        if (!bundle.GetArgument(0, "Mover").TryGetValueAsDreamObject<DreamObjectMovable>(out var mover))
+            return DreamValue.Null;
+
+        bundle.GetArgument(1, "From").TryGetValueAsDreamObject<DreamObjectAtom>(out var from);
+        bundle.GetArgument(2, "To").TryGetValueAsDreamObject<DreamObjectAtom>(out var to);
+        var exceptSingleTile = bundle.GetArgument(3, "NotAskedByEnter").IsTruthy() && bundle.DreamManager.WorldInstance.LegacyMovement;
+
+        return new DreamValue(DreamBounds.GetNewlyTouched(bundle.ObjectTree, bundle.MapManager, mover, from, to, exceptSingleTile));
     }
 
     [DreamProc("orange")]

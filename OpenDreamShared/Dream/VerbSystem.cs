@@ -148,6 +148,18 @@ public class VerbSystem : EntitySystem {
 }
 
 public static class VerbAccessibilityExtensions {
+    /// <summary>
+    /// Whether this is a "set src in ...", where the user picks one of the objects, rather than a "set src = ..."
+    /// </summary>
+    public static bool IsIn(this VerbSystem.VerbAccessibility accessibility) =>
+        accessibility
+            is VerbSystem.VerbAccessibility.InView
+            or VerbSystem.VerbAccessibility.InOView
+            or VerbSystem.VerbAccessibility.InRange
+            or VerbSystem.VerbAccessibility.InORange
+            or VerbSystem.VerbAccessibility.InWorld
+            or VerbSystem.VerbAccessibility.InUsr;
+
     public static bool IsO(this VerbSystem.VerbAccessibility accessibility) =>
         accessibility
             is VerbSystem.VerbAccessibility.OView

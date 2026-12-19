@@ -65,6 +65,9 @@ public sealed partial class DummyDreamInterfaceManager : IDreamInterfaceManager 
     public void Prompt(DreamValueType types, string title, string message, string defaultValue, Action<DreamValueType, object?>? onClose) {
     }
 
+    public void PromptList(string title, string message, string defaultValue, bool canCancel, string[] values, Action<DreamValueType, object?>? onClose) {
+    }
+
     /// <summary>
     /// Raised with each prompt the server asks for, so tests can see and answer them
     /// </summary>

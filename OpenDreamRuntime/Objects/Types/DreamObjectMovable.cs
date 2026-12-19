@@ -18,6 +18,18 @@ public class DreamObjectMovable : DreamObjectAtom {
     public int Y => Position.Y;
     public int Z => (int)_transformComponent.MapID;
 
+    /// <summary>
+    /// Our bounding box, in pixels from the bottom left of our loc. Null when it's exactly one tile. The step_* and bound_*
+    /// vars set it.
+    /// </summary>
+    public DreamBounds.Box? CustomBounds { get; private set; }
+
+    /// <summary>
+    /// The tiles <see cref="CustomBounds"/> covers, relative to our loc. Null when that's our loc and nothing else, as it is
+    /// for nearly everything. Each turf this covers has us in its contents.
+    /// </summary>
+    public DreamBounds.TileBlock? Reach { get; private set; }
+
     private readonly TransformComponent _transformComponent;
     private readonly MovableContentsList _contents;
     private string? _screenLoc;
@@ -69,6 +81,8 @@ public class DreamObjectMovable : DreamObjectAtom {
             MetaDataSystem?.SetEntityDescription(Entity, GetRTEntityDesc(), metaData);
         }
 
+        UpdateCustomBounds();
+
         args.GetArgument(0).TryGetValueAsDreamObject<DreamObjectAtom>(out var loc);
         SetLoc(loc); //loc is set before /New() is ever called
     }
@@ -102,7 +116,7 @@ public class DreamObjectMovable : DreamObjectAtom {
             case "bound_width":
             case "bound_height":
             case "step_size":
-                // Defaults to the icon size. Only bounds(), obounds() and locs use custom bounds; movement doesn't.
+                // Defaults to the icon size. Movement and turf contents only care about which turfs the bounds cover.
                 // step_size is only read back (e.g. to scale glide_size); it doesn't change how far Move() goes.
                 if (base.TryGetVar(varName, out value) && !value.IsNull)
                     return true;
@@ -180,6 +194,21 @@ public class DreamObjectMovable : DreamObjectAtom {
 
                 break;
             }
+            case "bound_width":
+            case "bound_height":
+            case "bound_x":
+            case "bound_y":
+            case "step_x":
+            case "step_y": {
+                // Code that moves things often sets these to what they are already
+                using var oldValue = GetVariable(varName);
+                if (oldValue.Equals(value))
+                    break;
+
+                base.SetVar(varName, value);
+                UpdateCustomBounds();
+                break;
+            }
             case "screen_loc":
                 value.TryGetValueAsString(out var screenLoc);
 
@@ -213,6 +242,8 @@ public class DreamObjectMovable : DreamObjectAtom {
 
         if (DreamMapManager.TryGetCellAt(Position, Z, out var oldMapCell))
             oldMapCell.Movables.Remove(this);
+        if (Reach != null && oldLoc is DreamObjectTurf oldTurf)
+            RemoveReach(oldTurf);
 
         // Lights clients draw themselves (opendream_light()) are stopped by what's opaque, and DM code is told how bright
         // tiles are from them
@@ -226,6 +257,8 @@ public class DreamObjectMovable : DreamObjectAtom {
                 TransformSystem.SetWorldPosition(Entity, new Vector2(turf.X, turf.Y));
 
                 turf.Cell.Movables.Add(this);
+                if (Reach != null)
+                    AddReach(turf);
                 if (stopsLight)
                     EntityManager.System<ServerDreamLightsSystem>().TurfContentsChanged(turf.X, turf.Y, turf.Z);
                 if (oldLoc is null)
@@ -253,6 +286,42 @@ public class DreamObjectMovable : DreamObjectAtom {
 
         // Release the old loc once this has moved: that can delete it, and its Del() may move this again
         oldLoc?.DecRef();
+    }
+
+    private void UpdateCustomBounds() {
+        var iconSize = DreamManager.WorldInstance.IconSize;
+        CustomBounds = DreamBounds.ReadCustomBounds(this, iconSize);
+
+        var reach = DreamBounds.GetReach(CustomBounds, iconSize);
+        if (reach == Reach)
+            return;
+
+        var turf = Loc as DreamObjectTurf;
+        if (Reach != null && turf != null)
+            RemoveReach(turf);
+
+        Reach = reach;
+        if (Reach != null && turf != null)
+            AddReach(turf);
+    }
+
+    /// <summary>Puts us in the contents of the turfs we cover with our loc at this turf</summary>
+    private void AddReach(DreamObjectTurf loc) {
+        loc.Cell.MultiTileMovables++;
+
+        foreach (var turf in DreamBounds.GetTurfs(DreamMapManager, DreamBounds.GetTilesAt(this, loc), loc.Z)) {
+            if (turf != loc)
+                (turf.Cell.Reaching ??= new()).Add(this);
+        }
+    }
+
+    private void RemoveReach(DreamObjectTurf loc) {
+        loc.Cell.MultiTileMovables--;
+
+        foreach (var turf in DreamBounds.GetTurfs(DreamMapManager, DreamBounds.GetTilesAt(this, loc), loc.Z)) {
+            if (turf != loc)
+                turf.Cell.Reaching?.Remove(this);
+        }
     }
 
     // The area's first turf in world order: lowest z, then lowest y, then lowest x
