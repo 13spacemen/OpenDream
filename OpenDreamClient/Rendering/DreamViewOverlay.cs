@@ -253,6 +253,7 @@ internal sealed partial class DreamViewOverlay : Overlay {
         }
 
         var tiles = CalculateTileVisibility(gridUid, grid, eyeTile, seeVis, mobSight?.SeeInDark);
+        _lastView = new(eye, gridUid, grid, eyeTile.GridIndices, eyeCoords.Position, sight);
 
         RefreshRenderTargets(viewportSize, targetSize);
 
@@ -943,9 +944,7 @@ internal sealed partial class DreamViewOverlay : Overlay {
                 // Things on tiles the eye can't see (out of sight or unlit) are hidden,
                 // unless the eye's sight flags let it see that kind of thing anywhere
                 var seenEverywhere = SightSeesEverywhere(entity, eye, sight);
-                var tilePos = entityTile - eyeTile.GridIndices + _tileViewRange.Center + 1;
-                var tileDrawn = tilePos is { X: >= 0, Y: >= 0 } && tilePos.X < tiles.GetLength(0) && tilePos.Y < tiles.GetLength(1) &&
-                                tiles[tilePos.X, tilePos.Y] is { } tile && IsTileDrawn(tile);
+                var tileDrawn = IsTileDrawn(entityTile - eyeTile.GridIndices);
                 if (!tileDrawn && !seenEverywhere)
                     continue;
 
