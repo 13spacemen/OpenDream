@@ -12,8 +12,8 @@ const highp float WALL_BACK = 0.55;
 
 varying highp vec2 here;
 varying highp vec2 inTile;
-// How much each side of a wall is seen: south, north, west and east. All 0 for a floor. For a wall only seen from a corner
-// it's touched at, -1 and then which corner.
+// How much each side of a wall counts: south, north, west and east. With 2 more for each corner that does: south-west,
+// south-east, north-west and north-east. All 0 for a floor. See WallLight.cs.
 varying highp vec4 sides;
 
 void vertex() {
@@ -30,23 +30,26 @@ highp vec3 lightAt(highp vec2 point) {
 void fragment() {
     highp vec3 light;
 
-    if (sides.x < 0.0) {
-        highp vec2 corner = sides.yz;
-        highp vec2 away = abs(inTile - corner);
-
-        light = lightAt(corner + (corner * 2.0 - 1.0) * INSET) * mix(1.0, WALL_BACK, max(away.x, away.y));
-    } else if (sides.x + sides.y + sides.z + sides.w > 0.0) {
+    if (sides.x + sides.y + sides.z + sides.w > 0.0) {
+        highp vec4 corners = step(1.5, sides);
+        highp vec4 seen = sides - corners * 2.0;
         highp vec4 near = vec4(1.0 - inTile.y, inTile.y, 1.0 - inTile.x, inTile.x);
-        highp vec4 weight = sides * near * near + step(0.0001, sides) * 0.0001;
+        highp vec4 nearCorner = min(near.zwzw, near.xxyy);
+        highp vec4 weight = seen * near * near + step(0.0001, seen) * 0.0001;
+        highp vec4 cornerWeight = corners * (nearCorner * nearCorner + 0.0001);
         highp vec2 along = clamp(inTile, 0.02, 0.98);
 
         light = lightAt(vec2(along.x, -INSET)) * weight.x +
                 lightAt(vec2(along.x, 1.0 + INSET)) * weight.y +
                 lightAt(vec2(-INSET, along.y)) * weight.z +
-                lightAt(vec2(1.0 + INSET, along.y)) * weight.w;
-        light /= weight.x + weight.y + weight.z + weight.w;
+                lightAt(vec2(1.0 + INSET, along.y)) * weight.w +
+                lightAt(vec2(-INSET, -INSET)) * cornerWeight.x +
+                lightAt(vec2(1.0 + INSET, -INSET)) * cornerWeight.y +
+                lightAt(vec2(-INSET, 1.0 + INSET)) * cornerWeight.z +
+                lightAt(vec2(1.0 + INSET, 1.0 + INSET)) * cornerWeight.w;
+        light /= dot(weight + cornerWeight, vec4(1.0));
 
-        near *= step(0.0001, sides);
+        near = max(near * step(0.0001, seen), nearCorner * corners);
         light *= mix(WALL_BACK, 1.0, max(max(near.x, near.y), max(near.z, near.w)));
     } else {
         light = lightAt(inTile);

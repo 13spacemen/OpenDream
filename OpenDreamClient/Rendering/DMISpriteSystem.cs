@@ -61,6 +61,11 @@ internal sealed partial class DMISpriteSystem : EntitySystem {
         return view;
     }
 
+    /// <inheritdoc cref="DreamViewOverlay.DrawScreenTexts"/>
+    public void DrawScreenTexts(DrawingHandleScreen handle, UIBox2i view) {
+        _mapOverlay.DrawScreenTexts(handle, view);
+    }
+
     public void RemoveSecondaryMap(SecondaryMapView view) {
         if (!_secondaryMaps.Remove(view))
             return;

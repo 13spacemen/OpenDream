@@ -115,6 +115,7 @@ public sealed partial class ControlMap(ControlDescriptor controlDescriptor, Cont
         Viewport.OnMouseMove += OnViewportMouseMoveEvent;
         Viewport.OnMouseExited += OnViewportMouseExitedEvent;
         Viewport.OnMouseWheel += OnViewportMouseWheelEvent;
+        Viewport.OnDrawOver += OnViewportDrawOver;
         Viewport.OnVisibilityChanged += (args) => {
             if (args.Visible) {
                 OnShowEvent();
@@ -182,6 +183,11 @@ public sealed partial class ControlMap(ControlDescriptor controlDescriptor, Cont
         _entitySystemManager.Resolve(ref _mouseInput);
         _mouseInput.HandleMouseWheel(Viewport, e, Window != null ? $"{Window.Id.Value}.{Id.Value}" : Id.Value);
         e.Handle();
+    }
+
+    private void OnViewportDrawOver(DrawingHandleScreen handle, UIBox2i view) {
+        if (SecondaryView == null && _entitySystemManager.TryGetEntitySystem(out DMISpriteSystem? spriteSystem))
+            spriteSystem.DrawScreenTexts(handle, view);
     }
 
     public void OnShowEvent() {
