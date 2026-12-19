@@ -110,6 +110,20 @@ public sealed class PromptTests : ContentUnitTest {
     }
 
     /// <summary>
+    /// Text copied in Windows has "\r\n" line breaks, and the game gets "\n". In vgstation13 a pasted song's lines of 50
+    /// characters, the most an instrument takes, were one too long.
+    /// </summary>
+    [Test]
+    public void PastedLineBreaks() {
+        var prompt = new MessagePrompt("Title", "Message", "default", true, (type, value) => _answers.Add((type, value)));
+
+        Descendants(prompt).OfType<TextEdit>().Single().InsertAtCursor("BPM: 150\r\nC4,D4\r\n\r\nE4");
+        Call(prompt, "ButtonClicked", "Ok");
+
+        Assert.That(_answers, Is.EqualTo(new[] { (DreamValueType.Message, (object)"BPM: 150\nC4,D4\n\nE4") }));
+    }
+
+    /// <summary>
     /// The window is as high as what's in it needs, so a message of several lines left no room for a list without a height
     /// of its own. With vgstation13's bank security setting only the explanation showed, and nothing could be chosen.
     /// </summary>

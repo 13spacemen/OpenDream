@@ -76,7 +76,7 @@ internal sealed class ControlInput(ControlDescriptor controlDescriptor, ControlW
     public override bool TryGetProperty(string property, [NotNullWhen(true)] out IDMFProperty? value) {
         switch (property) {
             case "text":
-                value = new DMFPropertyString(_multiLineBox != null ? Rope.Collapse(_multiLineBox.TextRope) : _textBox.Text);
+                value = new DMFPropertyString(_multiLineBox != null ? GetMultiLineText(_multiLineBox) : _textBox.Text);
                 return true;
             default:
                 return base.TryGetProperty(property, out value);
@@ -107,6 +107,13 @@ internal sealed class ControlInput(ControlDescriptor controlDescriptor, ControlW
                 base.SetProperty(property, value, manualWinset);
                 break;
         }
+    }
+
+    /// <summary>
+    /// The text of a multi-line text box, with "\n" for a line break as in BYOND. Text pasted from Windows has "\r\n".
+    /// </summary>
+    public static string GetMultiLineText(TextEdit textEdit) {
+        return Rope.Collapse(textEdit.TextRope).Replace("\r", "");
     }
 
     private void UpdateMultiLineStyle() {
