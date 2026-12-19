@@ -215,7 +215,9 @@ internal sealed partial class DreamViewOverlay {
         var wasActive = _lightmapActive;
         _lightmapActive = false;
         _lightsChanged = false;
-        var wanted = _lightmapSpritesSeen || _entityManager.Count<DreamLightsComponent>() > 0;
+        // Not only once the game's lighting has been seen: that may all be on tiles that are only seen by this light
+        var wanted = _lightmapSpritesSeen || _entityManager.Count<DreamLightsComponent>() > 0 ||
+                     _entityManager.HasComponent<DreamSkiesComponent>(gridUid);
         _lightmapSpritesSeen = false;
         if (!wanted) {
             _tileInfoDirty |= wasActive; // Tiles may have been seen by the light there was
