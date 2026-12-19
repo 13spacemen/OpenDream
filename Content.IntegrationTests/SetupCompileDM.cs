@@ -28,6 +28,7 @@ public sealed class SetupCompileDm {
             Files = files,
             DumpPreprocessor = true,
             StoreMessages = true,
+            MacroDefines = System.Environment.GetEnvironmentVariable("TILE_MOVEMENT") != null ? new() { { "TILE_MOVEMENT", "" } } : null,
         });
 
         Assert.That(successfulCompile && File.Exists(CompiledProject), "Failed to compile DM test project!\r\n"+String.Join("\r\n", compiler.CompilerMessages));

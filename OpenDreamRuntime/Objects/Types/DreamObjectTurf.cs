@@ -80,7 +80,8 @@ public sealed class DreamObjectTurf : DreamObjectAtom {
         base.HandleDeletion();
     }
 
-    public override bool IsListedVar(string varName) => varName is not ("animate_movement" or "screen_loc");
+    public override bool IsListedVar(string varName) =>
+        varName is not ("animate_movement" or "screen_loc" or "opendream_enter_contents");
 
     protected override bool TryGetVar(string varName, out DreamValue value) {
         switch (varName) {
@@ -104,6 +105,24 @@ public sealed class DreamObjectTurf : DreamObjectAtom {
                 Contents.IncRef();
                 value = new(Contents);
                 return true;
+            case "opendream_enter_contents": {
+                if (!DreamManager.WorldInstance.LegacyMovement) {
+                    value = DreamValue.Null;
+                    return true;
+                }
+
+                if (!Cell.HasMultiTile)
+                    goto case "contents";
+
+                var singleTile = ObjectTree.CreateList();
+                foreach (var movable in Cell.Movables) {
+                    if (movable.Reach == null)
+                        singleTile.Add(new(movable));
+                }
+
+                value = new(singleTile);
+                return true;
+            }
             default:
                 return base.TryGetVar(varName, out value);
         }
