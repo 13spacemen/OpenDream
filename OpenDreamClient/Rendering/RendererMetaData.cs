@@ -40,6 +40,12 @@ internal sealed class RendererMetaData : IComparable<RendererMetaData> {
     public Vector2 RenderPosOffset;
     public string? RenderSource;
     public string? RenderTarget;
+
+    /// <summary>
+    /// The sprite drawn on our <see cref="RenderSource"/>, which gets our clicks if we have PASS_MOUSE
+    /// </summary>
+    public RendererMetaData? PassMouseTo;
+
     public List<RendererMetaData>? KeepTogetherGroup;
 
     /// <summary>
@@ -299,6 +305,11 @@ internal sealed class RendererMetaData : IComparable<RendererMetaData> {
     public bool HasRenderSource => !string.IsNullOrEmpty(RenderSource);
     public bool ShouldPassMouse => HasRenderSource && (AppearanceFlags & AppearanceFlags.PassMouse) != 0;
 
+    /// <summary>
+    /// The sprite that clicks on this go to, if it has any mouse opacity
+    /// </summary>
+    public RendererMetaData? ClickTarget => ShouldPassMouse ? PassMouseTo : this;
+
     public RendererMetaData() {
         Reset();
     }
@@ -324,6 +335,7 @@ internal sealed class RendererMetaData : IComparable<RendererMetaData> {
         RenderPosOffset = Vector2.Zero;
         RenderSource = "";
         RenderTarget = "";
+        PassMouseTo = null;
         KeepTogetherGroup = null; //don't actually need to allocate this 90% of the time
         InKeepTogetherGroup = false;
         IsFinishedGroup = false;
