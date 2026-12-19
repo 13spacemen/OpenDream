@@ -95,7 +95,9 @@ internal sealed partial class VerbMenuPopup : Popup {
 
     private void AddVerb(int verbId, ClientObjectReference verbSrc, VerbSystem.VerbInfo verbInfo) {
         var button = AddButton(verbInfo.Name);
-        var takesTargetArg = verbInfo.GetTargetType() != null;
+        // The target's own "set src in ..." verbs already have it as their src, and ask for their arguments
+        var isTargetSrc = verbSrc.Equals(_target) && verbInfo.Accessibility.IsIn();
+        var takesTargetArg = !isTargetSrc && verbInfo.GetTargetType() != null;
 
         button.OnPressed += _ => {
             _verbSystem?.ExecuteVerb(verbSrc, verbId, takesTargetArg ? [_target] : []);

@@ -50,6 +50,37 @@ var/global/list/areas_by_type = list()
 	set src = usr.loc
 	src.name = "used"
 
+//Those that start with "menu" are in the right click menu
+/obj/in_menu/verb/menu_default()
+/obj/in_menu/verb/menu_in_usr()
+	set src in usr
+	src.name = "used"
+/obj/in_menu/verb/menu_text(T as text)
+	set src in usr
+	src.desc = T
+/obj/in_menu/verb/menu_no_category()
+	set src in usr
+	set category = null
+/obj/in_menu/verb/menu_in_view()
+	set src in view(1)
+/obj/in_menu/verb/menu_in_world()
+	set src in world
+/obj/in_menu/verb/not_in_popup()
+	set src in usr
+	set popup_menu = 0
+/obj/in_menu/verb/not_hidden()
+	set src in usr
+	set hidden = 1
+/obj/in_menu/verb/not_invisible()
+	set src in usr
+	set invisibility = 100
+/obj/in_menu/verb/not_implicit()
+	set src = view(1)
+/obj/in_menu/verb/not_usr_loc()
+	set src = usr.loc
+/mob/in_menu/verb/not_usr()
+/mob/in_menu/verb/menu_obj(obj/O as obj in view())
+
 /datum/unit_test/proc/RunTest()
 	throw EXCEPTION("You must override RunTest()")
 
