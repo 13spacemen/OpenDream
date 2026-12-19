@@ -292,6 +292,28 @@ internal sealed partial class VerbPanel : InfoPanel {
     }
 }
 
+/// <summary>
+/// The tabs of an INFO control. Lays out everything in them anew when the pane they're in is put back in a window.
+/// </summary>
+/// <remarks>
+/// What changes while a control is out of the window is never laid out: the UI manager drops the update, and takes
+/// the control for one that's still waiting for it from then on. RT restyles what's put in a window, which has it all
+/// laid out again, but not below a control with a stylesheet of its own, as these tabs have in a skin's colors.
+/// </remarks>
+internal sealed class InfoTabContainer : TabContainer {
+    protected override void EnteredTree() {
+        base.EnteredTree();
+        InvalidateLayout(this);
+    }
+
+    private static void InvalidateLayout(Control control) {
+        control.InvalidateMeasure();
+        control.InvalidateArrange();
+        foreach (var child in control.Children)
+            InvalidateLayout(child);
+    }
+}
+
 public sealed partial class ControlInfo : InterfaceControl {
     public static readonly string StyleClassDMFInfo = "DMFInfo";
 
@@ -331,7 +353,7 @@ public sealed partial class ControlInfo : InterfaceControl {
     protected override Control CreateUIElement() {
         _container = new PanelContainer {
             Children = {
-                (_tabControl = new TabContainer())
+                (_tabControl = new InfoTabContainer())
             },
             StyleClasses = { StyleClassDMFInfo }
         };
