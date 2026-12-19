@@ -66,17 +66,20 @@ public sealed partial class ProcScheduler {
         // Update all asynchronous tasks that have finished waiting and are ready to resume.
         //
         // Note that this is in a loop with _deferredTasks.
-        // If a proc calls sleep(1) or such, it gets put into _deferredTasks.
-        // When we drain the _deferredTasks lists, it'll indirectly schedule things into _scheduled again.
+        // If a proc calls sleep(0) or such, it gets put into _deferredTasks.
+        // When we complete a deferred task, it'll indirectly schedule things into _scheduled again.
         // This should all happen synchronously (see above).
-        while (_scheduled.Count > 0 || _deferredTasks.Count > 0) {
-            while (_scheduled.TryDequeue(out _current)) {
-                _current.SafeResume();
-            }
+        // Each one is resumed before the next is completed, to keep sleep(0)s and spawn(0)s in the order they were made.
+        ResumeScheduled();
+        while (_deferredTasks.TryDequeue(out var entry)) {
+            CompleteDelay(entry);
+            ResumeScheduled();
+        }
+    }
 
-            while (_deferredTasks.TryDequeue(out var entry)) {
-                CompleteDelay(entry);
-            }
+    private void ResumeScheduled() {
+        while (_scheduled.TryDequeue(out _current)) {
+            _current.SafeResume();
         }
     }
 

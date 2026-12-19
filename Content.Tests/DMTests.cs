@@ -138,6 +138,7 @@ public sealed partial class DMTests : ContentUnitTest {
 
         // Tick until our inner call has finished
         while (!callTask.IsCompleted) {
+            _gameTiming.CurTick = new GameTick(_gameTiming.CurTick.Value + 1); // For the procs that sleep
             _dreamMan.Update();
             _taskManager.ProcessPendingTasks();
 

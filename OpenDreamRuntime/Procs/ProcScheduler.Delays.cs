@@ -9,7 +9,11 @@ public sealed partial class ProcScheduler {
     [Dependency] private IGameTiming _gameTiming = default!;
     [Dependency] private DreamManager _dreamManager = default!;
 
-    private readonly PriorityQueue<DelayEntry, uint> _tickers = new();
+    // Ordered by the tick to wake on (high 32 bits), then by when the delay started (low 32 bits).
+    // PriorityQueue doesn't keep the order of equal priorities, but BYOND wakes delays that end on the same tick
+    // in the order they started. A loop that counts on an early start in the tick would otherwise end up late in it.
+    private readonly PriorityQueue<DelayEntry, ulong> _tickers = new();
+    private uint _delaysStarted; // Wrapping around only misorders the delays pending at that moment
 
     // This is for deferred tasks that need to fire in the current tick.
     private readonly Queue<DelayEntry> _deferredTasks = new();
@@ -71,15 +75,17 @@ public sealed partial class ProcScheduler {
             return;
         }
 
-        _tickers.Enqueue(entry, _gameTiming.CurTick.Value + (uint)ticks); //safe cast because ticks is always positive here
+        var wakeTick = _gameTiming.CurTick.Value + (uint)ticks; //safe cast because ticks is always positive here
+        _tickers.Enqueue(entry, ((ulong)wakeTick << 32) | _delaysStarted++);
     }
 
     private void UpdateDelays() {
-        while (_tickers.TryPeek(out var entry, out var ticksAt)) {
-            if (ticksAt > _gameTiming.CurTick.Value)
+        while (_tickers.TryPeek(out var entry, out var priority)) {
+            if ((uint)(priority >> 32) > _gameTiming.CurTick.Value)
                 break; //queue is sorted, so if we hit a ticker that isn't ready, we can stop
-            CompleteDelay(entry);
             _tickers.Dequeue();
+            CompleteDelay(entry);
+            ResumeScheduled(); // Now and not after the loop, so sleep()s and spawn()s run in one shared order
         }
     }
 
