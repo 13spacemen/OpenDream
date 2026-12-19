@@ -16,6 +16,11 @@ public readonly struct ViewRange {
     public int CenterY => Height / 2;
     public Vector2i Center => (CenterX, CenterY);
 
+    /// <summary>
+    /// Whether this covers no tiles at all, not even the center: a distance of -1 or less, or a side of 0 or less
+    /// </summary>
+    public bool IsEmpty => Width <= 0 || Height <= 0;
+
     public bool IsSquare => Width == Height;
     public bool IsCenterable => (Width % 2 == 1) && (Height % 2 == 1);
 
