@@ -92,8 +92,8 @@ public static class CommandArguments {
 
         // See which argument a quote would open. Inside of text it would close that instead.
         if (TryParse($"{command[nameEnd..]} \"", matches[0].Arguments, true, out var values, out _)) {
-            var index = values.FindLastIndex(value => value is "");
-            if (index != -1 && matches[0].Arguments[index].Types is DreamValueType.Text or DreamValueType.Message)
+            var index = values.FindLastIndex(value => value != null);
+            if (index != -1 && values[index] is "" && matches[0].Arguments[index].Types is DreamValueType.Text or DreamValueType.Message)
                 return $"{completed} \"";
         }
 

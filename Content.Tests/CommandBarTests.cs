@@ -225,6 +225,21 @@ public sealed class CommandBarTests : ContentUnitTest {
     }
 
     /// <summary>
+    /// The added quote that was sent with the last command has nothing to do with one that a button puts there
+    /// </summary>
+    [Test]
+    public void AddedQuoteIsForgottenWhenSent() {
+        ((DummyDreamInterfaceManager)IoCManager.Resolve<IDreamInterfaceManager>()).Verbs = Verbs;
+        var input = CreateInput();
+
+        Type(input, "say ");
+        input.ForceSubmitText();
+        input.Text = "Say \"";
+        Type(input, "\"hello");
+        Assert.That(input.Text, Is.EqualTo("Say \"\"hello"));
+    }
+
+    /// <summary>
     /// What is typed in these isn't the name of a command
     /// </summary>
     [TestCase("chat", "say ")]

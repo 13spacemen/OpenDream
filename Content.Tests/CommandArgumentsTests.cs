@@ -149,6 +149,7 @@ public sealed class CommandArgumentsTests {
     [TestCase("several \"a b", null)]
     [TestCase("several \"a b\"", "several \"a b\" \"")]
     [TestCase("several \"\"", "several \"\" \"")]
+    [TestCase("several \"\" \"b", null)]
     [TestCase("several \"a\" \"b\"", null)]
     [TestCase("several \"a\" \"b\" 5", "several \"a\" \"b\" 5 \"")]
     [TestCase("rest a", null)]
