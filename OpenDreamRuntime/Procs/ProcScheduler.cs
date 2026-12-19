@@ -8,9 +8,9 @@
 // We make heavy use of this.
 //
 // At the start of a tick, any spawn()/sleep()s that are supposed to resume this tick
-// are still very much awaiting. The first thing we do in the update loop here is complete all of those (UpdateDelays).
-// When we complete them, they will **synchronously** end up calling Schedule() on us here (through proc state stuff).
-// And that then makes it available to us, to correctly resume the procs for real.
+// are still very much awaiting. The first thing we do in the update loop here is complete those one by one (UpdateDelays).
+// When we complete one, it will **synchronously** end up in _scheduled (through proc state stuff).
+// And that then makes it available to us, to correctly resume the proc for real before we complete the next.
 //
 // Before I fixed this, there were some uses of task schedulers etc that all added various delays/thread pool jumping.
 // The current system relies on async void, which works correctly.

@@ -147,8 +147,26 @@ public sealed partial class DMTests : ContentUnitTest {
             }
         }
 
-        bool retSuccess = _dreamMan.LastDMException == null; // Works because "null == null" is true in this language.
-        return (retSuccess, retValue, _dreamMan.LastDMException);
+        var exception = _dreamMan.LastDMException;
+        bool retSuccess = exception == null; // Works because "null == null" is true in this language.
+        FinishSleepers();
+        return (retSuccess, retValue, exception);
+    }
+
+    /// <summary>
+    /// Runs the procs that a test left sleeping. They'd otherwise wake in a later test, with that test's world loaded.
+    /// </summary>
+    private void FinishSleepers() {
+        var tick = _gameTiming.CurTick;
+
+        for (var i = 0; i < 10; i++) { // A proc can sleep again
+            _gameTiming.CurTick = new GameTick(_gameTiming.CurTick.Value + 1000);
+            _dreamMan.Update();
+            _taskManager.ProcessPendingTasks();
+        }
+
+        // What still sleeps is now thousands of ticks away, too far for the later tests to reach
+        _gameTiming.CurTick = tick;
     }
 
     private static IEnumerable<object[]> GetTests()
