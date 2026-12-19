@@ -1,13 +1,20 @@
+using System;
+using System.Collections.Generic;
 using System.Linq;
+using System.Reflection;
 using System.Threading.Tasks;
 using NUnit.Framework;
 using OpenDreamClient;
+using OpenDreamClient.Input.ContextMenu;
 using OpenDreamClient.Rendering;
 using OpenDreamRuntime;
 using OpenDreamRuntime.Map;
 using OpenDreamRuntime.Objects;
 using OpenDreamRuntime.Objects.Types;
+using OpenDreamShared.Dream;
 using Robust.Client.Graphics;
+using Robust.Client.UserInterface;
+using Robust.Client.UserInterface.Controls;
 using Robust.Shared.GameObjects;
 
 namespace Content.IntegrationTests;
@@ -23,22 +30,15 @@ public sealed partial class GameTests {
         DreamObjectMovable mob = null, eye = null, carried = null, holder = null;
 
         await _server.WaitAssertion(() => {
-            var objectTree = _server.ResolveDependency<DreamObjectTree>();
             var mapManager = _server.ResolveDependency<IDreamMapManager>();
             var connection = _server.ResolveDependency<DreamManager>().Connections.Single(c => c.Session != null);
 
-            DreamObjectMovable Create(string type, DreamObject loc) {
-                var created = objectTree.CreateObject<DreamObjectMovable>(objectTree.GetTreeEntry(type));
-                created.InitSpawn(new(new DreamValue(loc)));
-                return created;
-            }
-
             Assert.That(mapManager.TryGetTurfAt((3, 3), 1, out var eyeTurf));
             Assert.That(mapManager.TryGetTurfAt((3, 3), 2, out var mobTurf));
-            eye = Create("/mob/with_verb", eyeTurf);
-            holder = Create("/obj/holder", mobTurf);
-            mob = Create("/mob/with_verb", holder);
-            carried = Create("/obj/carried", mob);
+            eye = CreateMovable("/mob/with_verb", eyeTurf);
+            holder = CreateMovable("/obj/holder", mobTurf);
+            mob = CreateMovable("/mob/with_verb", holder);
+            carried = CreateMovable("/obj/carried", mob);
             connection.Mob = (DreamObjectMob)mob;
             connection.Eye = eye;
         });
@@ -84,10 +84,79 @@ public sealed partial class GameTests {
             Assert.That(mob.GetVariable("desc"), Is.EqualTo(new DreamValue("hello")));
             Assert.That(eye.GetVariable("name"), Is.Not.EqualTo(new DreamValue("used")));
         });
+    }
+
+    /// <summary>
+    /// The right click menu has the clicked object's "set src in ..." verbs, which is what objs have by default, and those
+    /// that take it as an argument. It left out "set src in usr", so suit sensors couldn't be set from there.
+    /// </summary>
+    [Test]
+    public async Task RightClickMenuListsVerbs() {
+        DreamObjectMovable mob = null, carried = null, onFloor = null;
+
+        await _server.WaitAssertion(() => {
+            Assert.That(_server.ResolveDependency<IDreamMapManager>().TryGetTurfAt((3, 3), 1, out var turf));
+            mob = CreateMovable("/mob/in_menu", turf);
+            carried = CreateMovable("/obj/in_menu", mob);
+            onFloor = CreateMovable("/obj/in_menu", turf);
+
+            var connection = _server.ResolveDependency<DreamManager>().Connections.Single();
+            connection.Mob = (DreamObjectMob)mob;
+            connection.Eye = mob;
+        });
+        await RunTicksSync(_client, _server, 10);
+
+        await _client.WaitAssertion(() => {
+            // Nothing is drawn here, which is what finds it
+            var inView = _client.ResolveDependency<IOverlayManager>().GetOverlay<DreamViewOverlay>().EntitiesInView;
+            inView.Clear();
+            inView.Add(_client.ResolveDependency<IEntityManager>().GetEntity(GetNetEntity(onFloor)));
+
+            Assert.Multiple(() => {
+                Assert.That(GetMenu(carried).Select(button => button.Text), Is.EqualTo(new[] {
+                    "menu_default", "menu_in_usr", "menu_in_view", "menu_in_world", "menu_no_category", "menu_obj", "menu_text"
+                }));
+                Assert.That(GetMenu(onFloor).Select(button => button.Text), Is.EqualTo(new[] {
+                    "menu_in_view", "menu_in_world", "menu_obj"
+                }));
+                Assert.That(GetMenu(mob), Is.Empty);
+            });
+
+            Press(GetMenu(carried).Single(button => button.Text == "menu_in_usr"));
+        });
+        await RunTicksSync(_client, _server, 10);
+
+        await _server.WaitAssertion(() => {
+            Assert.That(carried.GetVariable("name"), Is.EqualTo(new DreamValue("used")));
+            Assert.That(onFloor.GetVariable("name"), Is.Not.EqualTo(new DreamValue("used")));
+        });
 
         return;
 
-        NetEntity GetNetEntity(DreamObjectMovable movable) =>
-            _server.ResolveDependency<IEntityManager>().GetNetEntity(movable.Entity);
+        Button[] GetMenu(DreamObjectMovable target) {
+            var verbSystem = _client.ResolveDependency<IEntityManager>().System<ClientVerbSystem>();
+            var popup = new VerbMenuPopup(verbSystem, 0, new ClientObjectReference(GetNetEntity(target)));
+
+            return Descendants(popup).OfType<Button>()
+                .Where(button => button.Text is not ("Debug Icon" or "RT ViewVariables")).ToArray(); // In debug builds
+        }
+
+        IEnumerable<Control> Descendants(Control control) =>
+            control.Children.SelectMany(child => Descendants(child).Prepend(child));
+
+        void Press(Button button) {
+            var onPressed = typeof(BaseButton).GetField("OnPressed", BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(button);
+            ((Action<BaseButton.ButtonEventArgs>)onPressed)!.Invoke(null);
+        }
     }
+
+    private DreamObjectMovable CreateMovable(string type, DreamObject loc) {
+        var objectTree = _server.ResolveDependency<DreamObjectTree>();
+        var created = objectTree.CreateObject<DreamObjectMovable>(objectTree.GetTreeEntry(type));
+        created.InitSpawn(new(new DreamValue(loc)));
+        return created;
+    }
+
+    private NetEntity GetNetEntity(DreamObjectMovable movable) =>
+        _server.ResolveDependency<IEntityManager>().GetNetEntity(movable.Entity);
 }
