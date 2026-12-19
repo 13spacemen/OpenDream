@@ -14,14 +14,7 @@ namespace OpenDreamClient.Rendering;
 /// a transform), is still drawn as a part of the map.
 /// </remarks>
 internal sealed partial class DreamViewOverlay {
-    /// <param name="TopLeft">The top-left of the maptext's box, in icon pixels down from the view's top-left</param>
-    private readonly record struct ScreenText(string Maptext, Vector2i BoxSize, MapTextDefaults Defaults, Vector2 TopLeft, Color Color);
-
-    /// <summary>The maptext of this frame that goes over the view, the last one on top</summary>
-    private readonly List<ScreenText> _screenTexts = new();
-
-    /// <summary>Where the sprites are that the next one down is behind, in icon pixels down from the view's top-left</summary>
-    private readonly List<Box2> _inFront = new();
+    private readonly ScreenTextList _screenTexts = new();
 
     /// <summary>
     /// Draws this frame's maptext that goes over the view
@@ -33,7 +26,7 @@ internal sealed partial class DreamViewOverlay {
             return;
 
         var scale = view.Width / (float)drawnView.Size.X;
-        foreach (var text in _screenTexts) {
+        foreach (var text in _screenTexts.BottomUp()) {
             var position = view.TopLeft + text.TopLeft * scale;
 
             _mapTextTextures.GetScreenLayout(text.Maptext, text.BoxSize, text.Defaults, scale)
@@ -60,7 +53,6 @@ internal sealed partial class DreamViewOverlay {
         var defaults = map.MapTextDefaults;
         var world3DLeft = View3DActive;
 
-        _inFront.Clear();
         foreach (var planeIndex in Planes.Keys.OrderDescending()) {
             if (world3DLeft && planeIndex < _world3DInsertBefore) {
                 if (_world3DPlane!.Sprites.Count > 0)
@@ -82,13 +74,13 @@ internal sealed partial class DreamViewOverlay {
                     if (GetDrawnBox(sprite, viewSize, worldAABB) is not { } box)
                         return;
 
-                    if (isText && CanDrawOnScreen(sprite, viewSize, worldAABB) && !_inFront.Any(other => Overlap(other, box)) &&
+                    if (isText && CanDrawOnScreen(sprite, viewSize, worldAABB) && !_screenTexts.IsCovered(box) &&
                         _mapTextTextures.GetScreenLayout(sprite.Maptext!, MaptextBoxSize(sprite), defaults, scale) != null) {
                         sprite.DrawnOnScreen = true;
-                        _screenTexts.Add(new(sprite.Maptext!, MaptextBoxSize(sprite), defaults, box.BottomLeft,
+                        _screenTexts.AddBelow(new(sprite.Maptext!, MaptextBoxSize(sprite), defaults, box.BottomLeft,
                             sprite.ColorToApply with { A = sprite.ColorToApply.A * sprite.AlphaToApply }));
                     } else if (box.Width > 0) {
-                        _inFront.Add(box);
+                        _screenTexts.AddInFront(box);
                     }
                 }
 
@@ -99,17 +91,6 @@ internal sealed partial class DreamViewOverlay {
             if (textsLeft == 0)
                 break;
         }
-
-        _screenTexts.Reverse();
-    }
-
-    /// <summary>
-    /// Whether two boxes share any pixels. Ones side by side, such as inventory slots, don't.
-    /// </summary>
-    private static bool Overlap(Box2 a, Box2 b) {
-        const float tolerance = 0.01f;
-
-        return a.Left + tolerance < b.Right && b.Left + tolerance < a.Right && a.Bottom + tolerance < b.Top && b.Bottom + tolerance < a.Top;
     }
 
     /// <summary>
@@ -160,6 +141,8 @@ internal sealed partial class DreamViewOverlay {
         Vector2i size;
         if (!string.IsNullOrWhiteSpace(sprite.Maptext))
             size = MaptextBoxSize(sprite);
+        else if (sprite.TextureOverride != null) // Such as the icon VIS_INHERIT_ICON takes from what it's on
+            size = sprite.TextureOverride.Size;
         else if ((sprite.Flick?.Icon ?? sprite.MainIcon?.DMI) is { } dmi)
             size = dmi.IconSize;
         else
@@ -179,7 +162,7 @@ internal sealed partial class DreamViewOverlay {
             matrix *= UprightTransform(sprite, viewSize);
 
         // A KEEP_TOGETHER group's other sprites, and filters such as outlines, can go past the edges of its icon
-        var margin = sprite.KeepTogetherGroup is { Count: > 0 } ? (Vector2)GetKeepTogetherMargin(sprite) :
+        var margin = sprite.KeepTogetherGroup is { Count: > 0 } ? GetKeepTogetherMargin(sprite) :
             sprite.MainIcon?.Appearance?.Filters.Length > 0 ? new Vector2(IconSize) : Vector2.Zero;
         return matrix.TransformBox(new Box2(-margin, size + margin));
     }

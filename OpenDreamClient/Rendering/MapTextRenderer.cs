@@ -30,6 +30,7 @@ public sealed class MapTextScreenLayout(List<MapTextScreenLayout.Glyph> glyphs, 
 
     public IReadOnlyList<Glyph> Glyphs => glyphs;
 
+    /// <param name="handle">Draws onto the screen</param>
     /// <param name="topLeft">The top-left of the maptext's box, in whole pixels so that its glyphs stay sharp</param>
     /// <param name="color">Multiplies the text's and the outline's colors</param>
     public void Draw(DrawingHandleScreen handle, Vector2 topLeft, Color color) {
@@ -168,6 +169,9 @@ public sealed class MapTextRenderer {
     /// Lays maptext out to be drawn at the resolution of the screen, rather than the map's. Its lines are the same ones, in the
     /// same places, but the glyphs on them are as far apart as fonts of the size they have on the screen put them.
     /// </summary>
+    /// <param name="maptext">The maptext's HTML</param>
+    /// <param name="boxSize">The size of its box, in icon pixels</param>
+    /// <param name="defaults">What the map control sets for all maptext</param>
     /// <param name="scale">How many pixels of the screen an icon pixel takes up</param>
     /// <returns>Null if the box cuts some of the text off, or the glyphs would be too big for the font atlases</returns>
     public MapTextScreenLayout? LayOutForScreen(string maptext, Vector2i boxSize, MapTextDefaults defaults, float scale) {
