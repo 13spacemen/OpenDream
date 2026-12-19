@@ -192,6 +192,7 @@ internal sealed class StatPanel : InfoPanel {
 }
 
 internal sealed partial class VerbPanel : InfoPanel {
+    public const string StyleClassDMFVerb = "DMFVerb";
     public static readonly string DefaultVerbPanel = "Verbs"; // TODO: default_verb_category
 
     [Dependency] private IEntitySystemManager _entitySystemManager = default!;
@@ -212,6 +213,7 @@ internal sealed partial class VerbPanel : InfoPanel {
         };
 
         _grid = new VerbPanelGrid {
+            HorizontalAlignment = HAlignment.Left,
             VerticalAlignment = VAlignment.Top
         };
 
@@ -246,12 +248,12 @@ internal sealed partial class VerbPanel : InfoPanel {
 
             if (!_verbButtons.ContainsKey(key)) {
                 var verbButton = new Button {
-                    Margin = new Thickness(2),
-                    Text = verbInfo.Name,
-                    TextAlign = Label.AlignMode.Center
+                    Margin = new Thickness(2, 2, 2, 1),
+                    Text = verbInfo.Name
                 };
 
-                verbButton.Label.Margin = new Thickness(6, 0, 6, 2);
+                verbButton.Label.AddStyleClass(StyleClassDMFVerb);
+                verbButton.Label.Margin = new Thickness(3, 0, 9, 0); // Fits about as many verbs as BYOND does
                 verbButton.Label.FontColorOverride = _textColor;
                 verbButton.StyleBoxOverride = new StyleBoxEmpty();
 

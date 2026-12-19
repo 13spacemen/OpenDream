@@ -36,10 +36,8 @@ public sealed class VerbPanelGrid : Container {
             );
         }
 
-        // The size of each cell with the given columns
-        _cellSize = largest with {
-            X = availableSize.X / _columns
-        };
+        // Like in BYOND, the columns are only as wide as the widest verb. What's left of the width stays empty.
+        _cellSize = largest;
 
         // Amount of rows is the number of children divided by the columns, rounded up
         int rows = (int)Math.Ceiling((double)childCount / _columns);
