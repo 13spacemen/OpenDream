@@ -1,3 +1,4 @@
+using OpenDreamClient.Interface.Html;
 using Robust.Client.Graphics;
 using Robust.Client.UserInterface;
 using Robust.Client.UserInterface.Controls;
@@ -47,7 +48,7 @@ public sealed class OutputControl : Control {
     public void AddMessage(FormattedMessage message) {
         var label = new RichTextLabel();
 
-        label.SetMessage(message);
+        label.SetMessage(message, HtmlParser.LabelTags);
         _messageContainer.AddChild(label);
     }
 

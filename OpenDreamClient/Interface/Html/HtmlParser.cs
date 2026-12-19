@@ -3,6 +3,9 @@ using Robust.Shared.Utility;
 using System.Linq;
 using System.Text;
 using System.Text.RegularExpressions;
+using OpenDreamClient.Interface.Html.Tags;
+using OpenDreamClient.Rendering;
+using Robust.Client.UserInterface.RichText;
 
 namespace OpenDreamClient.Interface.Html;
 
@@ -21,6 +24,50 @@ public static class HtmlParser {
     private static Regex? _tagRegex, _entityRegex;
     private static Regex TagRegex => _tagRegex ??= new Regex(@"<\s*/?[a-zA-Z!][^>]*>");
     private static Regex EntityRegex => _entityRegex ??= new Regex(@"&(#?\w+);");
+
+    /// <summary>
+    /// The tags in what <see cref="ParseForLabel"/> makes. A label only draws a few of the engine's own unless it's given these.
+    /// </summary>
+    public static readonly Type[] LabelTags = [typeof(ColorTag), typeof(TagFont), typeof(TagIcon)];
+
+    /// <summary>
+    /// Parses HTML for a RichTextLabel: every tag and class becomes a <see cref="TagFont"/> with the font and color inside it.
+    /// Sizes only come from &lt;font size&gt;, and links are plain text.
+    /// </summary>
+    /// <param name="styleSheet">The control's style parameter, for the classes in the text</param>
+    public static void ParseForLabel(string text, FormattedMessage appendTo, StyleSheet? styleSheet = null) {
+        var parsed = new FormattedMessage();
+        Parse(text, parsed, styleSheet);
+
+        var style = new MapTextStyle { Family = "sans-serif", SizePx = 16 };
+        var outerStyles = new Stack<MapTextStyle>();
+        foreach (var node in parsed) {
+            if (node.Name == null) {
+                appendTo.PushTag(node);
+            } else if (node.Closing) {
+                appendTo.Pop();
+                style = outerStyles.Pop();
+            } else {
+                outerStyles.Push(style);
+                if (node.Name == "icon") {
+                    appendTo.PushTag(node);
+                    continue;
+                }
+
+                style = MapTextStyle.Apply(style, node.Name, node.Attributes);
+
+                var attributes = new Dictionary<string, MarkupParameter>();
+                if (node.Attributes.TryGetValue("size", out var size))
+                    attributes["size"] = size;
+                if (node.Attributes.TryGetValue("color", out var color))
+                    attributes["color"] = color;
+
+                // At 16 pixels, as maptext has no real bold face for small text
+                var font = MapTextFonts.Select(style with { SizePx = 16 }).Path;
+                appendTo.PushTag(new MarkupNode("font", new(font), attributes));
+            }
+        }
+    }
 
     /// <param name="styleSheet">The control's style parameter, for the classes in the text</param>
     public static void Parse(string text, FormattedMessage appendTo, StyleSheet? styleSheet = null) {
