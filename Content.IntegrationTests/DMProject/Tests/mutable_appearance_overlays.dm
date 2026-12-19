@@ -2,18 +2,18 @@
 /obj/overlay_holder
 	icon_state = "holder"
 
-/proc/overlay_image(icon_state, color)
+/datum/unit_test/mutable_appearance_overlays/proc/overlay_image(icon_state, color)
 	var/image/I = image('icons.dmi', icon_state)
 	I.color = color
 	return I
 
-/proc/mutable_overlay_image(icon_state)
+/datum/unit_test/mutable_appearance_overlays/proc/mutable_overlay_image(icon_state)
 	var/mutable_appearance/A = new('icons.dmi')
 	A.icon_state = icon_state
 	return A
 
 // The icon states of an appearance's overlays and underlays, and of theirs: "state(overlays)<underlays>"
-/proc/overlay_states(mutable_appearance/A)
+/datum/unit_test/mutable_appearance_overlays/proc/overlay_states(mutable_appearance/A)
 	var/list/overlays = list()
 	for(var/overlay in A.overlays)
 		overlays += overlay_states(overlay)
@@ -28,19 +28,19 @@
 	if(underlays.len)
 		. += "<[jointext(underlays, ",")]>"
 
-/proc/assert_states(expected, value)
+/datum/unit_test/mutable_appearance_overlays/proc/assert_states(expected, value)
 	var/states = overlay_states(value)
 	if(states != expected)
 		CRASH("Expected [expected], got [states]")
 
-/proc/assert_on_object(expected, mutable_appearance/A)
+/datum/unit_test/mutable_appearance_overlays/proc/assert_on_object(expected, mutable_appearance/A)
 	var/obj/overlay_holder/O = new
 	O.overlays += A
 	assert_states("holder([expected])", O)
 	O.overlays -= A
 	assert_states("holder", O)
 
-/proc/test_uses()
+/datum/unit_test/mutable_appearance_overlays/proc/test_uses()
 	// Worn dyed clothes in vgstation13: an image with the dyes as overlays, on the clothes
 	var/image/dyes = overlay_image("blank")
 	dyes.overlays += overlay_image("dye", "#ff0000")
@@ -86,7 +86,7 @@
 	ASSERT(length(copy.overlays) == 0)
 	assert_on_object("plain", copy)
 
-/proc/test_assignment()
+/datum/unit_test/mutable_appearance_overlays/proc/test_assignment()
 	var/mutable_appearance/A = mutable_overlay_image("a")
 	var/list/given = list(overlay_image("x"), overlay_image("y"))
 	A.overlays = given
@@ -111,7 +111,7 @@
 	assert_on_object("a", A)
 
 // Until it's used, the lists hold what was put on them, and after that the appearances they had then
-/proc/test_changes()
+/datum/unit_test/mutable_appearance_overlays/proc/test_changes()
 	var/image/I = overlay_image("one")
 	var/mutable_appearance/A = mutable_overlay_image("a")
 	A.overlays += I
@@ -131,7 +131,7 @@
 	old += I
 	assert_on_object("a(two,two)", A)
 
-/proc/test_not_overlays()
+/datum/unit_test/mutable_appearance_overlays/proc/test_not_overlays()
 	var/mutable_appearance/A = mutable_overlay_image("a")
 	A.overlays += null
 	A.overlays += 5
@@ -148,7 +148,7 @@
 	B.overlays += A
 	assert_on_object("a(x,y,b)", A)
 
-/proc/RunTest()
+/datum/unit_test/mutable_appearance_overlays/RunTest()
 	test_uses()
 	test_assignment()
 	test_changes()
