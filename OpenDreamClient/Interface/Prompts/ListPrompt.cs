@@ -1,4 +1,5 @@
-﻿using OpenDreamShared.Dream;
+﻿using System.Linq;
+using OpenDreamShared.Dream;
 using Robust.Client.UserInterface;
 using Robust.Client.UserInterface.Controls;
 using Robust.Shared.Input;
@@ -19,6 +20,12 @@ internal sealed class ListPrompt : InputWindow {
         foreach (var value in values) {
             ItemList.Item item = new(_itemList) {
                 Text = value
+            };
+
+            // Clicking the selected item deselects it, but there's always one selected in BYOND
+            item.OnDeselected += _ => {
+                if (!_itemList.GetSelected().Any())
+                    item.Selected = true;
             };
 
             _itemList.Add(item);

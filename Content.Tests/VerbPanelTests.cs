@@ -6,6 +6,7 @@ using OpenDreamClient;
 using OpenDreamClient.Interface;
 using OpenDreamClient.Interface.Controls;
 using OpenDreamClient.Interface.Controls.UI;
+using OpenDreamClient.Interface.Prompts;
 using OpenDreamShared.Dream;
 using Robust.Client.UserInterface;
 using Robust.Client.UserInterface.Controls;
@@ -17,7 +18,7 @@ using Robust.UnitTesting;
 namespace Content.Tests;
 
 /// <summary>
-/// What verb panels show, how they lay it out, and which object a verb's name runs it on
+/// What verb panels show, how they lay it out, and which object a verb's name runs it on or lets the user pick
 /// </summary>
 [TestFixture]
 public sealed class VerbPanelTests : ContentUnitTest {
@@ -154,5 +155,27 @@ public sealed class VerbPanelTests : ContentUnitTest {
             Assert.That(GetChoices(distances, [..near, oldest, client]), Is.EqualTo(new[] { 0 }));
             Assert.That(GetChoices(distances, [client, ..near, oldest, own]), Is.EqualTo(new[] { 1 }));
         });
+    }
+
+    private static ItemList? FindList(Control control) {
+        return control as ItemList ?? control.Children.Select(FindList).FirstOrDefault(list => list != null);
+    }
+
+    /// <summary>Otherwise OK does nothing</summary>
+    [Test]
+    public void ListAlwaysHasOneSelected() {
+        IoCManager.Resolve<IUserInterfaceManager>().InitializeTesting(); // Gives lists a font
+
+        var prompt = new ListPrompt("", "", "", true, ["solar panel", "chair"], null);
+        var list = FindList(prompt)!;
+
+        list[0].Selected = false; // What clicking it does
+        Assert.That(list.Select(item => item.Selected), Is.EqualTo(new[] { true, false }));
+
+        list[1].Selected = true;
+        Assert.That(list.Select(item => item.Selected), Is.EqualTo(new[] { false, true }));
+
+        list.ClearSelected();
+        Assert.That(list.Select(item => item.Selected), Is.EqualTo(new[] { false, true }));
     }
 }
