@@ -73,6 +73,8 @@ public static class HtmlParser {
     public static void Parse(string text, FormattedMessage appendTo, StyleSheet? styleSheet = null) {
         StringBuilder currentText = new();
         Stack<string> tags = new();
+        Dictionary<string, int> openTags = new(); // How many of each are in tags, as searching it takes too long in a long text
+        int lastSemicolon = text.LastIndexOf(';');
         int i;
 
         void SkipWhitespace() {
@@ -88,28 +90,42 @@ public static class HtmlParser {
             currentText.Clear();
         }
 
-        void SkipComment() {
-            while ((i - 2 < 0 || (text[i - 2] != '-' || text[i - 1] != '-' || text[i] != '>')) && text.Length > 2)
-                i++;
-        }
-
         for (i = 0; i < text.Length; i++) {
             char c = text[i];
 
             switch (c) {
                 case '<':
-                    PushCurrentText();
+                    int tagStart = i;
 
                     i++;
                     SkipWhitespace();
-                    if (i >= text.Length) {
-                        Sawmill.Error(TagNotClosedError);
-                        return;
+
+                    bool closingTag = i < text.Length && text[i] == '/';
+                    if (closingTag) {
+                        i++;
+                        SkipWhitespace();
+
+                        if (i < text.Length && text[i] == '>') // Browsers skip "</>"
+                            break;
                     }
 
-                    bool closingTag = text[i] == '/';
-                    if (closingTag)
-                        i++;
+                    // As in a browser, a < that doesn't start a tag is text: "<>" and "<3"
+                    if (i >= text.Length || !(char.IsAsciiLetter(text[i]) || text[i] == '!')) {
+                        i = tagStart;
+                        currentText.Append(c);
+                        break;
+                    }
+
+                    PushCurrentText();
+
+                    if (text[i] == '!') {
+                        // A comment can have tags in it. Anything else, like <!DOCTYPE html>, ends at the first >.
+                        bool isComment = string.CompareOrdinal(text, i, "!--", 0, 3) == 0;
+                        int end = isComment ? text.IndexOf("-->", i + 1, StringComparison.Ordinal) : text.IndexOf('>', i);
+
+                        i = end == -1 ? text.Length : end + (isComment ? 2 : 0);
+                        break;
+                    }
 
                     // Gather everything between the '<' and '>'
                     do {
@@ -123,7 +139,8 @@ public static class HtmlParser {
 
                     if (c != '>') {
                         Sawmill.Error(TagNotClosedError);
-                        return;
+                        currentText.Clear();
+                        break;
                     }
 
                     string insideTag = currentText.ToString();
@@ -145,30 +162,21 @@ public static class HtmlParser {
                         attributes[^1] = attributes[^1].TrimEnd('/');
                     }
 
-                    if (closingTag) {
-                        if (isSelfClosing) {
-                            // ignore closing tags of void elements since they don't
-                            // do anything anyway. Should probably warn.
-                            return;
-                        } else if (tags.Count == 0) {
-                            Sawmill.Error("Unexpected closing tag");
-                            return;
-                        } else if (tags.Peek() != tagType) {
-                            Sawmill.Error($"Invalid closing tag </{tagType}>, expected </{tags.Peek()}>");
-                            return;
+                    if (closingTag && tagType != "br") { // Browsers read </br> as <br>
+                        // As in a browser, this also closes the tags that were opened inside it and never closed,
+                        // and is ignored if it closes nothing
+                        if (openTags.GetValueOrDefault(tagType) > 0) {
+                            string closedTag;
+                            do {
+                                closedTag = tags.Pop();
+                                openTags[closedTag]--;
+                                appendTo.Pop();
+                            } while (closedTag != tagType);
                         }
-
-                        appendTo.Pop();
-                        tags.Pop();
                     } else {
-                        // If a comment contained other HTML tags, we need to make sure those also
-                        // get skipped.
-                        if (tagType == "!--") {
-                            SkipComment();
-                            continue;
-                        }
                         if (!isSelfClosing) {
                             tags.Push(tagType);
+                            openTags[tagType] = openTags.GetValueOrDefault(tagType) + 1;
                         }
 
                         if (tagType == "br") {
@@ -181,14 +189,14 @@ public static class HtmlParser {
                     break;
                 case '&':
                     // HTML named/numbered entity
-                    int end = text.IndexOf(';', i);
-                    if (end == -1) {
+                    if (i > lastSemicolon) {
                         // browsers usually allow for some fallibility here
                         break;
                     }
 
-                    string insideEntity = text.Substring(i + 1, end - (i + 1));
-                    i = end;
+                    int entityEnd = text.IndexOf(';', i);
+                    string insideEntity = text.Substring(i + 1, entityEnd - (i + 1));
+                    i = entityEnd;
 
                     AppendEntity(insideEntity, currentText);
 
@@ -199,7 +207,7 @@ public static class HtmlParser {
                     break;
                 default:
                     // Not really HTML, but this is a very convenient place to put this
-                    if (c == StringFormatting.Icon) {
+                    if (c == StringFormatting.Icon && i + 2 < text.Length) {
                         // The appearance ID is encoded in the next 2 chars (4 bytes)
                         var upper = (ushort)text[++i];
                         var lower = (ushort)text[++i];
