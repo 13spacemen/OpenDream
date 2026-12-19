@@ -11,10 +11,11 @@ internal sealed class ListPrompt : InputWindow {
 
     public ListPrompt(string title, string message, string defaultValue, bool canCancel, string[] values,
         Action<DreamValueType, object?>? onClose) : base(title, message, canCancel, onClose) {
-        _itemList = new ItemList();
-        // don't make it as long as the width
-        // really this should check for fontHeight not hacky const 24
-        MinHeight = Math.Clamp(100 + (24 * values.Length), MinHeight, MinWidth);
+        _itemList = new ItemList {
+            // The list's own height, or a message of several lines leaves no room for it in the window
+            // really this should check for fontHeight not hacky const 24
+            MinHeight = Math.Clamp(24 * values.Length, 50, 200)
+        };
 
         var foundDefault = false;
         foreach (var value in values) {

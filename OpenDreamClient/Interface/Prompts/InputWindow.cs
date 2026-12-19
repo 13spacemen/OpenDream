@@ -1,5 +1,6 @@
 ﻿using OpenDreamShared.Dream;
 using Robust.Client.UserInterface;
+using Robust.Client.UserInterface.Controls;
 
 namespace OpenDreamClient.Interface.Prompts;
 
@@ -34,5 +35,13 @@ internal class InputWindow : PromptWindow {
 
     protected virtual void OkButtonClicked() {
         throw new NotImplementedException();
+    }
+
+    /// <summary>
+    /// Selects the default value, so that typing replaces it
+    /// </summary>
+    protected static void SelectAll(LineEdit lineEdit) {
+        lineEdit.CursorPosition = lineEdit.Text.Length;
+        lineEdit.SelectionStart = 0;
     }
 }

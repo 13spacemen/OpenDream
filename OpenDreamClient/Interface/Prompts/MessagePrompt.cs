@@ -11,6 +11,7 @@ internal sealed class MessagePrompt : InputWindow {
         Action<DreamValueType, object?>? onClose) : base(title, message, canCancel, onClose) {
         _textEdit = new TextEdit {
             TextRope = new Rope.Leaf(defaultValue),
+            MinHeight = 150,
 
             // Select all the text by default
             CursorPosition = new TextEdit.CursorPos(defaultValue.Length, TextEdit.LineBreakBias.Bottom),

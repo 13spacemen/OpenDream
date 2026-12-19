@@ -17,7 +17,7 @@ namespace Content.IntegrationTests;
 /// </summary>
 [TestFixture]
 [Parallelizable(ParallelScope.Self)]
-public sealed class GameTests : ContentIntegrationTest {
+public sealed partial class GameTests : ContentIntegrationTest {
     private ClientIntegrationInstance _client = default!;
     private ServerIntegrationInstance _server = default!;
 
