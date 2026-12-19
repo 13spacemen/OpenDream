@@ -99,22 +99,14 @@ public sealed class DreamObjectDatabaseQuery(DreamObjectDefinition objectDefinit
     /// <summary>
     /// Gets the name of a single column in the current query
     /// </summary>
-    /// <param name="id">The column ordinal value.</param>
-    /// <returns>A <see cref="DreamValue"/> of the name of the column.</returns>
+    /// <param name="id">The column's number, counting from 1.</param>
+    /// <returns>A <see cref="DreamValue"/> of the name of the column, or an empty string if there's no such column.</returns>
     public DreamValue GetColumn(int id) {
-        if (_reader is null) {
-            return DreamValue.Null;
+        if (_reader is null || _reader.IsClosed || id < 1 || id > _reader.FieldCount) {
+            return new DreamValue("");
         }
 
-        try {
-            var name = _reader.GetName(id);
-            return new DreamValue(name);
-        } catch (IndexOutOfRangeException exception) {
-            _errorCode = 1;
-            _errorMessage = exception.Message;
-        }
-
-        return DreamValue.Null;
+        return new DreamValue(_reader.GetName(id - 1));
     }
 
     public void ClearCommand() {
@@ -217,7 +209,7 @@ public sealed class DreamObjectDatabaseQuery(DreamObjectDefinition objectDefinit
     /// <summary>
     /// Attempts to fetch the value of a specific column.
     /// </summary>
-    /// <param name="column">The ordinal column number</param>
+    /// <param name="column">The column's number, counting from 1</param>
     /// <param name="value">The out variable to be populated with the <see cref="DreamValue"/>of the result.</param>
     /// <returns></returns>
     public bool TryGetColumn(int column, out DreamValue value) {
@@ -227,11 +219,10 @@ public sealed class DreamObjectDatabaseQuery(DreamObjectDefinition objectDefinit
         }
 
         try {
-            value = GetDreamValueFromDbObject(_reader.GetValue(column));
+            value = GetDreamValueFromDbObject(_reader.GetValue(column - 1));
             return true;
-        } catch (Exception exception) {
-            _errorCode = 1;
-            _errorMessage = exception.Message;
+        } catch (Exception exception) when (exception is ArgumentOutOfRangeException or InvalidOperationException) {
+            // There's no such column, or no row to read it from. BYOND doesn't count either as an error.
         }
 
         value = DreamValue.Null;
