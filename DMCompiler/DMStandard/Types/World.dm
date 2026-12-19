@@ -10,7 +10,7 @@
 	var/turf = /turf as /turf|opendream_readonly
 	var/mob = /mob as /mob
 
-	var/name = "OpenDream World"
+	var/name = null // The compiled file's name, unless the game gives one
 	var/time as opendream_nocompiletimeset
 	var/timezone = 0 as opendream_readonly|opendream_nocompiletimeset
 	var/timeofday as opendream_readonly|opendream_nocompiletimeset

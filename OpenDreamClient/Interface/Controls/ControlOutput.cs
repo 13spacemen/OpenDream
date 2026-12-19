@@ -9,6 +9,7 @@ namespace OpenDreamClient.Interface.Controls;
 
 public sealed class ControlOutput(ControlDescriptor controlDescriptor, ControlWindow window) : InterfaceControl(controlDescriptor, window) {
     private OutputControl _textBox = default!;
+    private StyleSheet? _styleSheet;
 
     protected override Control CreateUIElement() {
         _textBox = new OutputControl();
@@ -22,6 +23,7 @@ public sealed class ControlOutput(ControlDescriptor controlDescriptor, ControlWi
         _textBox.StyleBoxOverride = new StyleBoxFlat((ControlDescriptor.BackgroundColor.Value != Color.Transparent)
             ? ControlDescriptor.BackgroundColor.Value
             : Color.White);
+        _styleSheet = new StyleSheet(((ControlDescriptorOutput)ControlDescriptor).Style.Value);
     }
 
     public override void Output(string value, string? data) {
@@ -29,7 +31,7 @@ public sealed class ControlOutput(ControlDescriptor controlDescriptor, ControlWi
 
         msg.PushColor(ControlDescriptor.TextColor.Value);
         msg.PushTag(new MarkupNode("font", null, null)); // Use the default font and font size
-        HtmlParser.Parse(value.Replace("\t", "    "), msg);
+        HtmlParser.ParseForLabel(value.Replace("\t", "    "), msg, _styleSheet);
         msg.Pop();
         msg.Pop();
 

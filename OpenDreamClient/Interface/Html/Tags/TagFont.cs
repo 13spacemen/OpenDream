@@ -9,7 +9,8 @@ namespace OpenDreamClient.Interface.Html.Tags;
 
 /// <summary>
 /// Modified version of RobustToolbox's font tag
-/// Supports text color and uses font sizes that better match BYOND's
+/// Supports text color and uses font sizes that better match BYOND's.
+/// Its value is the path of a font, or nothing for the default one.
 /// </summary>
 [UsedImplicitly]
 public sealed partial class TagFont : IMarkupTagHandler {
@@ -17,6 +18,9 @@ public sealed partial class TagFont : IMarkupTagHandler {
     [Dependency] private IPrototypeManager _prototypeManager = default!;
 
     public string Name => "font"; // Overrides RobustToolbox's font tag
+
+    /// <summary>The largest size in HTML. Much larger letters don't fit in the engine's font textures, and players can write this tag.</summary>
+    private const int MaxSize = 7;
 
     public void PushDrawContext(MarkupNode node, MarkupDrawingContext context) {
         var font = CreateFont(context.Font, node, _resourceCache, _prototypeManager);
@@ -55,13 +59,13 @@ public sealed partial class TagFont : IMarkupTagHandler {
         }
 
         if (node.Attributes.TryGetValue("size", out var sizeParameter))
-            size = (int)(sizeParameter.LongValue ?? size);
+            size = (int)Math.Clamp(sizeParameter.LongValue ?? size, 1, MaxSize);
 
-        size = Math.Max(size, 1);
+        size = Math.Clamp(size, 1, MaxSize);
 
-        // TODO: Support fonts other than the default
-        var prototype = prototypeManager.Index<FontPrototype>("Default");
-        var fontResource = cache.GetResource<FontResource>(prototype.Path);
+        var fontResource = node.Value.StringValue is { } path
+            ? cache.GetResource<FontResource>(path)
+            : cache.GetResource<FontResource>(prototypeManager.Index<FontPrototype>("Default").Path);
         return new VectorFont(fontResource, size * 2 + 8); // This gives a font size close enough to BYOND's
     }
 }

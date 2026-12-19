@@ -1,4 +1,5 @@
-﻿using OpenDreamShared.Dream;
+﻿using OpenDreamClient.Interface.Controls;
+using OpenDreamShared.Dream;
 using Robust.Client.UserInterface.Controls;
 using Robust.Shared.Utility;
 
@@ -22,6 +23,6 @@ internal sealed class MessagePrompt : InputWindow {
     }
 
     protected override void OkButtonClicked() {
-        FinishPrompt(DreamValueType.Message, Rope.Collapse(_textEdit.TextRope));
+        FinishPrompt(DreamValueType.Message, ControlInput.GetMultiLineText(_textEdit));
     }
 }

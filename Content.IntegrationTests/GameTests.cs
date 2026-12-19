@@ -51,7 +51,7 @@ public sealed partial class GameTests : ContentIntegrationTest {
         var mobEntity = NetEntity.Invalid;
         var eyeEntity = NetEntity.Invalid;
 
-        var connection = _server.ResolveDependency<DreamManager>().Connections.Single();
+        var connection = _server.ResolveDependency<DreamManager>().Connections.Single(c => c.Session != null);
         await _server.WaitAssertion(() => {
             var objectTree = _server.ResolveDependency<DreamObjectTree>();
             var entityManager = _server.ResolveDependency<IEntityManager>();

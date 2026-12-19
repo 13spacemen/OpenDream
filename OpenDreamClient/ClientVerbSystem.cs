@@ -329,17 +329,15 @@ public sealed partial class ClientVerbSystem : VerbSystem {
     /// <returns>The ID, src, and information of every executable verb</returns>
     public IEnumerable<(int Id, ClientObjectReference Src, VerbInfo VerbInfo)> GetExecutableVerbs(ClientObjectReference target) {
         foreach (var verb in GetExecutableVerbs()) {
-            DreamValueType? targetType = verb.VerbInfo.GetTargetType();
-            if (targetType == null) {
-                // Verbs without a target but an "in view()/range()" accessibility will still show
-                if (verb.Src.Equals(target) &&
-                    verb.VerbInfo.Accessibility
-                        is VerbAccessibility.InRange or VerbAccessibility.InORange
-                        or VerbAccessibility.InView or VerbAccessibility.InOView)
-                    yield return verb;
-
+            // The target's own verbs show if the user picks their src, which is every "set src in ..."
+            if (verb.Src.Equals(target) && verb.VerbInfo.Accessibility.IsIn()) {
+                yield return verb;
                 continue;
             }
+
+            DreamValueType? targetType = verb.VerbInfo.GetTargetType();
+            if (targetType == null)
+                continue;
 
             if (targetType == DreamValueType.Anything) {
                 yield return verb;
