@@ -24,6 +24,7 @@ public sealed class ViewersVisibilityTests {
         public readonly bool[,] Opaque = new bool[width + 1, height + 1];
         public readonly int[,] Luminosity = new int[width + 1, height + 1];
         public readonly bool[,] Lit = new bool[width + 1, height + 1];
+        public readonly bool[,] LightOn = new bool[width + 1, height + 1];
 
         /// <summary>
         /// How many times each tile was read since the last reset
@@ -46,6 +47,8 @@ public sealed class ViewersVisibilityTests {
             lit = Lit[x, y];
             return true;
         }
+
+        public bool IsLightOn(int x, int y) => LightOn[x, y];
     }
 
     private readonly record struct Eye(int X, int Y, int SeeInDark);
@@ -158,7 +161,8 @@ public sealed class ViewersVisibilityTests {
             }
         }
 
-        ViewAlgorithm.CalculateVisibility(tiles, ignoreLight, eye.SeeInDark);
+        ViewAlgorithm.CalculateVisibility(tiles, ignoreLight, eye.SeeInDark,
+            tile => map.LightOn[eye.X + tile.DeltaX, eye.Y + tile.DeltaY]);
         return (tiles[x, y]?.Visibility ?? 0) & Seen;
     }
 
@@ -190,6 +194,14 @@ public sealed class ViewersVisibilityTests {
                     break;
 
                 map.Opaque[x, y] = random.Next(6) != 0; // Some gaps (doors)
+            }
+        }
+
+        // Light from opendream_light(), in half of the maps
+        if (random.Next(2) == 0) {
+            for (int x = 1; x <= map.Width; x++) {
+                for (int y = 1; y <= map.Height; y++)
+                    map.LightOn[x, y] = random.Next(3) == 0;
             }
         }
 

@@ -263,6 +263,11 @@ public sealed partial class DreamMapManager : IDreamMapManager {
         return _lightsSystem?.IsSkyLit(cell.Turf.X, cell.Turf.Y, cell.Turf.Z) ?? false;
     }
 
+    public bool IsLightOn(int x, int y, int z) {
+        _lightsSystem ??= _entitySystemManager.GetEntitySystemOrNull<ServerDreamLightsSystem>();
+        return _lightsSystem?.IsLightOn(x, y, z) ?? false;
+    }
+
     public void SetTurfAppearance(DreamObjectTurf turf, MutableAppearance appearance) {
         var immutable = _appearanceSystem.AddAppearance(appearance);
 
@@ -624,6 +629,13 @@ public interface IDreamMapManager {
     /// outdoors under a sky with light (opendream_sky())
     /// </summary>
     public bool IsLit(Cell cell);
+
+    /// <summary>
+    /// Whether the lights made with opendream_light() and the skies made with opendream_sky() put enough light on a turf to
+    /// see it by, bounced light included. Asking may take working the light out, so only ask when nothing else lights it.
+    /// </summary>
+    public bool IsLightOn(int x, int y, int z);
+
     public void SetAreaAppearance(DreamObjectArea area, MutableAppearance appearance);
     public bool TryGetCellAt(Vector2i pos, int z, [NotNullWhen(true)] out Cell? cell);
     public bool TryGetTurfAt(Vector2i pos, int z, [NotNullWhen(true)] out DreamObjectTurf? turf);

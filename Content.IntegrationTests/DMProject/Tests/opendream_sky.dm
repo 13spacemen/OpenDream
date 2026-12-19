@@ -90,13 +90,15 @@
 	ASSERT(isnull(opendream_sky(bright)))
 	ASSERT(opendream_lumcount(T(1, 3)) == edge)
 
-	// The turfs outdoors are seen in the dark while the sky has light
+	// The turfs outdoors are seen in the dark while the sky has light, and so are those indoors that it bounces onto
 	var/mob/opendream_sky_mob/M = new(T(5, 3))
 	M.see_in_dark = 0
 	ASSERT(T(1, 1) in view(5, M))
-	ASSERT(!(T(5, 1) in view(5, M)))
+	ASSERT(opendream_lumcount(T(5, 1)) > 0.01)
+	ASSERT(T(5, 1) in view(5, M))
 	opendream_sky(sky, T(1, 1), T(5, 5), "#000000")
 	ASSERT(!(T(1, 1) in view(5, M)))
+	ASSERT(!(T(5, 1) in view(5, M)))
 	del(M)
 
 	// Removing it takes its light away

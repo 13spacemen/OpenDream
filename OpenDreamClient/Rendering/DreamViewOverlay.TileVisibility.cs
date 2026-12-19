@@ -142,6 +142,8 @@ internal partial class DreamViewOverlay {
                 lit = sky != -1 && skies[sky].IsLit;
             }
 
+            lit |= IsSeenByLight(new(xIndex, yIndex));
+
             var tile = new ViewAlgorithm.Tile {
                 Opaque = opaque,
                 OpaqueTurf = opaque,
