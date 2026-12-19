@@ -9,7 +9,7 @@ namespace OpenDreamRuntime;
 
 // The arguments that players pick from a list, as in "mob/M in mob_list".
 // The lists are made here each time, since most can only be evaluated on the server.
-// The client gets their names, and sends back the one picked. That's then looked up in the list as it is by then.
+// The client gets their names, and sends back the one picked. What that stood for has to be in the list as it is by then.
 public sealed partial class ServerVerbSystem {
     private const DreamValueType EnteredTypes = ~(DreamValueType.AllAtomTypes | DreamValueType.Null);
 
@@ -43,14 +43,21 @@ public sealed partial class ServerVerbSystem {
                 string[]? names = null;
                 var hasMore = false;
 
-                if (await ConvertArguments(state, connection, src, verb, msg.Arguments, previous, false) == null) {
+                var invalid = await ConvertArguments(state, connection, src, verb, msg.Arguments, previous, false);
+                if (invalid == null) {
                     var list = await GetList(state, connection, src, verb, argument, previous);
 
-                    names = GetNames(connection, list, verb.ArgumentTypes![argument], msg.Filter, out hasMore);
+                    names = GetNames(connection, list, verb.ArgumentTypes![argument], msg.Filter, out hasMore, out var choices);
+                    if (!hasMore) // Otherwise there's nothing to pick from yet
+                        connection.OfferedChoices.Add(msg.RequestId, choices);
                 }
 
-                if (connection.Session != null)
-                    RaiseNetworkEvent(new VerbChoicesEvent(msg.RequestId, names, hasMore), connection.Session);
+                if (connection.Session == null)
+                    return DreamValue.Null;
+
+                if (invalid != null)
+                    RaiseNetworkEvent(new InvalidVerbArgumentEvent(msg.VerbId, invalid), connection.Session);
+                RaiseNetworkEvent(new VerbChoicesEvent(msg.RequestId, names, hasMore), connection.Session);
                 return DreamValue.Null;
             } finally {
                 foreach (var value in previous)
@@ -78,10 +85,24 @@ public sealed partial class ServerVerbSystem {
             bool valid;
 
             if (hasList && given[i] is VerbArgChoice choice) {
-                var list = await GetList(state, connection, src, verb, i, converted[..i]);
+                DreamObjectAtom? picked = null;
 
-                valid = TryFindByName(connection, list, types, choice.Name, out value);
-                value.IncRef();
+                if (choice.RequestId is { } requestId && !connection.OfferedChoices.TryGet(requestId, choice.Name, out picked))
+                    return $"{choice.Name} (no longer there)";
+
+                if (picked != null) {
+                    value = new(picked);
+                    value.IncRef(); // Nothing else may hold it while we get the list
+                    converted[i] = value;
+                    if (!Contains(await GetList(state, connection, src, verb, i, converted[..i]), value))
+                        return $"{choice.Name} (no longer there)";
+                    valid = true;
+                } else {
+                    var list = await GetList(state, connection, src, verb, i, converted[..i]);
+
+                    valid = TryFindByName(connection, list, types, choice.Name, out value);
+                    value.IncRef();
+                }
             } else if (hasList && given[i] is null) {
                 valid = (types & DreamValueType.Null) != 0;
             } else if (given[i] is FileUpload file) {
@@ -130,11 +151,13 @@ public sealed partial class ServerVerbSystem {
     /// </summary>
     /// <param name="filter">Only names with this in them</param>
     /// <param name="hasMore">Whether there are more names than <see cref="VerbChoicesEvent.MaxNames"/></param>
-    private string[] GetNames(DreamConnection connection, DreamValue list, DreamValueType types, string filter, out bool hasMore) {
+    /// <param name="choices">What the names stand for, see <see cref="OfferedChoices"/></param>
+    private string[] GetNames(DreamConnection connection, DreamValue list, DreamValueType types, string filter, out bool hasMore, out Dictionary<string, WeakReference<DreamObjectAtom>?> choices) {
         var names = new List<string>();
 
+        choices = new(StringComparer.OrdinalIgnoreCase);
         hasMore = false;
-        foreach (var (name, _) in EnumerateNames(connection, list, types)) {
+        foreach (var (name, value) in EnumerateNames(connection, list, types)) {
             if (!name.Contains(filter, StringComparison.OrdinalIgnoreCase))
                 continue;
 
@@ -144,6 +167,7 @@ public sealed partial class ServerVerbSystem {
             }
 
             names.Add(name);
+            choices.Add(name, value.TryGetValueAsDreamObject<DreamObjectAtom>(out var atom) ? new(atom) : null);
         }
 
         return names.ToArray();

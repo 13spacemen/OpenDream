@@ -90,10 +90,10 @@ public sealed partial class ClientVerbSystem {
                 message = $"{arg.Name}: over {VerbChoicesEvent.MaxNames} to choose from. Enter part of the name.";
             } else if (choices.Names.Length != 0) {
                 if (choices.Names.Length == 1 && filter == string.Empty && (arg.Types & DreamValueType.Null) == 0)
-                    return (true, new VerbArgChoice(choices.Names[0]));
+                    return (true, new VerbArgChoice(choices.Names[0], choices.RequestId));
 
                 (responseType, value) = await Prompt(arg.Types, verbInfo.Name, arg.Name, choices.Names);
-                return (responseType != DreamValueType.Null, value is float index ? new VerbArgChoice(choices.Names[(int)index]) : null);
+                return (responseType != DreamValueType.Null, value is float index ? new VerbArgChoice(choices.Names[(int)index], choices.RequestId) : null);
             } else if (filter != string.Empty) {
                 message = $"{arg.Name}: nothing has \"{filter}\" in its name. Enter part of the name.";
             } else {

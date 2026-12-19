@@ -251,6 +251,7 @@ public sealed partial class DreamResourceManager {
         }
 
         resource ??= DreamResource.CopyOf(resourceId, data, name);
+        resource.IsUpload = true;
         _resourceCache.Add(resource);
         _uploads.Add(key, resource);
         _aczProvider.AddResource(resourceId, resource.ClientData!);

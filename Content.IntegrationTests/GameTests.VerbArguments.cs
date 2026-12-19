@@ -188,6 +188,12 @@ public sealed partial class GameTests {
         Assert.That(await RunWithFile("a_file", "icon.png", sound, "2"), Is.EqualTo("file icon.png 7 a sound, text 2")); // Any file
         Assert.That(await RunWithFile("a_file", "C:\\dir/notes.txt", sound, "1"), Is.EqualTo("file notes.txt 7 a sound, text 1"));
 
+        // Characters that can't be in a name on every system, or would be HTML in a game's chat
+        Assert.That(await RunWithFile("a_sound", "a<b>\n\"c\".ogg", sound), Is.EqualTo("file a_b___c_.ogg"));
+
+        // It isn't the server's file of that name
+        Assert.That(await RunWithFile("same_name", "verb_argument_test.txt", sound), Is.EqualTo("0 0 1 0 the server's\n"));
+
         // The same one again
         var resourceManager = _server.ResolveDependency<DreamResourceManager>();
         await _server.WaitAssertion(() => {
@@ -214,16 +220,22 @@ public sealed partial class GameTests {
         Assert.That(await RunArgsVerb("a_sound", [new FileUpload(1234, "song.ogg", 5)]), Is.EqualTo(Cancelled));
         AssertProblem("not valid");
 
-        Assert.That(await RunPrompt(true), Is.EqualTo("file icon.png"));
-        Assert.That(await RunPrompt(false), Is.EqualTo("null"));
+        var uploads = _client.ResolveDependency<FileUploadManager>();
+        Assert.That(await RunPrompt(DreamValueType.File, () => uploads.Add("icon.png", png)), Is.EqualTo("file icon.png"));
+        Assert.That(await RunPrompt(DreamValueType.Null, () => null), Is.EqualTo("null"));
 
-        async Task<string> RunPrompt(bool pick) {
+        // Anything but a file or null, which only a modified client gives. A path would be a file on the server.
+        Assert.That(await RunPrompt(DreamValueType.Text, () => "icon.png"), Is.EqualTo("null"));
+        Assert.That(await RunPrompt(DreamValueType.Num, () => 5f), Is.EqualTo("null"));
+        Assert.That(await RunArgsVerb("a_sound", ["song.ogg"]), Is.EqualTo(Cancelled));
+        AssertProblem("not valid");
+
+        async Task<string> RunPrompt(DreamValueType type, Func<object> getAnswer) {
             void Answer(MsgPrompt prompt) {
                 Assert.That(prompt.Types, Is.EqualTo(DreamValueType.Null | DreamValueType.Icon));
-                var upload = pick ? _client.ResolveDependency<FileUploadManager>().Add("icon.png", png) : null;
 
                 _client.ResolveDependency<IClientNetManager>().ClientSendMessage(new MsgPromptResponse {
-                    PromptId = prompt.PromptId, Type = pick ? DreamValueType.File : DreamValueType.Null, Value = upload
+                    PromptId = prompt.PromptId, Type = type, Value = getAnswer()
                 });
             }
 
@@ -236,10 +248,77 @@ public sealed partial class GameTests {
         }
     }
 
+    /// <summary>
+    /// What a name stood for when the player got the list is what they pick, even if something else has that name by then
+    /// </summary>
+    [Test]
+    public async Task PickedVerbArgumentIsWhatWasOffered() {
+        await SetUpVerbArguments();
+        DreamObjectMovable first = null, second = null;
+        Action<DreamValueType, object> answer = null;
+        var interfaceManager = (DummyDreamInterfaceManager)_client.ResolveDependency<IDreamInterfaceManager>();
+
+        // Answers once something happened to the first mouse
+        async Task<string> PickMouse(Action whileOpen) {
+            await _server.WaitPost(() => {
+                first = CreateArgsAtom("/mob/args", _argsMob.Loc, "mouse");
+                second = CreateArgsAtom("/mob/args/human", _argsMob.Loc, "mouse");
+                SetArgsMobs(new(first), new(second), new(_argsMob));
+            });
+
+            interfaceManager.VerbArgumentPrompted -= AnswerVerbArgument;
+            interfaceManager.VerbArgumentPrompted += KeepOpen;
+            try {
+                await RunArgsVerb("mob_in_global", []);
+            } finally {
+                interfaceManager.VerbArgumentPrompted -= KeepOpen;
+                interfaceManager.VerbArgumentPrompted += AnswerVerbArgument;
+            }
+
+            await _server.WaitPost(whileOpen);
+            await _client.WaitPost(() => answer(DreamValueType.Num, 0f));
+            await RunTicksSync(_client, _server, 10);
+
+            var result = string.Empty;
+            await _server.WaitPost(() => {
+                using var desc = _argsMob.GetVariable("desc");
+                result = desc.MustGetValueAsString();
+            });
+            return result;
+        }
+
+        void KeepOpen(DreamValueType types, string message, string[] choices, Action<DreamValueType, object> onClose) {
+            Assert.That(choices, Is.EqualTo(new[] { "mouse", "Tester" }));
+            answer = onClose;
+        }
+
+        Assert.That(await PickMouse(() => { }), Is.EqualTo("/mob/args mouse"));
+        Assert.That(interfaceManager.CommandProblems, Is.Empty);
+
+        // It's still the same one under another name
+        Assert.That(await PickMouse(() => first.SetVariable("name", new DreamValue("rat"))), Is.EqualTo("/mob/args rat"));
+
+        // The second mouse is never hit instead
+        Assert.That(await PickMouse(() => first.Delete()), Is.EqualTo(Cancelled));
+        AssertProblem("mouse (no longer there)");
+        Assert.That(await PickMouse(() => SetArgsMobs(new(second), new(_argsMob))), Is.EqualTo(Cancelled));
+        AssertProblem("mouse (no longer there)");
+
+        // Typed, it's whichever has the name now
+        Assert.That(await RunArgsVerb("mob_in_global", [new VerbSystem.VerbArgChoice("mouse")]), Is.EqualTo("/mob/args/human mouse"));
+
+        // A list that the server didn't send, or forgot
+        Assert.That(await RunArgsVerb("mob_in_global", [new VerbSystem.VerbArgChoice("mouse", 12345)]), Is.EqualTo(Cancelled));
+    }
+
+    private void SetArgsMobs(params DreamValue[] mobs) {
+        _server.ResolveDependency<DreamObjectTree>().TryGetGlobalProc("args_set_mobs", out var setMobs);
+        DreamThread.Run(setMobs, null, null, mobs).Dispose();
+    }
+
     private async Task SetUpVerbArguments() {
         await _server.WaitPost(() => {
             var connection = _server.ResolveDependency<DreamManager>().Connections.Single();
-            var objectTree = _server.ResolveDependency<DreamObjectTree>();
             Assert.That(_server.ResolveDependency<IDreamMapManager>().TryGetTurfAt((3, 3), 3, out var turf));
             Assert.That(_server.ResolveDependency<IDreamMapManager>().TryGetTurfAt((1, 1), 1, out var farTurf));
 
@@ -252,10 +331,9 @@ public sealed partial class GameTests {
             var ball = CreateArgsAtom("/obj/args_thing", turf, "ball");
             CreateArgsAtom("/obj/args_thing", _argsMob, "pocketed");
 
-            objectTree.TryGetGlobalProc("args_set_mobs", out var setMobs);
-            DreamThread.Run(setMobs, null, null, new(_argsMob), new(CreateArgsAtom("/mob/args", farTurf, "Tester")),
+            SetArgsMobs(new(_argsMob), new(CreateArgsAtom("/mob/args", farTurf, "Tester")),
                 new(CreateArgsAtom("/mob/args/human", farTurf, "Human")), new(unseen), new(CreateArgsAtom("/mob/args", farTurf, "Big Ben")),
-                new(ball), new("some text"), DreamValue.Null, new(7f)).Dispose();
+                new(ball), new("some text"), DreamValue.Null, new(7f));
             connection.Mob = _argsMob;
             foreach (var atom in previousAtoms.Reverse()) // What's in another was made after it
                 atom.Delete();

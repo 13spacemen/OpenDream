@@ -154,6 +154,12 @@ var/global/args_evaluated = ""
 	desc = "[args_describe(F)] [length(F)] [file2text(F)], [args_describe(after)]"
 /mob/args/verb/an_icon(I as icon)
 	desc = args_describe(I)
+/mob/args/verb/same_name(F as file)
+	text2file("the server's", "[F]")
+	var/deleted = fdel(F)
+	text2file("more", F)
+	desc = "[deleted] [fexists(F)] [fcopy_rsc(F) == F] [F == file("[F]")] [file2text("[F]")]"
+	fdel("[F]")
 /mob/args/verb/ask_for_icon()
 	desc = args_describe(input("Pick an icon") as null|icon)
 /mob/args/verb/just_text(message as text)

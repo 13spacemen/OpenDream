@@ -11,6 +11,12 @@ public class DreamResource(int id, string? filePath, string? resourcePath) {
     public readonly int Id = id;
 
     /// <summary>
+    /// Whether a player uploaded it. <see cref="ResourcePath"/> is then only what they called it,
+    /// and the server can have another file of that name.
+    /// </summary>
+    public bool IsUpload { get; internal set; }
+
+    /// <summary>
     /// Whether it's a web page, going by its name as BYOND does
     /// </summary>
     public bool IsHtml => Path.GetExtension(ResourcePath)?.ToLowerInvariant() is ".html" or ".htm";
@@ -93,7 +99,7 @@ public class DreamResource(int id, string? filePath, string? resourcePath) {
     }
 
     public virtual void Output(DreamValue value) {
-        if (ResourcePath == null)
+        if (ResourcePath == null || IsUpload)
             throw new Exception("Cannot write to resource without a path");
 
         string? text;

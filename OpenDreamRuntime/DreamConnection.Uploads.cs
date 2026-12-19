@@ -1,4 +1,3 @@
-using System.IO;
 using System.Linq;
 using System.Threading.Tasks;
 using OpenDreamRuntime.Procs;
@@ -24,9 +23,9 @@ public sealed partial class DreamConnection {
     /// <param name="file">The file that the player picked</param>
     /// <returns>The file, or null if it isn't allowed</returns>
     public async Task<DreamResource?> ReceiveUpload(AsyncNativeProc.AsyncNativeProcState state, DreamValueType types, FileUpload file) {
-        var name = file.Name[(file.Name.LastIndexOfAny(['/', '\\', ':']) + 1)..]; // Only ever a name, not a path on the server
+        var name = FileUpload.GetSafeName(file.Name);
         var allowed = (types & FileUpload.Types) != 0 && file.Length is > 0 and <= FileUpload.MaxLength &&
-                      name.Length is > 0 and <= 255 && name.IndexOfAny(Path.GetInvalidFileNameChars()) == -1 &&
+                      name.Length is > 0 and <= 255 &&
                       FileUpload.IsOfType(name, types) && !_uploads.ContainsKey(file.Id);
 
         if (allowed) {
@@ -69,9 +68,25 @@ public sealed partial class DreamConnection {
     }
 
     /// <summary>
-    /// Gets the file that the player picked for an input(), and gives it to the waiting proc
+    /// Gives a waiting input() the file that the player picked, or null if they cancelled or it isn't allowed
     /// </summary>
-    private void ReceivePromptUpload(DreamValueType types, FileUpload file, Action<DreamValue> promptEvent) {
+    /// <param name="types">What the input() asked for. The client could say that its answer is anything else, like a path.</param>
+    /// <param name="response">What the client answered</param>
+    /// <param name="promptEvent">Takes the value for the input()</param>
+    private void HandleFilePromptResponse(DreamValueType types, object? response, Action<DreamValue> promptEvent) {
+        if (response is not FileUpload file) {
+            // "as text|file" can be answered with text
+            if (!TryConvertPromptResponse(types, response, out var value)) {
+                if (response != null)
+                    _sawmill.Warning($"User \"{Key}\" answered an input() as {types} with \"{response}\"");
+
+                value = DreamValue.Null;
+            }
+
+            promptEvent(value);
+            return;
+        }
+
         DreamThread.Run($"Upload of {Key}", async state => {
             var resource = await ReceiveUpload(state, types, file);
 

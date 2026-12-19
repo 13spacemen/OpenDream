@@ -106,6 +106,9 @@ public sealed partial class DreamConnection {
     [ViewVariables] private string? _outputStatPanel;
     [ViewVariables] private string? _selectedStatPanel;
     [ViewVariables] private readonly Dictionary<int, Action<DreamValue>> _promptEvents = new();
+
+    /// <summary>The lists that the player last picked a verb's argument from, see <see cref="OfferedChoices"/></summary>
+    public readonly OfferedChoices OfferedChoices = new();
     [ViewVariables] private int _nextPromptEvent = 1;
     private readonly Dictionary<string, DreamResource> _permittedBrowseRscFiles = new();
     private DreamObjectMob? _mob;
@@ -173,6 +176,7 @@ public sealed partial class DreamConnection {
         _verbSystem?.RemoveConnectionFromRepeatingVerbs(this);
         Session = null;
         CancelUploads();
+        OfferedChoices.Clear();
 
         // The client still has a reference to the mob when deleted, so we do this first
         Client.DecRef();
@@ -289,9 +293,9 @@ public sealed partial class DreamConnection {
             return;
         }
 
-        if (_filePrompts.Remove(message.PromptId, out var fileTypes) && message.Value is FileUpload file) {
+        if (_filePrompts.Remove(message.PromptId, out var fileTypes)) {
             _promptEvents.Remove(message.PromptId);
-            ReceivePromptUpload(fileTypes, file, promptEvent);
+            HandleFilePromptResponse(fileTypes, message.Value, promptEvent);
             return;
         }
 

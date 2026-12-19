@@ -48,5 +48,20 @@ public sealed class FileUpload(int id, string name, int length) {
                Array.Exists(extensions, extension => name.EndsWith($".{extension}", StringComparison.OrdinalIgnoreCase));
     }
 
+    /// <summary>
+    /// A file's name without its path, and with a _ for every character that Windows doesn't allow in one. Other systems do,
+    /// and games show the name in their chat, where &lt; and &gt; would be HTML.
+    /// </summary>
+    public static string GetSafeName(string path) {
+        var name = path[(path.LastIndexOfAny(['/', '\\', ':']) + 1)..].ToCharArray();
+
+        for (int i = 0; i < name.Length; i++) {
+            if (char.IsControl(name[i]) || name[i] is '<' or '>' or '"' or '|' or '?' or '*')
+                name[i] = '_';
+        }
+
+        return new(name);
+    }
+
     public override string ToString() => Name;
 }
