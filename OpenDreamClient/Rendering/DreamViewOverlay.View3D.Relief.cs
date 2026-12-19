@@ -75,13 +75,14 @@ internal sealed partial class DreamViewOverlay {
 
     private readonly List<OwnedTexture> _reliefPages = new();
     private int _reliefPageLayers; // On the last page
+    private PixelMask? _reliefPageMask; // The last page's
     private ReliefTile? _bareTile;
 
     private List<ReliefDraw> _reliefQueue = new(), _reliefDrawing = new();
     private Vector2i _reliefTargetSize;
 
     /// <summary>
-    /// The mouse map is being drawn, instead of what's shown
+    /// What can be clicked is being drawn or listed, instead of what's shown
     /// </summary>
     private bool _drawingMouseMap3D;
 
@@ -99,8 +100,10 @@ internal sealed partial class DreamViewOverlay {
         if (_reliefPages.Count <= ReliefMaxPages)
             return;
 
-        foreach (var page in _reliefPages)
+        foreach (var page in _reliefPages) {
+            _textureMasks.Remove(page);
             page.Dispose();
+        }
 
         _reliefPages.Clear();
         _reliefFrames.Clear();
@@ -261,6 +264,8 @@ internal sealed partial class DreamViewOverlay {
         var across = ReliefPageSize / padded;
         if (_reliefPages.Count == 0 || _reliefPageLayers == across * across) {
             _reliefPages.Add(_clyde.CreateBlankTexture<Rgba32>(new Vector2i(ReliefPageSize, ReliefPageSize), "3D View Pipes"));
+            _reliefPageMask = new PixelMask(_reliefPages[^1].Size);
+            _textureMasks.Set(_reliefPages[^1], _reliefPageMask);
             _reliefPageLayers = 0;
         }
 
@@ -269,6 +274,7 @@ internal sealed partial class DreamViewOverlay {
 
         _reliefPageLayers++;
         page.SetSubImage(corner, new Vector2i(padded, padded), paddedPixels);
+        _reliefPageMask!.SetVisible(corner, new Vector2i(padded, padded), paddedPixels);
 
         var region = new UIBox2(corner.X + 1, corner.Y + 1, corner.X + 1 + IconSize, corner.Y + 1 + IconSize);
         return (GetSourceTexture(new AtlasTexture(page, region), out var uv), uv);

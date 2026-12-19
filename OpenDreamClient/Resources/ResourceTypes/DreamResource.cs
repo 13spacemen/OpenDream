@@ -23,4 +23,9 @@ public class DreamResource {
     public virtual void UpdateData(byte[] data) {
         Data = data;
     }
+
+    /// <summary>
+    /// Called once it's no longer among the loaded resources
+    /// </summary>
+    public virtual void OnForgotten() { }
 }

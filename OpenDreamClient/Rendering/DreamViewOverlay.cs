@@ -30,11 +30,13 @@ internal sealed partial class DreamViewOverlay : Overlay {
     public bool MouseMapRenderEnabled;
 
     public int IconSize => _interfaceManager.IconSize;
-    public Texture? MouseMap => _mouseMapRenderTarget?.Texture;
     public readonly Dictionary<int, DreamPlane> Planes = new();
     public readonly ShaderInstance BlockColorInstance;
-    public readonly Dictionary<Color, RendererMetaData> MouseMapLookup = new();
     public readonly Dictionary<string, IRenderTexture> RenderSourceLookup = new();
+
+    /// <summary>What each of <see cref="RenderSourceLookup"/> is made of</summary>
+    public readonly Dictionary<string, TextureLayers> RenderSourceLayers = new();
+
     public readonly HashSet<EntityUid> EntitiesInView = new();
 
     private const LookupFlags MapLookupFlags = LookupFlags.Approximate | LookupFlags.Uncontained;
@@ -210,6 +212,7 @@ internal sealed partial class DreamViewOverlay : Overlay {
         _appearanceSystem.ResetFilterUsageFlags();
 
         RenderSourceLookup.Clear();
+        RenderSourceLayers.Clear();
 
         _mapTextTextures.EndFrame();
         _renderTargetPool.HandleEndOfFrame();
@@ -235,6 +238,10 @@ internal sealed partial class DreamViewOverlay : Overlay {
         var worldAABB = args.WorldAABB;
         var eyeTile = _mapSystem.GetTileRef(gridUid, grid, eyeCoords);
 
+        _clickableView = null; // Until it's all drawn
+        _clickMapFilled = false;
+        _drawnLayers = null;
+        _rentedLayersUsed = 0;
         SetupView3D(worldAABB, eyeTile.GridIndices, eye);
 
         // The planes are drawn this many pixels per icon pixel, see DreamViewOverlay.View3D.cs
@@ -284,7 +291,10 @@ internal sealed partial class DreamViewOverlay : Overlay {
             DrawPlanes(worldHandle, worldAABB, _shadowHiddenRenderTarget!, skipShadowMasked: true);
 
         DrawPlanes(worldHandle, worldAABB, _baseRenderTarget!);
-        DrawMouseMap(worldHandle, worldAABB);
+        if (MouseMapRenderEnabled)
+            DrawMouseMap(worldHandle, viewportSize, worldAABB);
+
+        _clickableView = (viewportSize, worldAABB);
 
         //At this point all the sprites have been rendered to the base target, now we just draw it to the viewport!
         if (_shadowMaskActive && !MouseMapRenderEnabled) {
@@ -668,7 +678,8 @@ internal sealed partial class DreamViewOverlay : Overlay {
             FlushView3D(handle); // The group is drawn onto a render target of its own first
 
             var margin = GetKeepTogetherMargin(iconMetaData);
-            iconMetaData.TextureOverride = ProcessKeepTogether(handle, iconMetaData, margin);
+            iconMetaData.TextureOverride = ProcessKeepTogether(handle, iconMetaData, margin, out var layers);
+            iconMetaData.OverrideLayers = layers;
             iconMetaData.IsFinishedGroup = true;
             iconMetaData.RenderPosOffset -= (Vector2)margin / IconSize; //correct for KT group texture offset
         }
@@ -676,7 +687,8 @@ internal sealed partial class DreamViewOverlay : Overlay {
         //Maptext
         if (!string.IsNullOrWhiteSpace(iconMetaData.Maptext)) {
             iconMetaData.TextureOverride = _mapTextTextures.GetTexture(handle, iconMetaData.Maptext, MaptextBoxSize(iconMetaData),
-                _interfaceManager.DefaultMap?.MapTextDefaults ?? default);
+                _interfaceManager.DefaultMap?.MapTextDefaults ?? default, out var layers);
+            iconMetaData.OverrideLayers = layers;
         }
 
         var frame = iconMetaData.GetTexture(this, handle);
@@ -693,11 +705,14 @@ internal sealed partial class DreamViewOverlay : Overlay {
         colorToApply.A *= iconMetaData.AlphaToApply;
 
         var shader = _drawingCoverage ? _planeCoverageInstance : GetBlendAndColorShader(iconMetaData, ignoreColor: true);
-        DrawSpriteQuad(handle, frame, frame.Size,
-            CalculateDrawingMatrix(iconMetaData.TransformToApply, pixelPosition, frame.Size, renderTargetSize),
-            colorToApply, iconMetaData, renderTargetSize, shader, project3D);
+        var drawMatrix = CalculateDrawingMatrix(iconMetaData.TransformToApply, pixelPosition, frame.Size, renderTargetSize);
+        if (_drawnLayers != null)
+            AddDrawnLayer(iconMetaData, frame, drawMatrix, colorToApply.A);
+
+        DrawSpriteQuad(handle, frame, frame.Size, drawMatrix, colorToApply, iconMetaData, renderTargetSize, shader, project3D);
 
         if (iconMetaData.Particles is not null) {
+            _drawnLayers?.SetUnknown();
             FlushView3D(handle);
             handle.UseShader(_drawingCoverage ? _planeCoverageInstance : GetBlendAndColorShader(iconMetaData, ignoreColor: true));
 
@@ -711,23 +726,22 @@ internal sealed partial class DreamViewOverlay : Overlay {
 
     /// <summary>
     /// Recreate all our render targets if our viewport size has changed.
-    /// Also clears the mouse map and base render target.
     /// </summary>
     /// <param name="size">The view's size, in icon pixels. The mouse map's size.</param>
     /// <param name="targetSize">The base and plane render targets' size, see <see cref="ViewScale"/></param>
     private void RefreshRenderTargets(Vector2i size, Vector2i targetSize) {
-        if (_baseRenderTarget == null || _baseRenderTarget.Size != targetSize || _mouseMapRenderTarget!.Size != size) {
+        if (_mouseMapRenderTarget != null && (_mouseMapRenderTarget.Size != size || !MouseMapRenderEnabled)) {
+            _mouseMapRenderTarget.Dispose();
+            _mouseMapRenderTarget = null;
+        }
+
+        if (_baseRenderTarget == null || _baseRenderTarget.Size != targetSize) {
             _baseRenderTarget?.Dispose();
-            _mouseMapRenderTarget?.Dispose();
             _baseRenderTarget = _clyde.CreateRenderTarget(targetSize, new(RenderTargetColorFormat.Rgba8Srgb), name: "Base Render Target");
-            _mouseMapRenderTarget = _clyde.CreateRenderTarget(size, new(RenderTargetColorFormat.Rgba8Srgb), name: "MouseMap");
 
             foreach (var (planeId, plane) in Planes) {
                 plane.SetMainRenderTarget(_clyde.CreateRenderTarget(targetSize, new(RenderTargetColorFormat.Rgba8Srgb), name: $"Plane {planeId}"));
             }
-        } else {
-            // Clear the mouse map lookup dictionary
-            MouseMapLookup.Clear();
         }
     }
 
@@ -784,6 +798,9 @@ internal sealed partial class DreamViewOverlay : Overlay {
                     var size = sprite.IsPlaneMaster ? viewportSize : sprite.MainIcon?.DMI?.IconSize ?? viewportSize;
                     tmpRenderTarget = _renderTargetPool.Rent(size);
                     RenderSourceLookup.Add(sprite.RenderTarget, tmpRenderTarget);
+                    var unknown = RentLayers();
+                    unknown.SetUnknown();
+                    RenderSourceLayers.Add(sprite.RenderTarget, unknown);
                     _renderTargetPool.ReturnAtEndOfFrame(tmpRenderTarget);
                 }
 
@@ -793,7 +810,12 @@ internal sealed partial class DreamViewOverlay : Overlay {
                     plane.SetTemporaryRenderTarget(tmpRenderTarget);
                 } else { //if not a plane master, draw the sprite to the render target
                     //note we don't draw this to the mouse-map because that's handled when the RenderTarget is used as a source later
+                    var layers = RentLayers();
+
+                    RenderSourceLayers[sprite.RenderTarget] = layers;
+                    _drawnLayers = layers;
                     DrawOnRenderTarget(handle, tmpRenderTarget, sprite);
+                    _drawnLayers = null;
                 }
             } else { //We are no longer dealing with RenderTargets, just regular old planes, so we collect the draw actions for batching
                 //if this is a plane master then we don't render it, we just set it as the plane's master
@@ -861,25 +883,14 @@ internal sealed partial class DreamViewOverlay : Overlay {
         }
     }
 
-    private void DrawMouseMap(DrawingHandleWorld handle, Box2 worldAABB) {
-        // TODO: Can this only be done once the user clicks?
+    /// <summary>
+    /// Draws what can be clicked, to be shown instead of the map (togglemouseoverlay)
+    /// </summary>
+    private void DrawMouseMap(DrawingHandleWorld handle, Vector2i size, Box2 worldAABB) {
         using (_prof.Group("draw planes mouse map")) {
-            handle.RenderInRenderTarget(_mouseMapRenderTarget!, () => {
-                var size = _mouseMapRenderTarget!.Size;
-                var world3DDrawn = !View3DActive;
-
-                foreach (int planeIndex in Planes.Keys.Order()) {
-                    if (!world3DDrawn && planeIndex >= _world3DInsertBefore) {
-                        _world3DPlane!.DrawMouseMap(handle, this, size, worldAABB);
-                        world3DDrawn = true;
-                    }
-
-                    Planes[planeIndex].DrawMouseMap(handle, this, size, worldAABB);
-                }
-
-                if (!world3DDrawn)
-                    _world3DPlane!.DrawMouseMap(handle, this, size, worldAABB);
-            }, new Color());
+            _mouseMapRenderTarget ??= _clyde.CreateRenderTarget(size, new(RenderTargetColorFormat.Rgba8Srgb), name: "MouseMap");
+            _clickMap.Clear();
+            handle.RenderInRenderTarget(_mouseMapRenderTarget, () => DrawClickable(handle, size, worldAABB), new Color());
         }
     }
 
@@ -1071,7 +1082,8 @@ internal sealed partial class DreamViewOverlay : Overlay {
     /// <param name="handle">Draws onto the current render target</param>
     /// <param name="iconMetaData">The icon whose group this is</param>
     /// <param name="margin">The room to leave around the icon, see <see cref="GetKeepTogetherMargin"/></param>
-    private Texture ProcessKeepTogether(DrawingHandleWorld handle, RendererMetaData iconMetaData, Vector2i margin) {
+    /// <param name="layers">What the texture is made of</param>
+    private Texture ProcessKeepTogether(DrawingHandleWorld handle, RendererMetaData iconMetaData, Vector2i margin, out TextureLayers layers) {
         var size = GetKeepTogetherSize(iconMetaData) + margin * 2;
 
         //store the parent's transform, color, blend, and alpha - then clear them for drawing to the render target
@@ -1108,6 +1120,10 @@ internal sealed partial class DreamViewOverlay : Overlay {
         iconMetaData.KeepTogetherGroup.Clear();
 
         ktItems.Sort();
+        layers = RentLayers();
+        var outerLayers = _drawnLayers;
+        _drawnLayers = layers;
+
         //draw it onto an additional render target that we can return immediately for correction of transform
         IRenderTexture tempTexture = _renderTargetPool.Rent(size);
 
@@ -1138,6 +1154,7 @@ internal sealed partial class DreamViewOverlay : Overlay {
         iconMetaData.Kind3D = ktParentKind3D;
         _drawScale = drawScale;
         _groupKeepsColors = outerGroupKeepsColors;
+        _drawnLayers = outerLayers;
 
         return ktTexture;
 

@@ -86,6 +86,9 @@ internal sealed class DreamIcon(RenderTargetPool renderTargetPool, IDreamInterfa
         }
     }
 
+    /// <summary>What <see cref="CachedTexture"/> is made of</summary>
+    private TextureLayers? _cachedLayers;
+
     public Vector2 TextureRenderOffset = Vector2.Zero;
     public Texture? LastRenderedTexture;
 
@@ -109,6 +112,7 @@ internal sealed class DreamIcon(RenderTargetPool renderTargetPool, IDreamInterfa
     public Texture? GetTexture(DreamViewOverlay viewOverlay, DrawingHandleWorld handle, RendererMetaData iconMetaData, Texture? textureOverride, ClientAppearanceSystem.Flick? flick) {
         Texture? frame;
 
+        iconMetaData.DrawnLayers = null;
         if (textureOverride == null) {
             if (Appearance == null || DMI == null)
                 return null;
@@ -136,8 +140,10 @@ internal sealed class DreamIcon(RenderTargetPool renderTargetPool, IDreamInterfa
             if (animationFrame == -1) // A flick returns -1 for a finished animation
                 animationFrame = GetAnimationFrame(iconState, direction);
             if (!iconMetaData.WithoutFilters) { // The cached texture has them
-                if (CachedTexture != null && !_textureDirty && flick == null)
+                if (CachedTexture != null && !_textureDirty && flick == null) {
+                    iconMetaData.DrawnLayers = _cachedLayers;
                     return CachedTexture.Texture;
+                }
 
                 _textureDirty = false;
             }
@@ -155,16 +161,19 @@ internal sealed class DreamIcon(RenderTargetPool renderTargetPool, IDreamInterfa
             CachedTexture = null;
         } else if (canSkipFullRender) {
             TextureRenderOffset = Vector2.Zero;
+            if (textureOverride != null)
+                iconMetaData.DrawnLayers = iconMetaData.OverrideLayers;
             return frame;
         } else {
             if (textureOverride is not null) { //no caching in the presence of overrides
-                var texture = FullRenderTexture(viewOverlay, handle, iconMetaData, frame);
+                var texture = FullRenderTexture(viewOverlay, handle, iconMetaData, frame, out iconMetaData.DrawnLayers);
 
                 renderTargetPool.ReturnAtEndOfFrame(texture);
                 return texture.Texture;
             }
 
-            CachedTexture = FullRenderTexture(viewOverlay, handle, iconMetaData, frame);
+            CachedTexture = FullRenderTexture(viewOverlay, handle, iconMetaData, frame, out _cachedLayers);
+            iconMetaData.DrawnLayers = _cachedLayers;
         }
 
         return CachedTexture?.Texture;
@@ -367,9 +376,10 @@ internal sealed class DreamIcon(RenderTargetPool renderTargetPool, IDreamInterfa
     /// Perform a full (slower) render of this icon's texture, including filters and color
     /// </summary>
     /// <remarks>In a separate method to avoid closure allocations when not executed</remarks>
+    /// <param name="layers">What the final texture is made of</param>
     /// <returns>The final texture</returns>
     [SuppressMessage("ReSharper", "AccessToModifiedClosure")] // RenderInRenderTarget executes immediately, shouldn't be an issue
-    private IRenderTexture FullRenderTexture(DreamViewOverlay viewOverlay, DrawingHandleWorld handle, RendererMetaData iconMetaData, Texture frame) {
+    private IRenderTexture FullRenderTexture(DreamViewOverlay viewOverlay, DrawingHandleWorld handle, RendererMetaData iconMetaData, Texture frame, out TextureLayers layers) {
         Vector2 requiredRenderSpace = frame.Size;
         foreach (var filter in iconMetaData.MainIcon!.Appearance!.Filters) {
             var requiredSpace = filter.CalculateRequiredRenderSpace(frame.Size,
@@ -424,6 +434,14 @@ internal sealed class DreamIcon(RenderTargetPool renderTargetPool, IDreamInterfa
             }
 
             (ping, pong) = (pong, ping);
+        }
+
+        layers = new TextureLayers();
+        if (iconMetaData.MainIcon!.Appearance!.Filters.Length == 0 && iconMetaData.ColorMatrixToApply.KeepsVisibility()) {
+            layers.Add(frame, iconMetaData.TextureOverride != null ? iconMetaData.OverrideLayers : null,
+                DreamViewOverlay.CreateRenderTargetFlipMatrix(pong.Size, pong.Size / 2 - frame.Size / 2));
+        } else {
+            layers.SetUnknown();
         }
 
         renderTargetPool.Return(ping);

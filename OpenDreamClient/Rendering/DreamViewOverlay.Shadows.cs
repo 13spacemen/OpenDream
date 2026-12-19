@@ -214,7 +214,8 @@ internal sealed partial class DreamViewOverlay {
         }
 
         // Triangles are drawn in order, so later ones cover earlier ones
-        DrawMask(_shadowMouseMaskRenderTarget!);
+        if (MouseMapRenderEnabled)
+            DrawMask(_shadowMouseMaskRenderTarget!);
         DrawMask(_shadowScreenMaskRenderTarget!);
 
         return;

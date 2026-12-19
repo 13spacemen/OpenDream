@@ -167,6 +167,13 @@ public struct ColorMatrix(
     }
 
     /// <summary>
+    /// Whether what's fully transparent stays so, and nothing else becomes so
+    /// </summary>
+    public readonly bool KeepsVisibility() {
+        return c14 == 0 && c24 == 0 && c34 == 0 && c44 > 0 && c54 == 0;
+    }
+
+    /// <summary>
     /// Fastest possible comparison between two color matrices.
     /// </summary>
     /// <remarks>

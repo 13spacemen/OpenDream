@@ -1,4 +1,5 @@
 using System.IO;
+using OpenDreamClient.Rendering;
 using OpenDreamShared.Dream;
 using OpenDreamShared.Resources;
 using Robust.Client.Graphics;
@@ -227,6 +228,7 @@ public sealed class Icon3DResource : DreamResource {
     /// </summary>
     public Vector2i IconSize { get; private set; }
 
+    private Texture? _texture;
     private readonly Dictionary<string, List<Part>> _parts = new();
     private readonly Dictionary<string, Rest> _rests = new();
     private readonly HashSet<string> _fixed = new();
@@ -238,6 +240,10 @@ public sealed class Icon3DResource : DreamResource {
     public override void UpdateData(byte[] data) {
         base.UpdateData(data);
         Load();
+    }
+
+    public override void OnForgotten() {
+        IoCManager.Resolve<TextureMasks>().Remove(_texture);
     }
 
     /// <summary>
@@ -272,6 +278,9 @@ public sealed class Icon3DResource : DreamResource {
 
         using var image = Image.Load<Rgba32>(stream);
         var texture = IoCManager.Resolve<IClyde>().LoadTextureFromImage(image, name: $"3D Icon #{Id}");
+        OnForgotten(); // Its old texture, if it's loaded again
+        IoCManager.Resolve<TextureMasks>().Set(texture, PixelMask.OfVisible(new Vector2i(image.Width, image.Height), image.GetPixelSpan()));
+        _texture = texture;
         var width = description.Width;
         var height = description.Height;
         IconSize = new Vector2i(width, height);

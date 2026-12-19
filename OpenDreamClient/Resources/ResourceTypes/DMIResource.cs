@@ -65,6 +65,13 @@ public sealed class DMIResource : DreamResource {
         ProcessDMIData();
     }
 
+    public override void OnForgotten() {
+        var masks = IoCManager.Resolve<TextureMasks>();
+
+        masks.Remove(Texture);
+        masks.Remove(_textureWithoutBlack);
+    }
+
     private void ProcessDMIData() {
         using Stream dmiStream = new MemoryStream(Data);
         DMIParser.ParsedDMIDescription description = DMIParser.ParseDMI(dmiStream);
@@ -79,6 +86,7 @@ public sealed class DMIResource : DreamResource {
                 pixel = default; // BYOND ignores its color, but a color matrix could make it visible
         }
 
+        OnForgotten(); // Its old texture, if it's loaded again
         Texture = IoCManager.Resolve<IClyde>().LoadTextureFromImage(image, name: $"DMI Resource #{Id}");
         IconSize = new Vector2i(description.Width, description.Height);
         Description = description;
@@ -94,6 +102,7 @@ public sealed class DMIResource : DreamResource {
         }
 
         FindFilledPixels(image);
+        IoCManager.Resolve<TextureMasks>().Set(Texture, FindVisiblePixels(image));
         _filledBoxes.Clear();
         _wallSides.Clear();
         _tableSides.Clear();
@@ -208,6 +217,7 @@ public sealed class DMIResource : DreamResource {
         }
 
         _textureWithoutBlack = IoCManager.Resolve<IClyde>().LoadTextureFromImage(image, name: $"DMI Resource #{Id} without black");
+        IoCManager.Resolve<TextureMasks>().Set(_textureWithoutBlack, PixelMask.OfVisible(new Vector2i(image.Width, image.Height), image.GetPixelSpan()));
         return _textureWithoutBlack;
     }
 
@@ -471,6 +481,21 @@ public sealed class DMIResource : DreamResource {
             if (pixels[i].A >= 128)
                 _filled[i >> 6] |= 1UL << (i & 63);
         }
+    }
+
+    /// <summary>
+    /// Which pixels show at all, however faint
+    /// </summary>
+    private PixelMask FindVisiblePixels(Image<Rgba32> image) {
+        var size = new Vector2i(image.Width, image.Height);
+        var pixels = image.GetPixelSpan();
+
+        foreach (var pixel in pixels) {
+            if (pixel.A is > 0 and < 128)
+                return PixelMask.OfVisible(size, pixels);
+        }
+
+        return new PixelMask(size, _filled); // The same ones in most icons, so they share the bits
     }
 
     /// <summary>

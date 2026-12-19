@@ -43,6 +43,26 @@ internal sealed class RendererMetaData : IComparable<RendererMetaData> {
     public Texture? TextureOverride;
 
     /// <summary>
+    /// What <see cref="TextureOverride"/> is made of, if it's a render target's
+    /// </summary>
+    public TextureLayers? OverrideLayers;
+
+    /// <summary>
+    /// The texture this was last drawn with. Other sprites can have the same <see cref="MainIcon"/>, such as its maptext.
+    /// </summary>
+    public Texture? DrawnTexture;
+
+    /// <summary>
+    /// What <see cref="DrawnTexture"/> is made of, if it's a render target's
+    /// </summary>
+    public TextureLayers? DrawnLayers;
+
+    /// <summary>
+    /// The <see cref="DreamIcon.TextureRenderOffset"/> this was last drawn with
+    /// </summary>
+    public Vector2 DrawnOffset;
+
+    /// <summary>
     /// For a plane master with a color matrix: how much of each pixel its plane's sprites cover
     /// </summary>
     public Texture? PlaneCoverage;
@@ -287,6 +307,10 @@ internal sealed class RendererMetaData : IComparable<RendererMetaData> {
         MouseOpacity = MouseOpacity.Transparent;
         InheritedDir = null;
         TextureOverride = null;
+        OverrideLayers = null;
+        DrawnTexture = null;
+        DrawnLayers = null;
+        DrawnOffset = Vector2.Zero;
         Maptext = null;
         MaptextSize = null;
         Particles = null;
@@ -337,6 +361,8 @@ internal sealed class RendererMetaData : IComparable<RendererMetaData> {
 
         var texture = MainIcon.GetTexture(viewOverlay, handle, this, TextureOverride, Flick);
         MainIcon.LastRenderedTexture = texture;
+        DrawnTexture = texture;
+        DrawnOffset = MainIcon.TextureRenderOffset;
         return texture;
     }
 
