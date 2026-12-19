@@ -800,6 +800,13 @@ internal sealed partial class DreamInterfaceManager : IDreamInterfaceManager {
         return true;
     }
 
+    public string? CompleteCommand(string command) {
+        if (!_entitySystemManager.TryGetEntitySystem(out ClientVerbSystem? verbSystem))
+            return null;
+
+        return CommandArguments.Complete(command, verbSystem.GetExecutableVerbs(true).Select(verb => verb.VerbInfo));
+    }
+
     public void StopRepeatingCommand(string command) {
         if (_view3DRepeatingCommands.Remove(command, out var turned)) // Started as the 3D view turned it
             command = turned;
@@ -1469,6 +1476,10 @@ public interface IDreamInterfaceManager {
     /// <param name="typed">Whether the player wrote all of it. A text argument then has to start with a quote.</param>
     /// <returns>False if there's no such command, or its arguments aren't valid</returns>
     public bool RunCommand(string fullCommand, bool isRepeating = false, bool typed = false);
+
+    /// <inheritdoc cref="CommandArguments.Complete"/>
+    public string? CompleteCommand(string command);
+
     public void StopRepeatingCommand(string command);
     public void WinSet(string? controlId, string winsetParams);
     public string WinGet(string controlId, string queryValue, bool forceJson = false, bool forceSnowflake = false);

@@ -3,6 +3,7 @@ using System.Reflection;
 using NUnit.Framework;
 using OpenDreamClient.Interface;
 using OpenDreamClient.Interface.Controls;
+using OpenDreamShared.Dream;
 using OpenDreamShared.Interface.Descriptors;
 using OpenDreamShared.Interface.DMF;
 using Robust.Client.Input;
@@ -56,6 +57,18 @@ public sealed class CommandBarTests : ContentUnitTest {
                                 	elem "input"
                                 		type = INPUT
                                 		size = 640x20
+                                	elem "chat"
+                                		type = INPUT
+                                		size = 640x20
+                                		command = "say \""
+                                	elem "field"
+                                		type = INPUT
+                                		size = 640x20
+                                		no-command = true
+                                	elem "prefixed"
+                                		type = INPUT
+                                		size = 640x20
+                                		command = "!say \""
                                 """;
 
     private InterfaceDescriptor _skin = default!;
@@ -77,10 +90,10 @@ public sealed class CommandBarTests : ContentUnitTest {
         Assert.That(parser.Errors, Is.Empty);
     }
 
-    private InputLineEdit CreateInput() {
+    private InputLineEdit CreateInput(string name = "input") {
         var window = new ControlWindow(_skin.WindowDescriptors.Single());
         window.CreateChildControls();
-        return (InputLineEdit)window.ChildControls.Single().UIElement;
+        return (InputLineEdit)window.ChildControls.Single(control => control.Id.Value == name).UIElement;
     }
 
     private InterfaceMacroSet CreateMacroSet(string name) {
@@ -162,5 +175,83 @@ public sealed class CommandBarTests : ContentUnitTest {
         interfaceManager.UnderstandsCommands = true;
         input.ForceSubmitText();
         Assert.That(input.Text, Is.Empty);
+    }
+
+    // ~ stands for Backspace
+    [TestCase("", "say hello", "Say \"hello")]
+    [TestCase("", "sa hello", "Say \"hello")]
+    [TestCase("", "say ;hello", "Say \";hello")]
+    [TestCase("", "say :h hello", "Say \":h hello")]
+    [TestCase("", "num 5", "num 5")]
+    // The quote typed from habit, which BYOND puts in the message
+    [TestCase("", "say \"hello\"", "Say \"hello\"")]
+    [TestCase("", "say \"", "Say \"")]
+    [TestCase("", "say \"\"hi\" he said", "Say \"\"hi\" he said")]
+    [TestCase("", "say ~\"hello", "Say \"hello")]
+    [TestCase("", "say ~\"\"hello", "Say \"\"hello")]
+    [TestCase("", "say a~\"", "Say \"\"")]
+    [TestCase("", "say ~~ hello", "Say \"hello")]
+    // Set by a winset or a button, where the quote is already there
+    [TestCase("say \"", "hello there", "say \"hello there")]
+    [TestCase("say \"", " hello", "say \" hello")]
+    [TestCase("say \"", "\"hello", "say \"\"hello")]
+    [TestCase("say ", "hello there", "say hello there")]
+    [TestCase("say ", "\"hello there", "say \"hello there")]
+    public void SpaceCompletesCommand(string before, string typed, string expected) {
+        ((DummyDreamInterfaceManager)IoCManager.Resolve<IDreamInterfaceManager>()).Verbs = Verbs;
+        var input = CreateInput();
+
+        input.Text = before;
+        Type(input, typed);
+        Assert.That(input.Text, Is.EqualTo(expected));
+        Assert.That(input.CursorPosition, Is.EqualTo(expected.Length));
+    }
+
+    [Test]
+    public void SpaceInMiddleOfTextStays() {
+        ((DummyDreamInterfaceManager)IoCManager.Resolve<IDreamInterfaceManager>()).Verbs = Verbs;
+        var input = CreateInput();
+
+        input.Text = "sayhello";
+        input.CursorPosition = input.SelectionStart = 3;
+        Type(input, " ");
+        Assert.That(input.Text, Is.EqualTo("say hello"));
+
+        input.Text = "say";
+        input.CursorPosition = 3;
+        input.SelectionStart = 1;
+        Type(input, " ");
+        Assert.That(input.Text, Is.EqualTo("s "));
+    }
+
+    /// <summary>
+    /// What is typed in these isn't the name of a command
+    /// </summary>
+    [TestCase("chat", "say ")]
+    [TestCase("field", "say ")]
+    [TestCase("prefixed", "say \"say ")]
+    public void OtherInputsDoNotComplete(string name, string expected) {
+        ((DummyDreamInterfaceManager)IoCManager.Resolve<IDreamInterfaceManager>()).Verbs = Verbs;
+        var input = CreateInput(name);
+
+        Type(input, "say ");
+        Assert.That(input.Text, Is.EqualTo(expected));
+    }
+
+    private static VerbSystem.VerbInfo[] Verbs => [
+        new() { Name = "Say", Arguments = [new() { Name = "message", Types = DreamValueType.Text }] },
+        new() { Name = "num", Arguments = [new() { Name = "number", Types = DreamValueType.Num }] }
+    ];
+
+    private static void Type(InputLineEdit input, string text) {
+        foreach (var character in text) {
+            if (character == '~') {
+                input.Text = input.Text[..^1];
+                continue;
+            }
+
+            var args = new GUITextEnteredEventArgs(input, new TextEnteredEventArgs(character.ToString()));
+            typeof(InputLineEdit).GetMethod("TextEntered", BindingFlags.Instance | BindingFlags.NonPublic)!.Invoke(input, new object[] { args });
+        }
     }
 }

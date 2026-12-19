@@ -77,6 +77,13 @@ public sealed partial class DummyDreamInterfaceManager : IDreamInterfaceManager 
         return UnderstandsCommands;
     }
 
+    /// <summary>The verbs that <see cref="CompleteCommand"/> knows</summary>
+    public VerbSystem.VerbInfo[] Verbs { get; set; } = [];
+
+    public string? CompleteCommand(string command) {
+        return CommandArguments.Complete(command, Verbs);
+    }
+
     public void SaveParams(InterfaceElement element) {
     }
 

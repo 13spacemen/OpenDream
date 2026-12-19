@@ -1,3 +1,4 @@
+using System.Linq;
 using NUnit.Framework;
 using OpenDreamShared.Dream;
 
@@ -112,5 +113,67 @@ public sealed class CommandArgumentsTests {
         };
 
         Assert.That(CommandArguments.GetUsage(verb), Is.EqualTo("big-verb number [\"text\"] parameter"));
+    }
+
+    // A space is typed at the end of it
+    [TestCase("say", "Say \"")]
+    [TestCase("SAY", "Say \"")]
+    [TestCase("sa", "Say \"")]
+    [TestCase("two-words", "two-words \"")]
+    [TestCase("two", "two-words \"")]
+    [TestCase("message", "message \"")]
+    [TestCase("number", "Number ")]
+    [TestCase("numb", "Number ")]
+    [TestCase("none", "none ")]
+    [TestCase("maybe", "maybe ")]
+    [TestCase("rest", "rest ")]
+    [TestCase("target", "target ")]
+    [TestCase(".s", ".Say ")]
+    // Hidden, so it has to be written out
+    [TestCase("secret", "secret \"")]
+    [TestCase("secre", null)]
+    // Several start with it, but only one is it
+    [TestCase("pre", "pre \"")]
+    [TestCase("pref", "prefix \"")]
+    [TestCase("pr", null)]
+    [TestCase("nosuch", null)]
+    [TestCase("", null)]
+    [TestCase(" say", null)]
+    [TestCase("say ", "say \"")]
+    [TestCase("sa ", null)]
+    [TestCase("say hello", null)]
+    [TestCase("say \"hello", null)]
+    [TestCase("say \"hello\"", null)]
+    [TestCase("say \"", null)]
+    // Each text argument has its own quote
+    [TestCase("several \"a b", null)]
+    [TestCase("several \"a b\"", "several \"a b\" \"")]
+    [TestCase("several \"\"", "several \"\" \"")]
+    [TestCase("several \"a\" \"b\"", null)]
+    [TestCase("several \"a\" \"b\" 5", "several \"a\" \"b\" 5 \"")]
+    [TestCase("rest a", null)]
+    public void Complete(string command, string? expected) {
+        VerbSystem.VerbInfo[] verbs = [
+            Verb("Say", Text),
+            Verb("Say", Num), // Another object's, which the first one goes before
+            Verb(".Say"),
+            Verb("two words", Text),
+            Verb("message", DreamValueType.Message),
+            Verb("Number", Num),
+            Verb("none"),
+            Verb("maybe", Text | DreamValueType.Null),
+            Verb("rest", DreamValueType.CommandText),
+            Verb("target", DreamValueType.Mob),
+            Verb("secret", Text) with { HiddenAttribute = true },
+            Verb("pre", Text),
+            Verb("prefix", Text),
+            Verb("several", Text, Text, Num, Text, Text | DreamValueType.Null)
+        ];
+
+        Assert.That(CommandArguments.Complete(command, verbs), Is.EqualTo(expected));
+    }
+
+    private static VerbSystem.VerbInfo Verb(string name, params DreamValueType[] types) {
+        return new() { Name = name, Arguments = types.Select(type => new VerbSystem.VerbArg { Name = "arg", Types = type }).ToArray() };
     }
 }
