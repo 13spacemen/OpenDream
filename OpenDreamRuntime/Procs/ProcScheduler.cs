@@ -8,9 +8,9 @@
 // We make heavy use of this.
 //
 // At the start of a tick, any spawn()/sleep()s that are supposed to resume this tick
-// are still very much awaiting. The first thing we do in the update loop here is complete all of those (UpdateDelays).
-// When we complete them, they will **synchronously** end up calling Schedule() on us here (through proc state stuff).
-// And that then makes it available to us, to correctly resume the procs for real.
+// are still very much awaiting. The first thing we do in the update loop here is complete those one by one (UpdateDelays).
+// When we complete one, it will **synchronously** end up in _scheduled (through proc state stuff).
+// And that then makes it available to us, to correctly resume the proc for real before we complete the next.
 //
 // Before I fixed this, there were some uses of task schedulers etc that all added various delays/thread pool jumping.
 // The current system relies on async void, which works correctly.
@@ -66,17 +66,20 @@ public sealed partial class ProcScheduler {
         // Update all asynchronous tasks that have finished waiting and are ready to resume.
         //
         // Note that this is in a loop with _deferredTasks.
-        // If a proc calls sleep(1) or such, it gets put into _deferredTasks.
-        // When we drain the _deferredTasks lists, it'll indirectly schedule things into _scheduled again.
+        // If a proc calls sleep(0) or such, it gets put into _deferredTasks.
+        // When we complete a deferred task, it'll indirectly schedule things into _scheduled again.
         // This should all happen synchronously (see above).
-        while (_scheduled.Count > 0 || _deferredTasks.Count > 0) {
-            while (_scheduled.TryDequeue(out _current)) {
-                _current.SafeResume();
-            }
+        // Each one is resumed before the next is completed, to keep sleep(0)s and spawn(0)s in the order they were made.
+        ResumeScheduled();
+        while (_deferredTasks.TryDequeue(out var entry)) {
+            CompleteDelay(entry);
+            ResumeScheduled();
+        }
+    }
 
-            while (_deferredTasks.TryDequeue(out var entry)) {
-                CompleteDelay(entry);
-            }
+    private void ResumeScheduled() {
+        while (_scheduled.TryDequeue(out _current)) {
+            _current.SafeResume();
         }
     }
 
