@@ -1,4 +1,5 @@
 using System;
+using System.Diagnostics;
 using System.Linq;
 using System.Text;
 using NUnit.Framework;
@@ -38,7 +39,11 @@ public sealed class HtmlParserTests : ContentUnitTest {
     [TestCase("<b>a<i>b</b>c</i>d", "[b]a[i]b[/i][/b]cd")]
     [TestCase("a</b>b", "ab")]
     [TestCase("<b>a</span>b</b>c", "[b]ab[/b]c")]
-    [TestCase("<b>a</br>b</b>", "[b]ab[/b]")]
+    [TestCase("<b>a</br>b</b>", "[b]a\nb[/b]")]
+    [TestCase("<b>a</ b>b", "[b]a[/b]b")]
+    [TestCase("<b>a</>b</b>", "[b]ab[/b]")]
+    [TestCase("<b><i>a</b></i>b<i>c</i>d", "[b][i]a[/i][/b]b[i]c[/i]d")]
+    [TestCase("<i><b><i>a</b></i>b</i>c", "[i][b][i]a[/i][/b][/i]bc")]
     [TestCase("<b>a<i>b", "[b]a[i]b[/i][/b]")]
     public void ClosingTagsInTheWrongOrder(string html, string expected) {
         Assert.That(Parse(html), Is.EqualTo(expected));
@@ -46,7 +51,6 @@ public sealed class HtmlParserTests : ContentUnitTest {
 
     [TestCase("a<>b")]
     [TestCase("a< >b")]
-    [TestCase("a</>b")]
     [TestCase("a <3 b")]
     [TestCase("a<")]
     [TestCase("a</")]
@@ -62,6 +66,19 @@ public sealed class HtmlParserTests : ContentUnitTest {
     [TestCase("<b>a<i", "[b]a[/b]")]
     public void CommentsAndUnfinishedTags(string html, string expected) {
         Assert.That(Parse(html), Is.EqualTo(expected));
+    }
+
+    /// <summary>Looking through all the open tags for every closing tag took 40 seconds</summary>
+    [TestCase("<b>", "</i>")]
+    [TestCase("<b>", "</b>")]
+    [TestCase("&", "<")]
+    public void LongTextsTakeLittleTime(string first, string second) {
+        var html = new StringBuilder().Insert(0, first, 100000).Insert(first.Length * 100000, second, 100000).ToString();
+        var time = Stopwatch.StartNew();
+
+        HtmlParser.Parse(html, new FormattedMessage());
+
+        Assert.That(time.Elapsed, Is.LessThan(TimeSpan.FromSeconds(10)));
     }
 
     [Test]

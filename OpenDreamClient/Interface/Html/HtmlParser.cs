@@ -26,6 +26,8 @@ public static class HtmlParser {
     public static void Parse(string text, FormattedMessage appendTo, StyleSheet? styleSheet = null) {
         StringBuilder currentText = new();
         Stack<string> tags = new();
+        Dictionary<string, int> openTags = new(); // How many of each are in tags, as searching it takes too long in a long text
+        int lastSemicolon = text.LastIndexOf(';');
         int i;
 
         void SkipWhitespace() {
@@ -52,8 +54,13 @@ public static class HtmlParser {
                     SkipWhitespace();
 
                     bool closingTag = i < text.Length && text[i] == '/';
-                    if (closingTag)
+                    if (closingTag) {
                         i++;
+                        SkipWhitespace();
+
+                        if (i < text.Length && text[i] == '>') // Browsers skip "</>"
+                            break;
+                    }
 
                     // As in a browser, a < that doesn't start a tag is text: "<>" and "<3"
                     if (i >= text.Length || !(char.IsAsciiLetter(text[i]) || text[i] == '!')) {
@@ -108,19 +115,21 @@ public static class HtmlParser {
                         attributes[^1] = attributes[^1].TrimEnd('/');
                     }
 
-                    if (closingTag) {
+                    if (closingTag && tagType != "br") { // Browsers read </br> as <br>
                         // As in a browser, this also closes the tags that were opened inside it and never closed,
                         // and is ignored if it closes nothing
-                        if (tags.Contains(tagType)) {
+                        if (openTags.GetValueOrDefault(tagType) > 0) {
                             string closedTag;
                             do {
                                 closedTag = tags.Pop();
+                                openTags[closedTag]--;
                                 appendTo.Pop();
                             } while (closedTag != tagType);
                         }
                     } else {
                         if (!isSelfClosing) {
                             tags.Push(tagType);
+                            openTags[tagType] = openTags.GetValueOrDefault(tagType) + 1;
                         }
 
                         if (tagType == "br") {
@@ -133,12 +142,12 @@ public static class HtmlParser {
                     break;
                 case '&':
                     // HTML named/numbered entity
-                    int entityEnd = text.IndexOf(';', i);
-                    if (entityEnd == -1) {
+                    if (i > lastSemicolon) {
                         // browsers usually allow for some fallibility here
                         break;
                     }
 
+                    int entityEnd = text.IndexOf(';', i);
                     string insideEntity = text.Substring(i + 1, entityEnd - (i + 1));
                     i = entityEnd;
 
