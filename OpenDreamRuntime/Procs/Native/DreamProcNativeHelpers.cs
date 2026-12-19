@@ -258,7 +258,7 @@ internal static partial class DreamProcNativeHelpers {
     public static DreamList HandleRange(DreamObjectAtom center, ViewRange range, bool includeCenter) {
         HashSet<DreamObjectArea> seenAreas = [];
         HashSet<DreamObjectMovable>? seenMultiTile = null;
-        DreamList rangeList = center.ObjectDefinition.ObjectTree.CreateList(range.Height * range.Width);
+        DreamList rangeList = center.ObjectDefinition.ObjectTree.CreateList(range.IsEmpty ? 0 : range.Height * range.Width);
 
         var atomManager = center.ObjectDefinition.AtomManager;
 
@@ -291,6 +291,9 @@ internal static partial class DreamProcNativeHelpers {
 
             return rangeList;
         } else if(center is DreamObjectTurf turfCenter) {
+            if(range.IsEmpty)
+                return rangeList;
+
             if(includeCenter) { // if we're orange, we want to skip the else block too
                 AddToList(new(center));
                 foreach(DreamValue content in turfCenter.Contents.Enumerate()) {
@@ -308,6 +311,10 @@ internal static partial class DreamProcNativeHelpers {
 
                 centerContents.Dispose();
             }
+
+            // only a container's contents are in a range that covers no tiles
+            if(range.IsEmpty && center is DreamObjectMovable {Loc: DreamObjectTurf})
+                return rangeList;
 
             // the loc's contents will include us
             if (center.TryGetVariable("loc", out DreamValue centerLoc)) {
@@ -399,6 +406,9 @@ internal static partial class DreamProcNativeHelpers {
             locContents.Dispose();
             return view;
         }
+
+        if (range.IsEmpty)
+            return view;
 
         var eyePos = atomManager.GetAtomPosition(center);
         var mapManager = bundle.MapManager;
