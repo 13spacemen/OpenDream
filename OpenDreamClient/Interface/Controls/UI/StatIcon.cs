@@ -3,7 +3,6 @@ using OpenDreamClient.Rendering;
 using OpenDreamShared.Dream;
 using OpenDreamShared.Rendering;
 using Robust.Client.Graphics;
-using Robust.Client.Player;
 using Robust.Client.UserInterface;
 using Robust.Shared.Timing;
 
@@ -21,7 +20,6 @@ internal sealed partial class StatIcon : Control {
     [Dependency] private IGameTiming _gameTiming = default!;
     [Dependency] private IClyde _clyde = default!;
     [Dependency] private IDreamInterfaceManager _interfaceManager = default!;
-    [Dependency] private IPlayerManager _playerManager = default!;
 
     private readonly List<(Texture Frame, float Layer)> _frames = new(); // What to draw, in order
 
@@ -127,7 +125,8 @@ internal sealed partial class StatIcon : Control {
     }
 
     private sbyte GetSeeInvisible() {
-        return _entityManager.TryGetComponent(_playerManager.LocalEntity, out DreamMobSightComponent? sight) ? sight.SeeInvisibility : (sbyte)0;
+        var mob = _entitySystemManager.GetEntitySystem<ClientMobSystem>().Mob;
+        return _entityManager.TryGetComponent(mob, out DreamMobSightComponent? sight) ? sight.SeeInvisibility : (sbyte)0;
     }
 
     /// <summary>

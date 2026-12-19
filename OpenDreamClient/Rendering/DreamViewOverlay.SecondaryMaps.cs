@@ -70,8 +70,7 @@ internal sealed partial class DreamViewOverlay {
         var worldAABB = args.WorldAABB;
 
         // See invisible things as the client's mob does
-        var mob = _playerManager.LocalSession?.AttachedEntity;
-        var seeVis = mob != null && _mobSightQuery.TryGetComponent(mob, out var mobSight) ? mobSight.SeeInvisibility : (sbyte)127;
+        var seeVis = _mobSightQuery.TryGetComponent(_clientMobSystem.Mob, out var mobSight) ? mobSight.SeeInvisibility : (sbyte)127;
 
         try {
             RefreshRenderTargets(viewportSize, viewportSize);

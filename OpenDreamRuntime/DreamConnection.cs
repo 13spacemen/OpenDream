@@ -31,6 +31,7 @@ public sealed partial class DreamConnection {
     private readonly ServerScreenOverlaySystem? _screenOverlaySystem;
     private readonly ServerClientImagesSystem? _clientImagesSystem;
     private readonly ServerVerbSystem? _verbSystem;
+    private readonly ServerClientMobSystem? _clientMobSystem;
 
     [ViewVariables] private readonly Dictionary<string, List<(string, string, string?, uint)>> _statPanels = new();
     [ViewVariables] private bool _currentlyUpdatingStat;
@@ -126,6 +127,7 @@ public sealed partial class DreamConnection {
         _entitySystemManager.TryGetEntitySystem(out _screenOverlaySystem);
         _entitySystemManager.TryGetEntitySystem(out _clientImagesSystem);
         _entitySystemManager.TryGetEntitySystem(out _verbSystem);
+        _entitySystemManager.TryGetEntitySystem(out _clientMobSystem);
     }
 
     /// <summary>
@@ -192,6 +194,7 @@ public sealed partial class DreamConnection {
 
         var oldMob = _mob;
         _mob = newMob;
+        _clientMobSystem?.SetMob(this, oldMob, newMob);
         newMob?.IncRef();
         oldMob?.DecRef();
 

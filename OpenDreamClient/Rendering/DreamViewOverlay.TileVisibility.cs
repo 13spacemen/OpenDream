@@ -9,7 +9,7 @@ internal partial class DreamViewOverlay {
     private ViewAlgorithm.Tile?[,]? _tileInfo;
     private bool _tileInfoDirty;
 
-    // The eye's see_in_dark the tiles were last worked out with, or null if lighting was ignored
+    // Our mob's see_in_dark the tiles were last worked out with, or null if lighting was ignored
     private int? _tileInfoSeeInDark;
 
     private View? _lastView;
@@ -17,7 +17,7 @@ internal partial class DreamViewOverlay {
     /// <summary>
     /// Where the last frame was seen from
     /// </summary>
-    private sealed record View(EntityUid Eye, EntityUid GridUid, MapGridComponent Grid, Vector2i EyeTile, Vector2 EyePosition, SightFlags Sight);
+    private sealed record View(EntityUid? Mob, EntityUid GridUid, MapGridComponent Grid, Vector2i EyeTile, Vector2 EyePosition, SightFlags Sight);
 
     /// <summary>
     /// Whether the player sees the turf at a point on the map, rather than the black of what's dark or out of sight
@@ -38,7 +38,7 @@ internal partial class DreamViewOverlay {
     public bool SeesMovableAt(EntityUid movable, Vector2 point) {
         if (_lastView is not { } view || (view.Sight & SightFlags.Blind) != 0)
             return false;
-        if (SightSeesEverywhere(movable, view.Eye, view.Sight))
+        if (SightSeesEverywhere(movable, view.Mob, view.Sight))
             return true;
 
         var tile = _mapSystem.WorldToTile(view.GridUid, view.Grid, _transformSystem.GetWorldPosition(movable));
@@ -91,7 +91,7 @@ internal partial class DreamViewOverlay {
             renderer.DirtyTileVisibility(opacityChanged);
     }
 
-    /// <param name="seeInDark">The eye's see_in_dark, or null to ignore lighting (an eye that isn't a mob)</param>
+    /// <param name="seeInDark">Our mob's see_in_dark, or null to ignore lighting (we have no mob)</param>
     private ViewAlgorithm.Tile?[,] CalculateTileVisibility(EntityUid gridUid, MapGridComponent grid, TileRef eyeTile, int seeVis, int? seeInDark) {
         using var _ = _prof.Group("visible turfs");
 
@@ -108,6 +108,10 @@ internal partial class DreamViewOverlay {
             _tileInfoSeeInDark = seeInDark;
             _tileInfoDirty = true;
         }
+
+        // client.eye can go to something else without anything moving
+        if (_lastView?.EyeTile != eyeTile.GridIndices || _lastView.GridUid != gridUid)
+            _tileInfoDirty = true;
 
         if (!_tileInfoDirty)
             return _tileInfo;
