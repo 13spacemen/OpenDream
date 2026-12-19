@@ -15,6 +15,11 @@ public class DreamResource(int id, string? filePath, string? resourcePath) {
     /// </summary>
     public bool IsHtml => Path.GetExtension(ResourcePath)?.ToLowerInvariant() is ".html" or ".htm";
 
+    /// <summary>
+    /// Whether it's a sound that <c>client &lt;&lt; 'sound.ogg'</c> plays, going by its name as BYOND does
+    /// </summary>
+    public bool IsSound => Path.GetExtension(ResourcePath)?.ToLowerInvariant() is ".ogg" or ".wav";
+
     public byte[]? ResourceData {
         get {
             if (_resourceDataBacking == null && File.Exists(filePath)) {
