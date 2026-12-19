@@ -99,10 +99,13 @@ public sealed class VerbPanelTests : ContentUnitTest {
             Enumerable.Range(0, 8).Select(i => new Vector2(i % columns * 149, i / columns * 19))));
     }
 
-    private static int[] GetChoices(params (int, ClientObjectReference, VerbSystem.VerbInfo)[] verbs) {
+    /// <param name="distances">How far objects 10 to 13 are from the player</param>
+    private static int[] GetChoices(int[] distances, params (int, ClientObjectReference, VerbSystem.VerbInfo)[] verbs) {
         string[] names = ["solar panel", "solar panel", "Solar Panel", "chair"];
 
-        return ClientVerbSystem.GetChoices(verbs, src => src.Equals(Player) ? "player" : names[src.Entity.Id - 10])
+        return ClientVerbSystem.GetChoices(verbs,
+                src => src.Equals(Player) ? -1 : distances[src.Entity.Id - 10],
+                src => src.Equals(Player) ? "player" : names[src.Entity.Id - 10])
             .Select(choice => choice.Src.Type == ClientObjectReference.RefType.Client ? 0 : choice.Src.Entity.Id)
             .ToArray();
     }
@@ -110,29 +113,46 @@ public sealed class VerbPanelTests : ContentUnitTest {
     [Test]
     public void UserPicksBetweenObjectsByName() {
         const string name = "Rotate Clockwise";
+        int[] near = [1, 1, 1, 1];
 
         Assert.Multiple(() => {
-            Assert.That(GetChoices(), Is.Empty);
-            Assert.That(GetChoices(Verb(0, 11, name)), Is.EqualTo(new[] { 11 }));
-            Assert.That(GetChoices(Verb(0, 11, name), Verb(0, 10, name), Verb(0, 12, name)), Is.EqualTo(new[] { 10 }),
-                "There's nothing to tell them apart by");
-            Assert.That(GetChoices(Verb(1, 13, name), Verb(0, 11, name), Verb(0, 10, name)), Is.EqualTo(new[] { 10, 13 }));
-            Assert.That(GetChoices(Verb(0, 11, name), Verb(1, Player, name, VerbSystem.VerbAccessibility.InView)), Is.EqualTo(new[] { 1, 11 }));
+            Assert.That(GetChoices(near), Is.Empty);
+            Assert.That(GetChoices(near, Verb(0, 11, name)), Is.EqualTo(new[] { 11 }));
+            Assert.That(GetChoices(near, Verb(1, 13, name), Verb(0, 11, name), Verb(0, 10, name)), Is.EqualTo(new[] { 10, 13 }));
+            Assert.That(GetChoices(near, Verb(0, 11, name), Verb(1, Player, name, VerbSystem.VerbAccessibility.InView)), Is.EqualTo(new[] { 1, 11 }));
+        });
+    }
+
+    /// <summary>There's nothing to tell them apart by in the list</summary>
+    [TestCase(1, 1, 1, 10, TestName = "The oldest of those equally near")]
+    [TestCase(2, 1, 1, 11, TestName = "The nearest")]
+    [TestCase(1, 1, 0, 12, TestName = "On the player's tile")]
+    [TestCase(0, -2, 1, 11, TestName = "Carried")]
+    public void NearestObjectWithTheSameNameIsUsed(int first, int second, int third, int expected) {
+        const string name = "Buckle In/Out";
+        int[] distances = [first, second, third, 0];
+
+        Assert.Multiple(() => {
+            Assert.That(GetChoices(distances, Verb(0, 11, name), Verb(0, 10, name), Verb(0, 12, name)), Is.EqualTo(new[] { expected }));
+            Assert.That(GetChoices(distances, Verb(0, 13, name), Verb(0, 12, name), Verb(0, 11, name), Verb(0, 10, name)),
+                Is.EqualTo(new[] { expected, 13 }), "The list is in the order of each name's oldest object");
         });
     }
 
     [Test]
     public void SomeVerbsRunWithoutPicking() {
         const string name = "Hide";
+        int[] distances = [0, 1, 2, 1];
         var near = new[] { Verb(0, 10, name), Verb(0, 13, name) };
-        var nearest = Verb(1, new ClientObjectReference(new NetEntity(12)), name, VerbSystem.VerbAccessibility.View); // set src = view()
+        var oldest = Verb(1, new ClientObjectReference(new NetEntity(12)), name, VerbSystem.VerbAccessibility.View); // set src = view()
+        var nearest = Verb(1, new ClientObjectReference(new NetEntity(13)), name, VerbSystem.VerbAccessibility.View);
         var client = Verb(2, ClientObjectReference.Client, name, VerbSystem.VerbAccessibility.Usr);
         var own = Verb(3, Player, name, VerbSystem.VerbAccessibility.Usr);
 
         Assert.Multiple(() => {
-            Assert.That(GetChoices([..near, nearest]), Is.EqualTo(new[] { 12 }));
-            Assert.That(GetChoices([..near, nearest, client]), Is.EqualTo(new[] { 0 }));
-            Assert.That(GetChoices([client, ..near, nearest, own]), Is.EqualTo(new[] { 1 }));
+            Assert.That(GetChoices(distances, [..near, nearest, oldest]), Is.EqualTo(new[] { 12 }));
+            Assert.That(GetChoices(distances, [..near, oldest, client]), Is.EqualTo(new[] { 0 }));
+            Assert.That(GetChoices(distances, [client, ..near, oldest, own]), Is.EqualTo(new[] { 1 }));
         });
     }
 }

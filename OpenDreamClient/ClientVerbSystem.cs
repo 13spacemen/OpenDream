@@ -354,19 +354,38 @@ public sealed partial class ClientVerbSystem : VerbSystem {
         if (verbs.All(verb => verb.VerbInfo.Accessibility.IsIn()))
             verbs = GetExecutableVerbs(true).Where(verb => verb.VerbInfo.GetCommandName() == commandName);
 
-        return GetChoices(verbs, _appearanceSystem.GetNameUnformatted);
+        return GetChoices(verbs, GetDistance, _appearanceSystem.GetNameUnformatted);
+    }
+
+    /// <summary>
+    /// How far a verb's src is from the user's mob in tiles. What the mob carries comes before the mob itself,
+    /// and that before anything on its tile.
+    /// </summary>
+    private int GetDistance(ClientObjectReference src) {
+        var entity = _entityManager.GetEntity(src.Entity);
+        if (_playerManager.LocalEntity is not { } mob || !_xformQuery.TryGetComponent(entity, out var xform))
+            return int.MaxValue;
+        if (xform.ParentUid == mob)
+            return -2;
+        if (entity == mob)
+            return -1;
+
+        var offset = _transformSystem.GetWorldPosition(xform) - _transformSystem.GetWorldPosition(mob);
+        return (int)MathF.Round(Math.Max(Math.Abs(offset.X), Math.Abs(offset.Y)));
     }
 
     /// <summary>
     /// Which of the verbs with the same command-name to execute. As in BYOND, that's the user's own one, or else the client's,
     /// or else the first with a "set src = ...". If there are none of those, the user picks one of the objects that have it
-    /// by its name. Of objects with the same name, only the first can be picked.
+    /// by its name. Of objects with the same name that's the nearest one, and the oldest of those equally near.
     /// </summary>
     /// <param name="verbs">Verbs with the same command-name</param>
+    /// <param name="getDistance">Gives how far a verb's src is from the user</param>
     /// <param name="getName">Gives the name of a verb's src</param>
     /// <returns>The verbs to choose from. Only one if there's no choice, none if there are no verbs.</returns>
     public static (int Id, ClientObjectReference Src, VerbInfo VerbInfo)[] GetChoices(
-        IEnumerable<(int Id, ClientObjectReference Src, VerbInfo VerbInfo)> verbs, Func<ClientObjectReference, string> getName) {
+        IEnumerable<(int Id, ClientObjectReference Src, VerbInfo VerbInfo)> verbs,
+        Func<ClientObjectReference, int> getDistance, Func<ClientObjectReference, string> getName) {
         const int own = 0, client = 1, automatic = 2, picked = 3; // In the order they're preferred in
 
         var choices = verbs.OrderBy(verb => verb.Src.Entity).GroupBy(verb => { // The oldest object is the first
@@ -382,7 +401,8 @@ public sealed partial class ClientVerbSystem : VerbSystem {
             return [];
 
         return choices.Key == picked
-            ? choices.DistinctBy(verb => getName(verb.Src), StringComparer.OrdinalIgnoreCase).ToArray()
+            ? choices.GroupBy(verb => getName(verb.Src), StringComparer.OrdinalIgnoreCase)
+                .Select(sameName => sameName.MinBy(verb => getDistance(verb.Src))).ToArray()
             : [choices.First()];
     }
 
