@@ -2810,6 +2810,11 @@ namespace OpenDreamRuntime.Procs {
                 return ProcStatus.Continue;
             }
 
+            // An input() without an "as" asks for a number if its default value is one, and otherwise for text
+            const DreamValueType textOrNum = DreamValueType.Text | DreamValueType.Num;
+            if ((types & textOrNum) == textOrNum)
+                types &= defaultValue.Type == DreamValue.DreamValueType.Float ? ~DreamValueType.Text : ~DreamValueType.Num;
+
             Task<DreamValue> promptTask;
             if (list.TryGetValueAsDreamList(out var valueList)) {
                 promptTask = connection.PromptList(types, valueList, title.Stringify(), message.Stringify(), defaultValue);

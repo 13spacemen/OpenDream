@@ -27,6 +27,13 @@ var/global/list/areas_by_type = list()
 	if(a + b != 75)
 		CRASH("Map probably failed to load; expected 75 tiles in the map, instead found [a + b].")
 
+//Called by GameTests.Input.cs
+/proc/ask_without_as(client/C, default_value)
+	return input(C, "Message", "Title", default_value)
+
+/proc/ask_as_text(client/C, default_value)
+	return input(C, "Message", "Title", default_value) as text
+
 /datum/unit_test/proc/RunTest()
 	throw EXCEPTION("You must override RunTest()")
 

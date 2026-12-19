@@ -1318,8 +1318,8 @@ internal class DMExpressionBuilder(ExpressionContext ctx, DMExpressionBuilder.Sc
                     $"Invalid input() filter \"{input.Types}\". Filter must be \"{DMValueType.Anything}\" or at least one of \"{objectTypes}\"");
             }
         } else {
-            // Default filter is "as text" when there's no list
-            input.Types ??= DMValueType.Text;
+            // Without a filter or a list it's a number or text, whichever the default value is at runtime
+            input.Types ??= DMValueType.Text | DMValueType.Num;
         }
 
         if (arguments.Length is 0 or > 4)

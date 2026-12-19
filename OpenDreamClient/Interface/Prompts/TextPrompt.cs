@@ -15,6 +15,7 @@ internal sealed class TextPrompt : InputWindow {
             VerticalAlignment = VAlignment.Top
         };
 
+        SelectAll(_textEdit);
         _textEdit.OnTextEntered += TextEdit_TextEntered;
         SetPromptControl(_textEdit);
     }
