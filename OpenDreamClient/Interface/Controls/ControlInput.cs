@@ -5,17 +5,21 @@ using OpenDreamShared.Interface.DMF;
 using Robust.Client.Input;
 using Robust.Client.UserInterface;
 using Robust.Client.UserInterface.Controls;
+using Robust.Shared.Input;
 using Robust.Shared.Utility;
 
 namespace OpenDreamClient.Interface.Controls;
 
 internal sealed class ControlInput(ControlDescriptor controlDescriptor, ControlWindow window) : InterfaceControl(controlDescriptor, window) {
-    private LineEdit _textBox = default!;
+    private InputLineEdit _textBox = default!;
 
     /// <summary>
     /// Takes the place of <see cref="_textBox"/> if this is a multi-line input. It never runs a command, as Enter starts a new line.
     /// </summary>
     private TextEdit? _multiLineBox;
+
+    /// <summary>The text box that commands are typed in, if this isn't a multi-line input</summary>
+    public InputLineEdit? CommandTextBox => _multiLineBox == null ? _textBox : null;
 
     private ControlDescriptorInput InputDescriptor => (ControlDescriptorInput)ControlDescriptor;
 
@@ -36,14 +40,17 @@ internal sealed class ControlInput(ControlDescriptor controlDescriptor, ControlW
         if (InputDescriptor.NoCommand.Value)
             return;
 
+        var text = lineEditEventArgs.Text;
         ResetText();
 
         var command = InputDescriptor.Command.Value;
-        if (command.StartsWith('!')) {
-            InterfaceManager.RunCommand(lineEditEventArgs.Text, typed: true);
-        } else {
-            InterfaceManager.RunCommand(command + lineEditEventArgs.Text, typed: command.Length == 0);
-        }
+        var understood = command.StartsWith('!')
+            ? InterfaceManager.RunCommand(text, typed: true)
+            : InterfaceManager.RunCommand(command + text, typed: command.Length == 0);
+
+        // Left for the player to correct, as in BYOND
+        if (!understood)
+            _textBox.Text = text;
     }
 
     protected override void UpdateElementDescriptor() {
@@ -71,8 +78,13 @@ internal sealed class ControlInput(ControlDescriptor controlDescriptor, ControlW
         switch (property) {
             case "focus":
                 var focusValue = new DMFPropertyBool(value);
-                if (focusValue.Value)
-                    ((Control?)_multiLineBox ?? _textBox).GrabKeyboardFocus();
+                if (focusValue.Value) {
+                    if (_multiLineBox != null)
+                        _multiLineBox.GrabKeyboardFocus();
+                    else
+                        _textBox.StartTyping();
+                }
+
                 break;
             case "text" when _multiLineBox != null:
                 _multiLineBox.TextRope = new Rope.Leaf(value);
@@ -119,28 +131,82 @@ internal sealed class ControlInput(ControlDescriptor controlDescriptor, ControlW
 internal sealed partial class InputLineEdit : LineEdit {
     [Dependency] private IInputManager _inputManager = default!;
 
+    /// <summary>
+    /// Whether this only has the focus to get what the player types next, as nothing else had it.
+    /// Until then the macros work as if the map had the focus.
+    /// </summary>
+    public bool IsWaiting { get; private set; }
+
     private readonly IDreamInterfaceManager _interfaceManager;
+    private bool _ignoresHeldKey;
+    private string? _ignoredText;
 
     public InputLineEdit(IDreamInterfaceManager interfaceManager) {
         IoCManager.InjectDependencies(this);
         _interfaceManager = interfaceManager;
     }
 
+    public void WaitForTyping() {
+        GrabKeyboardFocus();
+        IsWaiting = true;
+    }
+
+    public void StartTyping() {
+        GrabKeyboardFocus();
+        IsWaiting = false;
+    }
+
+    /// <summary>
+    /// Call when the key that was just pressed did something else than typing, so that it doesn't type as well
+    /// </summary>
+    public void IgnoreHeldKey() {
+        _ignoresHeldKey = true;
+        _ignoredText = null;
+    }
+
+    protected override void TextEntered(GUITextEnteredEventArgs args) {
+        if (_ignoresHeldKey) {
+            _ignoredText ??= args.Text;
+            if (args.Text == _ignoredText) // A held key repeats it
+                return;
+        }
+
+        IsWaiting = false;
+        base.TextEntered(args);
+    }
+
+    protected override void KeyBindUp(GUIBoundKeyEventArgs args) {
+        _ignoresHeldKey = false;
+        base.KeyBindUp(args);
+    }
+
     protected override void KeyBindDown(GUIBoundKeyEventArgs args) {
+        if (args.Function == EngineKeyFunctions.UIClick)
+            IsWaiting = false;
+
         if (HasKeyboardFocus() && _interfaceManager.MacroSets.Values.FirstOrDefault(set => set.IsActive) is { } macroSet) {
             var macro = macroSet.Macros.Values.FirstOrDefault(macro => macro.Binding?.Function == args.Function);
             if (macro != null) {
                 // Not marked as handled, as the key can have a +UP macro too
-                if (macro.WorksWhileTyping)
+                if (macro.WorksIn(this)) {
+                    if (macro is { IsRelease: false, WorksWhileTyping: false, Binding.BaseKey: Keyboard.Key.Space })
+                        IgnoreHeldKey(); // The macro runs instead of typing a space
+
                     _inputManager.ViewportKeyEvent(this, args);
+                }
+
                 return;
             }
 
             // The macro goes before what the text box does with the key, such as moving the caret with the arrows
-            if (_inputManager.GetKeyBindings(args.Function).Any(binding => _inputManager.IsKeyDown(binding.BaseKey) && macroSet.HasMacroWhileTyping(binding)))
+            if (_inputManager.GetKeyBindings(args.Function).Any(binding => _inputManager.IsKeyDown(binding.BaseKey) && macroSet.HasMacroIn(this, binding)))
                 return;
         }
 
         base.KeyBindDown(args);
+
+        // The keys that aren't in the skin, such as those of the 3D view
+        if (IsWaiting && args is { Handled: false, CanFocus: false })
+            _inputManager.ViewportKeyEvent(null, args);
     }
 }

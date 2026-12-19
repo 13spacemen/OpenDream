@@ -554,6 +554,12 @@ public sealed partial class ControlWindow : InterfaceControl {
         }
     }
 
+    /// <summary>Clears the status bar, unless it shows something else by now</summary>
+    public void ClearStatus(string status) {
+        if (_currentStatus == status)
+            SetStatus(string.Empty);
+    }
+
     private void SetOwnStatus(string status) {
         if (_currentStatus == status)
             return;

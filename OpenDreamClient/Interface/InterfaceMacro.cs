@@ -47,14 +47,17 @@ public sealed class InterfaceMacroSet : InterfaceElement {
     }
 
     /// <summary>
-    /// Whether one of the macros that work while typing, see <see cref="ParsedKeybind.Types"/>, is on this key combination.
+    /// Whether one of the macros that work while an INPUT control has the focus is on this key combination.
     /// +UP macros don't count, as they leave the press to the text box.
     /// </summary>
-    public bool HasMacroWhileTyping(IKeyBinding binding) {
-        return Macros.Values.Any(macro => macro.WorksWhileTyping && !macro.IsRelease && macro.Binding is { } macroBinding &&
+    internal bool HasMacroIn(InputLineEdit input, IKeyBinding binding) {
+        return Macros.Values.Any(macro => macro.WorksIn(input) && !macro.IsRelease && macro.Binding is { } macroBinding &&
                                           macroBinding.BaseKey == binding.BaseKey && macroBinding.Mod1 == binding.Mod1 &&
                                           macroBinding.Mod2 == binding.Mod2 && macroBinding.Mod3 == binding.Mod3);
     }
+
+    /// <summary>Whether what the player types goes to the command bar without clicking it, see <see cref="ParsedKeybind.KeepsTypingFromInput"/></summary>
+    public bool LeavesTypingToInput => !Macros.Values.Any(macro => macro.KeepsTypingFromInput);
 
     public bool IsActive => _inputManager.Contexts.ActiveContext == _inputContext;
 
@@ -75,6 +78,13 @@ public struct ParsedKeybind {
 
     /// <inheritdoc cref="Types(Key, bool, bool)"/>
     public bool TypesInInput => Key is { } key && (IsCenter ? !Ctrl && !Alt : Types(key, Ctrl || Alt, Up));
+
+    /// <summary>
+    /// Whether a macro set with this macro in it keeps typing from the command bar while the map has the focus. In BYOND
+    /// a macro on any letter or digit does, unless it takes Ctrl or Alt, as does an ANY macro.
+    /// </summary>
+    public bool KeepsTypingFromInput => IsAny || (!Ctrl && !Alt && Key is
+        (>= Keyboard.Key.A and <= Keyboard.Key.Z) or (>= Keyboard.Key.Num0 and <= Keyboard.Key.Num9));
 
     private static Dictionary<string, Key> keyNameToKey = new Dictionary<string, Key>() {
         {"A", Keyboard.Key.A},
@@ -205,11 +215,15 @@ public struct ParsedKeybind {
             Keyboard.Key.BackSpace or Keyboard.Key.Delete or Keyboard.Key.Return => !up,
             Keyboard.Key.Shift or Keyboard.Key.Control or Keyboard.Key.Alt => true,
             Keyboard.Key.Space => !ctrlOrAlt && !up,
-            Keyboard.Key.SemiColon or Keyboard.Key.Comma or Keyboard.Key.Period or Keyboard.Key.Tilde => !ctrlOrAlt,
+            _ when IsPunctuation(key) => !ctrlOrAlt,
             >= Keyboard.Key.A and <= Keyboard.Key.Z => !ctrlOrAlt,
             >= Keyboard.Key.Num0 and <= Keyboard.Key.Num9 => !ctrlOrAlt,
             _ => false
         };
+    }
+
+    public static bool IsPunctuation(Key key) {
+        return key is Keyboard.Key.SemiColon or Keyboard.Key.Comma or Keyboard.Key.Period or Keyboard.Key.Tilde;
     }
 
     public static ParsedKeybind Parse(string keybind) {
@@ -281,6 +295,9 @@ public sealed class InterfaceMacro : InterfaceElement {
     /// <summary>Whether it still runs while the player types in an INPUT control, see <see cref="ParsedKeybind.Types"/></summary>
     public readonly bool WorksWhileTyping;
 
+    /// <inheritdoc cref="ParsedKeybind.KeepsTypingFromInput"/>
+    public readonly bool KeepsTypingFromInput;
+
     /// <summary>Whether it's a +UP macro</summary>
     public bool IsRelease => _isRelease;
 
@@ -315,6 +332,7 @@ public sealed class InterfaceMacro : InterfaceElement {
         _isRepeating = parsedKeybind.Rep;
         _isRelease = parsedKeybind.Up;
         _isAny = parsedKeybind.IsAny;
+        KeepsTypingFromInput = parsedKeybind.KeepsTypingFromInput;
 
         if (_isAny && (parsedKeybind.Shift || parsedKeybind.Ctrl || parsedKeybind.Alt || parsedKeybind.Rep))
             throw new Exception("ANY can only be combined with the +UP modifier");
@@ -338,6 +356,14 @@ public sealed class InterfaceMacro : InterfaceElement {
         if (_isRelease)
             inputManager.FirstChanceOnKeyEvent += RememberWhoGotPress;
         inputManager.SetInputCommand(function, InputCmdHandler.FromDelegate(OnMacroPress, OnMacroRelease, outsidePrediction: false));
+    }
+
+    /// <summary>
+    /// Whether it runs while an INPUT control has the focus. If that only waits for the player to type, it's as if the map
+    /// had the focus: in BYOND macros on Space, Delete and the like run then, but punctuation still types.
+    /// </summary>
+    internal bool WorksIn(InputLineEdit input) {
+        return WorksWhileTyping || (input.IsWaiting && Binding != null && !ParsedKeybind.IsPunctuation(Binding.BaseKey));
     }
 
     public override void Shutdown() {
@@ -374,7 +400,7 @@ public sealed class InterfaceMacro : InterfaceElement {
     /// </summary>
     private void RememberWhoGotPress(KeyEventArgs args, KeyEventType type) {
         if (type == KeyEventType.Down && args.Key == Binding?.BaseKey)
-            _wasTyped = GoesToTextBox(WorksWhileTyping);
+            _wasTyped = GoesToTextBox(_uiManager.KeyboardFocused is InputLineEdit input && WorksIn(input));
     }
 
     private bool GoesToTextBox(bool worksWhileTyping) {
