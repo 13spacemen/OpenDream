@@ -33,8 +33,11 @@ internal sealed class ListPrompt : InputWindow {
         }
 
         if (!foundDefault) _itemList[0].Selected = true;
-        _itemList.OnKeyBindDown += ItemList_KeyBindDown;
         SetPromptControl(scrollingList, grabKeyboard: false);
+
+        // Keys go to what's under the mouse, then up through its parents
+        MouseFilter = MouseFilterMode.Pass;
+        OnKeyBindDown += SubmitOnEnter;
     }
 
     protected override Vector2 MeasureOverride(Vector2 availableSize) {
@@ -57,7 +60,7 @@ internal sealed class ListPrompt : InputWindow {
         // Prompt is not finished if nothing was selected
     }
 
-    private void ItemList_KeyBindDown(GUIBoundKeyEventArgs e) {
+    private void SubmitOnEnter(GUIBoundKeyEventArgs e) {
         if (e.Function == EngineKeyFunctions.TextSubmit) {
             e.Handle();
             ButtonClicked(DefaultButton);

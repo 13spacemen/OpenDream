@@ -1,3 +1,4 @@
+using System;
 using System.Collections.Generic;
 using System.Linq;
 using System.Numerics;
@@ -206,6 +207,14 @@ public sealed class PromptTests : ContentUnitTest {
         Call(list, "KeyBindDown", new GUIBoundKeyEventArgs(EngineKeyFunctions.UIClick, BoundKeyState.Down, default, true, position, position));
     }
 
+    /// <summary>The UI manager gives the key to what's under the mouse</summary>
+    private static void PressEnter(Vector2 mousePosition) {
+        var uiManager = IoCManager.Resolve<IUserInterfaceManager>();
+        var pointer = new ScreenCoordinates(mousePosition, uiManager.RootControl.Window.Id);
+        uiManager.GetType().GetMethod("KeyBindDown")!
+            .Invoke(uiManager, [new BoundKeyEventArgs(EngineKeyFunctions.TextSubmit, BoundKeyState.Down, pointer, false)]);
+    }
+
     private static void TurnWheel(PromptWindow prompt, Vector2 delta) {
         var list = GetList(prompt);
         Call(list, "MouseWheel", new GUIMouseWheelEventArgs(delta, list, default, default, default, default));
@@ -289,8 +298,28 @@ public sealed class PromptTests : ContentUnitTest {
             Assert.That(GetSelected(prompt), Is.EqualTo(new[] { 2 }));
         }
 
-        Call(GetList(prompt), "KeyBindDown", new GUIBoundKeyEventArgs(EngineKeyFunctions.TextSubmit, BoundKeyState.Down, default, true, default, default));
+        PressEnter(GetVisibleBox(prompt).Center);
         Assert.That(_answers, Is.EqualTo(new[] { (DreamValueType.Num, (object)2f) }));
+    }
+
+    [Test]
+    public void EnterAnswersOnceUnlessTheMouseIsOnAButton() {
+        Func<PromptWindow, Control>[] places = [
+            GetList,
+            GetVerticalBar,
+            prompt => GetHorizontalBar(prompt)!,
+            prompt => Descendants(prompt).OfType<Label>().First() // The message
+        ];
+
+        foreach (var getPlace in places) {
+            var prompt = CreateListPrompt(Enumerable.Repeat(LongEntry, 100).ToArray());
+            var place = getPlace(prompt);
+            var box = place is ItemList ? GetVisibleBox(prompt) : place.GlobalRect;
+
+            _answers.Clear();
+            PressEnter(box.Center);
+            Assert.That(_answers, Is.EqualTo(new[] { (DreamValueType.Num, (object)0f) }), place.GetType().Name);
+        }
     }
 
     [Test]
