@@ -16,7 +16,6 @@ namespace OpenDreamClient.Input.ContextMenu;
 
 [GenerateTypedNameReferences]
 internal sealed partial class ContextMenuPopup : Popup {
-    [Dependency] private IPlayerManager _playerManager = default!;
     [Dependency] private IEntityManager _entityManager = default!;
     [Dependency] private IEntitySystemManager _entitySystemManager = default!;
     [Dependency] private IUserInterfaceManager _uiManager = default!;
@@ -26,6 +25,7 @@ internal sealed partial class ContextMenuPopup : Popup {
     private readonly DMISpriteSystem _spriteSystem;
     private readonly EntityLookupSystem _lookupSystem;
     private readonly MouseInputSystem _mouseInputSystem;
+    private readonly ClientMobSystem _clientMobSystem;
     private readonly TransformSystem _transformSystem;
     private readonly EntityQuery<DMISpriteComponent> _spriteQuery;
     private readonly EntityQuery<TransformComponent> _xformQuery;
@@ -44,6 +44,7 @@ internal sealed partial class ContextMenuPopup : Popup {
         _spriteSystem = _entitySystemManager.GetEntitySystem<DMISpriteSystem>();
         _lookupSystem = _entitySystemManager.GetEntitySystem<EntityLookupSystem>();
         _mouseInputSystem = _entitySystemManager.GetEntitySystem<MouseInputSystem>();
+        _clientMobSystem = _entitySystemManager.GetEntitySystem<ClientMobSystem>();
         _transformSystem = _entitySystemManager.GetEntitySystem<TransformSystem>();
         _spriteQuery = _entityManager.GetEntityQuery<DMISpriteComponent>();
         _xformQuery = _entityManager.GetEntityQuery<TransformComponent>();
@@ -152,9 +153,7 @@ internal sealed partial class ContextMenuPopup : Popup {
 
     /// <returns>The see_invisible of our current mob</returns>
     private sbyte GetSeeInvisible() {
-        if (_playerManager.LocalSession == null)
-            return 127;
-        if (!_mobSightQuery.TryGetComponent(_playerManager.LocalSession.AttachedEntity, out DreamMobSightComponent? sight))
+        if (!_mobSightQuery.TryGetComponent(_clientMobSystem.Mob, out DreamMobSightComponent? sight))
             return 127;
 
         return sight.SeeInvisibility;

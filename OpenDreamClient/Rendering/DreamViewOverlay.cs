@@ -61,6 +61,7 @@ internal sealed partial class DreamViewOverlay : Overlay {
     private readonly EntityLookupSystem _lookupSystem;
     private readonly ClientAppearanceSystem _appearanceSystem;
     private readonly ClientScreenOverlaySystem _screenOverlaySystem;
+    private readonly ClientMobSystem _clientMobSystem;
     private readonly ClientImagesSystem _imagesSystem;
     private readonly DMISpriteSystem _spriteSystem;
 
@@ -138,6 +139,7 @@ internal sealed partial class DreamViewOverlay : Overlay {
         _lookupSystem = _entitySystemManager.GetEntitySystem<EntityLookupSystem>();
         _appearanceSystem = _entitySystemManager.GetEntitySystem<ClientAppearanceSystem>();
         _screenOverlaySystem = _entitySystemManager.GetEntitySystem<ClientScreenOverlaySystem>();
+        _clientMobSystem = _entitySystemManager.GetEntitySystem<ClientMobSystem>();
         _imagesSystem = _entitySystemManager.GetEntitySystem<ClientImagesSystem>();
         _spriteSystem = _entitySystemManager.GetEntitySystem<DMISpriteSystem>();
 
@@ -232,7 +234,8 @@ internal sealed partial class DreamViewOverlay : Overlay {
         if (!_mapSystem.TryFindGridAt(eyeCoords, out var gridUid, out var grid))
             return;
 
-        _mobSightQuery.TryGetComponent(eye, out var mobSight);
+        var mob = _clientMobSystem.Mob; // Our eye isn't always on it
+        _mobSightQuery.TryGetComponent(mob, out var mobSight);
         var seeVis = mobSight?.SeeInvisibility ?? 127;
         var sight = mobSight?.Sight ?? 0;
 
@@ -263,7 +266,7 @@ internal sealed partial class DreamViewOverlay : Overlay {
 
         UpdateTileLight(gridUid, grid, eyeTile.GridIndices);
         var tiles = CalculateTileVisibility(gridUid, grid, eyeTile, seeVis, mobSight?.SeeInDark);
-        _lastView = new(eye, gridUid, grid, eyeTile.GridIndices, eyeCoords.Position, sight);
+        _lastView = new(mob, gridUid, grid, eyeTile.GridIndices, eyeCoords.Position, sight);
 
         RefreshRenderTargets(viewportSize, targetSize);
 
@@ -285,7 +288,7 @@ internal sealed partial class DreamViewOverlay : Overlay {
 
         UpdateLightmap(worldHandle, eyeCoords.Position, tiles, (sight & SightFlags.SeeTurfs) != 0);
 
-        CollectVisibleSprites(tiles, gridUid, grid, eye, eyeTile, seeVis, sight, worldAABB, lookupAABB);
+        CollectVisibleSprites(tiles, gridUid, grid, eye, eyeTile, mob, seeVis, sight, worldAABB, lookupAABB);
         ClearPlanes();
         ProcessSprites(worldHandle, targetSize, worldAABB);
         CollectScreenTexts(args.Viewport, viewportSize, worldAABB);
@@ -909,7 +912,7 @@ internal sealed partial class DreamViewOverlay : Overlay {
     /// Collects the sprites of what's in view. Map atoms are drawn from <paramref name="lookupAABB"/>: the view, or
     /// further in 3D.
     /// </summary>
-    private void CollectVisibleSprites(ViewAlgorithm.Tile?[,] tiles, EntityUid gridUid, MapGridComponent grid, EntityUid eye, TileRef eyeTile, sbyte seeVis, SightFlags sight, Box2 worldAABB, Box2 lookupAABB) {
+    private void CollectVisibleSprites(ViewAlgorithm.Tile?[,] tiles, EntityUid gridUid, MapGridComponent grid, EntityUid eye, TileRef eyeTile, EntityUid? mob, sbyte seeVis, SightFlags sight, Box2 worldAABB, Box2 lookupAABB) {
         _spriteContainer.Clear();
         if (View3DActive)
             FindView3DLightingPlane(eye);
@@ -965,7 +968,7 @@ internal sealed partial class DreamViewOverlay : Overlay {
 
                 // Things on tiles the eye can't see (out of sight or unlit) are hidden,
                 // unless the eye's sight flags let it see that kind of thing anywhere
-                var seenEverywhere = SightSeesEverywhere(entity, eye, sight);
+                var seenEverywhere = SightSeesEverywhere(entity, mob, sight);
                 var tileDrawn = IsTileDrawn(entityTile - eyeTile.GridIndices);
                 if (!tileDrawn && !seenEverywhere)
                     continue;
@@ -1017,15 +1020,15 @@ internal sealed partial class DreamViewOverlay : Overlay {
     }
 
     /// <summary>
-    /// Whether the eye's sight flags show this entity wherever it is: SEE_MOBS for mobs, SEE_OBJS for everything else,
-    /// and SEE_SELF for the eye itself
+    /// Whether our mob's sight flags show this entity wherever it is: SEE_MOBS for mobs, SEE_OBJS for everything else,
+    /// and SEE_SELF for the mob itself
     /// </summary>
-    private bool SightSeesEverywhere(EntityUid entity, EntityUid eye, SightFlags sight) {
+    private bool SightSeesEverywhere(EntityUid entity, EntityUid? mob, SightFlags sight) {
         const SightFlags typeFlags = SightFlags.SeeMobs | SightFlags.SeeObjs | SightFlags.SeeSelf;
         if ((sight & typeFlags) == 0)
             return false;
 
-        if (entity == eye && (sight & SightFlags.SeeSelf) != 0)
+        if (entity == mob && (sight & SightFlags.SeeSelf) != 0)
             return true;
 
         return _mobSightQuery.HasComponent(entity)

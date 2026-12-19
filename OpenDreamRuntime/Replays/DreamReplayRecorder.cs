@@ -139,7 +139,7 @@ public sealed partial class DreamReplayRecorder {
     }
 
     /// <summary>
-    /// Records an entity event that was sent to one player: a screen object or image added or removed
+    /// Records an entity event that was sent to one player: a screen object or image added or removed, or which mob is theirs
     /// </summary>
     public void RecordClientEvent(ICommonSession? session, EntityEventArgs ev) {
         if (session == null || !_replay.IsRecording)
@@ -242,7 +242,7 @@ public sealed partial class DreamReplayRecorder {
     }
 
     /// <summary>
-    /// Records what a newly connected client would be sent: every appearance, and each player's screen,
+    /// Records what a newly connected client would be sent: every appearance, and each player's mob, screen,
     /// images and client info
     /// </summary>
     private void OnRecordingStarted(MappingDataNode metadata, List<object> messages) {
@@ -277,6 +277,7 @@ public sealed partial class DreamReplayRecorder {
 
         _entitySystemManager.TryGetEntitySystem<ServerScreenOverlaySystem>(out var screenSystem);
         _entitySystemManager.TryGetEntitySystem<ServerClientImagesSystem>(out var imagesSystem);
+        _entitySystemManager.TryGetEntitySystem<ServerClientMobSystem>(out var clientMobSystem);
         foreach (var connection in _dreamManager.Connections) {
             if (connection.Session is not { } session || connection.Client is not { } client)
                 continue;
@@ -287,6 +288,9 @@ public sealed partial class DreamReplayRecorder {
             messages.Add(MakeClientInfo(session, clientInfo));
             if (clientInfo.CursorResource != 0)
                 AddResource(clientInfo.CursorResource);
+
+            if (clientMobSystem != null)
+                messages.Add(new ReplayClientEventMessage { User = session.UserId, Event = clientMobSystem.MakeMobEvent(connection.Mob) });
 
             if (screenSystem != null) {
                 foreach (var screenObject in client.Screen.Enumerate()) {
