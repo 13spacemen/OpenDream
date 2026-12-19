@@ -16,6 +16,7 @@ using Robust.Shared.Asynchronous;
 using Robust.Shared.Console;
 using Robust.Shared.ContentPack;
 using Robust.Shared.Network;
+using Robust.Shared.Timing;
 using Robust.Shared.Utility;
 
 namespace OpenDreamClient.Interface.Controls;
@@ -54,7 +55,7 @@ internal sealed partial class ControlBrowser : InterfaceControl {
     }
 
     protected override Control CreateUIElement() {
-        _panel = new PanelContainer {
+        _panel = new BrowserPanel(this) {
             Children = {
                 (_webView = new WebViewControl {AlwaysActive = true})
             }
@@ -85,6 +86,25 @@ internal sealed partial class ControlBrowser : InterfaceControl {
     }
 
     private bool _isShutDown;
+    private bool _wasFocused;
+
+    /// <summary>
+    /// RT doesn't tell CEF when the player turns to another control or window, which would close an open drop-down list
+    /// </summary>
+    private void CheckFocus() {
+        var isFocused = _webView.HasKeyboardFocus() && _webView.Root?.Window?.IsFocused != false;
+        if (_wasFocused && !isFocused && !_isShutDown)
+            _webView.ExecuteJavaScript(BrowserDropDowns.CloseScript);
+
+        _wasFocused = isFocused;
+    }
+
+    private sealed class BrowserPanel(ControlBrowser browser) : PanelContainer {
+        protected override void FrameUpdate(FrameEventArgs args) {
+            base.FrameUpdate(args);
+            browser.CheckFocus();
+        }
+    }
 
     public override void Output(string value, string? jsFunction) {
         if (jsFunction == null || _isShutDown) return;
@@ -423,7 +443,7 @@ internal sealed partial class ControlBrowser : InterfaceControl {
     }
 
     /// <summary>
-    /// Puts <see cref="_screenScript"/>, <see cref="ModifierKeysScript"/> and <see cref="PageLoadedScript"/> at the top of a page.
+    /// Puts <see cref="_screenScript"/>, <see cref="ModifierKeysScript"/>, <see cref="BrowserDropDowns"/> and <see cref="PageLoadedScript"/> at the top of a page.
     /// CEF draws pages off-screen and only knows the size of this control, so without it a page takes that
     /// for the whole screen. tgui keeps its windows inside the screen, so every tgui window stayed as small
     /// as the window browse() first opened.
@@ -443,6 +463,12 @@ internal sealed partial class ControlBrowser : InterfaceControl {
         using (var reader = new StreamReader(htmlStream, Encoding.UTF8))
             html = reader.ReadToEnd();
 
+        return new MemoryStream(Encoding.UTF8.GetBytes(AddScripts(html, script)));
+    }
+
+    /// <param name="html">The page as the game sent it</param>
+    /// <param name="script">The scripts that differ between clients, to go before the ones every page gets</param>
+    internal static string AddScripts(string html, string script) {
         var insertAt = 0;
         foreach (var place in ScreenScriptPlaces) {
             var match = place.Match(html);
@@ -453,7 +479,7 @@ internal sealed partial class ControlBrowser : InterfaceControl {
             break;
         }
 
-        return new MemoryStream(Encoding.UTF8.GetBytes(html.Insert(insertAt, script + ModifierKeysScript + PageLoadedScript)));
+        return html.Insert(insertAt, script + ModifierKeysScript + BrowserDropDowns.PageScript + PageLoadedScript);
     }
 
     /// <summary>
