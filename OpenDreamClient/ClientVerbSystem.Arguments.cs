@@ -52,7 +52,11 @@ public sealed partial class ClientVerbSystem {
             if (arg.Types == DreamValueType.Null)
                 return (true, null);
 
-            // TODO: Files, sounds and icons
+            if ((arg.Types & FileUpload.Types) != 0) {
+                var file = await _interfaceManager.PickFile(arg.Types);
+                return (file != null, file is { } picked ? _uploadManager.Add(picked.Name, picked.Data) : null);
+            }
+
             var type = (arg.Types & ~DreamValueType.Null).ToString().ToLowerInvariant();
             _interfaceManager.ShowCommandProblem($"{verbInfo.Name} can't run: OpenDream can't ask for \"{arg.Name}\" ({type}) yet.", null, true);
             return (false, null);

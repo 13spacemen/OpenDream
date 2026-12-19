@@ -33,7 +33,7 @@ public class DreamResource(int id, string? filePath, string? resourcePath) {
 
             return _resourceDataBacking;
         }
-        private set {
+        protected set {
             #if TOOLS
             _tracyMemoryId?.ReleaseMemory();
             _tracyMemoryId = Profiler.BeginMemoryZone((ulong)(Unsafe.SizeOf<DreamResource>() + (value?.Length ?? 0)), "resource");

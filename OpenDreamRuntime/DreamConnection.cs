@@ -172,6 +172,7 @@ public sealed partial class DreamConnection {
 
         _verbSystem?.RemoveConnectionFromRepeatingVerbs(this);
         Session = null;
+        CancelUploads();
 
         // The client still has a reference to the mob when deleted, so we do this first
         Client.DecRef();
@@ -285,6 +286,12 @@ public sealed partial class DreamConnection {
     public void HandleMsgPromptResponse(MsgPromptResponse message) {
         if (!_promptEvents.TryGetValue(message.PromptId, out var promptEvent)) {
             _sawmill.Warning($"{message.MsgChannel}: Received MsgPromptResponse for prompt {message.PromptId} which does not exist.");
+            return;
+        }
+
+        if (_filePrompts.Remove(message.PromptId, out var fileTypes) && message.Value is FileUpload file) {
+            _promptEvents.Remove(message.PromptId);
+            ReceivePromptUpload(fileTypes, file, promptEvent);
             return;
         }
 
@@ -481,6 +488,9 @@ public sealed partial class DreamConnection {
             Types = types,
             DefaultValue = defaultValue
         };
+
+        if ((types & FileUpload.Types) != 0)
+            _filePrompts.Add(promptId, types);
 
         Session?.Channel.SendMessage(msg);
         return task;

@@ -43,7 +43,7 @@ public sealed partial class ServerVerbSystem {
                 string[]? names = null;
                 var hasMore = false;
 
-                if (await ConvertArguments(state, connection, src, verb, msg.Arguments, previous) == null) {
+                if (await ConvertArguments(state, connection, src, verb, msg.Arguments, previous, false) == null) {
                     var list = await GetList(state, connection, src, verb, argument, previous);
 
                     names = GetNames(connection, list, verb.ArgumentTypes![argument], msg.Filter, out hasMore);
@@ -68,8 +68,9 @@ public sealed partial class ServerVerbSystem {
     /// <param name="verb">The verb. Takes at least as many arguments as are given.</param>
     /// <param name="given">What the client gave</param>
     /// <param name="converted">Where the values go, each with a reference that the caller has to release</param>
+    /// <param name="receiveFiles">Whether to get the files the client gave. Otherwise they're null.</param>
     /// <returns>The first argument that isn't valid, or null if they all are</returns>
-    private async Task<string?> ConvertArguments(AsyncNativeProc.AsyncNativeProcState state, DreamConnection connection, DreamObject src, DreamProc verb, object?[] given, DreamValue[] converted) {
+    private async Task<string?> ConvertArguments(AsyncNativeProc.AsyncNativeProcState state, DreamConnection connection, DreamObject src, DreamProc verb, object?[] given, DreamValue[] converted, bool receiveFiles) {
         for (int i = 0; i < given.Length; i++) {
             var types = verb.ArgumentTypes![i];
             var hasList = GetArgumentList(verb, i) != VerbArgList.None;
@@ -83,6 +84,12 @@ public sealed partial class ServerVerbSystem {
                 value.IncRef();
             } else if (hasList && given[i] is null) {
                 valid = (types & DreamValueType.Null) != 0;
+            } else if (given[i] is FileUpload file) {
+                var resource = receiveFiles ? await connection.ReceiveUpload(state, types, file) : null;
+
+                valid = !receiveFiles || resource != null;
+                if (resource != null)
+                    value = new(resource);
             } else {
                 valid = (!hasList || given[i] is ClientObjectReference) && connection.TryConvertPromptResponse(types, given[i], out value);
                 if (!valid)

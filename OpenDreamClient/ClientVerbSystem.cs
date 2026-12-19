@@ -27,6 +27,7 @@ public sealed partial class ClientVerbSystem : VerbSystem {
     ];
 
     [Dependency] private IDreamInterfaceManager _interfaceManager = default!;
+    [Dependency] private FileUploadManager _uploadManager = default!;
     [Dependency] private IPlayerManager _playerManager = default!;
     [Dependency] private IEntityManager _entityManager = default!;
     [Dependency] private ClientAppearanceSystem _appearanceSystem = default!;

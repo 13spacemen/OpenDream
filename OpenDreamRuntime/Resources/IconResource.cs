@@ -37,6 +37,11 @@ public sealed class IconResource : DreamResource {
 
     public IconResource(int id, byte[] data) : base(id, data) { }
 
+    /// <summary>An icon that isn't on the server's disk, with the name of the file it was</summary>
+    public IconResource(int id, byte[] data, string name) : base(id, null, name) {
+        ResourceData = data;
+    }
+
     public IconResource(int id, byte[] data, Image<Rgba32> texture, DMIParser.ParsedDMIDescription dmi) :
         base(id, data) {
         _texture = texture;

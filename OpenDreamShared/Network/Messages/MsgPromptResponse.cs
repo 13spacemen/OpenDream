@@ -22,6 +22,7 @@ public sealed class MsgPromptResponse : NetMessage {
             DreamValueType.Null => null,
             DreamValueType.Text or DreamValueType.Message => buffer.ReadString(),
             DreamValueType.Num => buffer.ReadSingle(),
+            DreamValueType.File => new FileUpload(buffer.ReadVariableInt32(), buffer.ReadString(), buffer.ReadVariableInt32()),
             DreamValueType.Color => new Color(buffer.ReadByte(), buffer.ReadByte(), buffer.ReadByte(), buffer.ReadByte()),
             _ => throw new ArgumentOutOfRangeException()
         };
@@ -38,6 +39,12 @@ public sealed class MsgPromptResponse : NetMessage {
                 break;
             case DreamValueType.Num:
                 buffer.Write((float)Value!);
+                break;
+            case DreamValueType.File:
+                var file = (FileUpload)Value!;
+                buffer.WriteVariableInt32(file.Id);
+                buffer.Write(file.Name);
+                buffer.WriteVariableInt32(file.Length);
                 break;
             case DreamValueType.Color:
                 var color = (Color)Value!;

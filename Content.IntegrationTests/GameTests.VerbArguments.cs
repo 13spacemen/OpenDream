@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using System.Text;
 using System.Threading.Tasks;
 using NUnit.Framework;
 using OpenDreamClient;
@@ -9,8 +10,11 @@ using OpenDreamRuntime;
 using OpenDreamRuntime.Map;
 using OpenDreamRuntime.Objects;
 using OpenDreamRuntime.Objects.Types;
+using OpenDreamRuntime.Resources;
 using OpenDreamShared.Dream;
+using OpenDreamShared.Network.Messages;
 using Robust.Shared.GameObjects;
+using Robust.Shared.Network;
 
 namespace Content.IntegrationTests;
 
@@ -83,11 +87,6 @@ public sealed partial class GameTests {
 
         Assert.That(await RunArgsVerb("just_text", [], "hello"), Is.EqualTo("text hello"));
         Assert.That(await RunArgsVerb("just_text", [], CancelButton), Is.EqualTo(Cancelled));
-
-        foreach (var verb in new[] { "a_sound", "optional_sound" }) {
-            Assert.That(await RunArgsVerb(verb, []), Is.EqualTo(Cancelled));
-            AssertProblem("can't ask for \"S\" (sound)");
-        }
     }
 
     /// <summary>
@@ -166,6 +165,75 @@ public sealed partial class GameTests {
 
         // The 75 turfs have the same name
         Assert.That(await RunArgsVerb("turf_in_world", [], "turf"), Is.AnyOf("/turf turf", "/turf/border border"));
+    }
+
+    /// <summary>
+    /// Files that the player picks for a verb or an input(), which the client sends once the server asks for them
+    /// </summary>
+    [Test]
+    public async Task VerbArgumentsFromFiles() {
+        await SetUpVerbArguments();
+        var interfaceManager = (DummyDreamInterfaceManager)_client.ResolveDependency<IDreamInterfaceManager>();
+        var sound = Encoding.UTF8.GetBytes("a sound");
+        var png = Convert.FromBase64String("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==");
+
+        async Task<string> RunWithFile(string verb, string name, byte[] data, params object[] answers) {
+            interfaceManager.PickedFile = name == null ? null : (name, data);
+            return await RunArgsVerb(verb, [], answers);
+        }
+
+        Assert.That(await RunWithFile("a_sound", "song.ogg", sound), Is.EqualTo("file song.ogg"));
+        Assert.That(await RunWithFile("optional_sound", "song.ogg", sound), Is.EqualTo("file song.ogg"));
+        Assert.That(await RunWithFile("an_icon", "icon.png", png), Is.EqualTo("file icon.png"));
+        Assert.That(await RunWithFile("a_file", "icon.png", sound, "2"), Is.EqualTo("file icon.png 7 a sound, text 2")); // Any file
+        Assert.That(await RunWithFile("a_file", "C:\\dir/notes.txt", sound, "1"), Is.EqualTo("file notes.txt 7 a sound, text 1"));
+
+        // The same one again
+        var resourceManager = _server.ResolveDependency<DreamResourceManager>();
+        await _server.WaitAssertion(() => {
+            var resource = resourceManager.CreateUploadedResource("song.ogg", sound, true);
+            Assert.That(resource, Is.SameAs(resourceManager.CreateUploadedResource("song.ogg", sound.ToArray(), true)));
+            Assert.That(resource, Is.Not.SameAs(resourceManager.CreateUploadedResource("song2.ogg", sound, true)));
+            Assert.That(resourceManager.TryLoadResource("song.ogg", out _), Is.False, "It isn't the server's file of that name");
+        });
+
+        // They cancelled
+        Assert.That(await RunWithFile("a_sound", null, null), Is.EqualTo(Cancelled));
+        Assert.That(interfaceManager.CommandProblems, Is.Empty);
+
+        // AllowUpload() refuses it, it isn't a sound or icon, or it's empty
+        foreach (var (verb, name, data) in new[] {
+                     ("a_sound", "refused.ogg", sound), ("a_sound", "song.txt", sound), ("a_sound", "song.ogg", []),
+                     ("an_icon", "icon.dmi", sound), ("an_icon", "song.ogg", sound)
+                 }) {
+            Assert.That(await RunWithFile(verb, name, data), Is.EqualTo(Cancelled), name);
+            AssertProblem("not valid");
+        }
+
+        // The client says it has a file that it doesn't
+        Assert.That(await RunArgsVerb("a_sound", [new FileUpload(1234, "song.ogg", 5)]), Is.EqualTo(Cancelled));
+        AssertProblem("not valid");
+
+        Assert.That(await RunPrompt(true), Is.EqualTo("file icon.png"));
+        Assert.That(await RunPrompt(false), Is.EqualTo("null"));
+
+        async Task<string> RunPrompt(bool pick) {
+            void Answer(MsgPrompt prompt) {
+                Assert.That(prompt.Types, Is.EqualTo(DreamValueType.Null | DreamValueType.Icon));
+                var upload = pick ? _client.ResolveDependency<FileUploadManager>().Add("icon.png", png) : null;
+
+                _client.ResolveDependency<IClientNetManager>().ClientSendMessage(new MsgPromptResponse {
+                    PromptId = prompt.PromptId, Type = pick ? DreamValueType.File : DreamValueType.Null, Value = upload
+                });
+            }
+
+            interfaceManager.PromptReceived += Answer;
+            try {
+                return await RunArgsVerb("ask_for_icon", [], Array.Empty<object>());
+            } finally {
+                interfaceManager.PromptReceived -= Answer;
+            }
+        }
     }
 
     private async Task SetUpVerbArguments() {
@@ -248,7 +316,7 @@ public sealed partial class GameTests {
         Assert.That(verbId, Is.Not.Null);
 
         await _client.WaitPost(() => verbSystem.ExecuteVerb(src, verbId.Value, given));
-        await RunTicksSync(_client, _server, 5 + 5 * answers.Length);
+        await RunTicksSync(_client, _server, 10 + 5 * answers.Length);
         Assert.That(_argAnswers, Is.Empty, "Wasn't asked for everything");
 
         foreach (var problem in interfaceManager.CommandProblems)
