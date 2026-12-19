@@ -3318,8 +3318,8 @@ internal static class DreamProcNativeRoot {
         if (!bundle.GetArgument(0, "Ref").TryGetValueAsDreamObject<DreamObjectMovable>(out var refAtom))
             return DreamValue.Null;
 
-        // Per the ref, calling walk(Ref, 0) halts walking
-        if (bundle.GetArgument(1, "Dir").TryGetValueAsInteger(out var dir) && dir == 0) {
+        // Per the ref, calling walk(Ref, 0) halts walking. So does a Dir that isn't a number, such as null.
+        if (!bundle.GetArgument(1, "Dir").TryGetValueAsInteger(out var dir) || dir == 0) {
             bundle.WalkManager.StopWalks(refAtom);
             return DreamValue.Null;
         }
