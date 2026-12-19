@@ -27,6 +27,13 @@ public sealed class PromptTests : ContentUnitTest {
         IoCManager.Register<IDreamInterfaceManager, DummyDreamInterfaceManager>(overwrite: true);
     }
 
+    /// <summary>Gives the controls a font. ItemList needs one for its items.</summary>
+    [OneTimeSetUp]
+    public void InitializeUserInterface() {
+        var uiManager = IoCManager.Resolve<IUserInterfaceManager>();
+        uiManager.GetType().GetMethod("InitializeTesting")!.Invoke(uiManager, null);
+    }
+
     [SetUp]
     public void ClearAnswers() {
         _answers.Clear();
@@ -87,5 +94,22 @@ public sealed class PromptTests : ContentUnitTest {
         lineEdit.ForceSubmitText();
 
         Assert.That(_answers, Is.EqualTo(new[] { (DreamValueType.Text, (object)"bye") }));
+    }
+
+    /// <summary>
+    /// The window is as high as what's in it needs, so a message of several lines left no room for a list without a height
+    /// of its own. With vgstation13's bank security setting only the explanation showed, and nothing could be chosen.
+    /// </summary>
+    [Test]
+    public void ListAndMultiLineTextKeepRoomForThemselves() {
+        Control[] controls = [
+            Descendants(new ListPrompt("Title", "Message", "", true, ["Zero", "One", "Two"], null)).OfType<ItemList>().Single(),
+            Descendants(new MessagePrompt("Title", "Message", "", true, null)).OfType<TextEdit>().Single()
+        ];
+
+        foreach (var control in controls) {
+            // They ask for no height at all themselves
+            Assert.That(control.MinHeight, Is.GreaterThanOrEqualTo(72), control.GetType().Name);
+        }
     }
 }
