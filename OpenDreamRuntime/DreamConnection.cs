@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.IO;
 using System.Net;
 using System.Security.Cryptography;
@@ -664,6 +665,9 @@ public sealed partial class DreamConnection {
 
                 if (optionTrimmed != string.Empty) {
                     string[] optionSeparated = optionTrimmed.Split("=", 2);
+                    if (optionSeparated.Length != 2)
+                        continue;
+
                     string key = optionSeparated[0];
                     string value = optionSeparated[1];
 
@@ -672,7 +676,10 @@ public sealed partial class DreamConnection {
                     } else if (key == "size") {
                         string[] sizeSeparated = value.Split("x", 2);
 
-                        size = (int.Parse(sizeSeparated[0]), int.Parse(sizeSeparated[1]));
+                        // An invalid size opens the window at the default size
+                        if (sizeSeparated.Length == 2 &&
+                            TryParsePixels(sizeSeparated[0], out var width) && TryParsePixels(sizeSeparated[1], out var height))
+                            size = (width, height);
                     }
                 }
             }
@@ -685,6 +692,15 @@ public sealed partial class DreamConnection {
         };
 
         Session?.Channel.SendMessage(msg);
+
+        // Sizes scaled to the client's display can have fractions. They're cut off, as winset() does.
+        static bool TryParsePixels(string text, out int pixels) {
+            var valid = float.TryParse(text, NumberStyles.Float, CultureInfo.InvariantCulture, out var value) &&
+                        value is >= 0 and <= ushort.MaxValue;
+
+            pixels = valid ? (int)value : 0;
+            return valid;
+        }
     }
 
     public void WinSet(string? controlId, string @params) {
