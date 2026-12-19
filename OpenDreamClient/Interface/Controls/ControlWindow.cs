@@ -1,4 +1,5 @@
 ﻿using System.Diagnostics.CodeAnalysis;
+using OpenDreamShared.Dream;
 using OpenDreamShared.Interface.Descriptors;
 using OpenDreamShared.Interface.DMF;
 using Robust.Client.Graphics;
@@ -31,6 +32,12 @@ public sealed partial class ControlWindow : InterfaceControl {
 
     public readonly List<InterfaceControl> ChildControls = new();
 
+    /// <summary>The main window's title while there's neither a world's name nor a title from the skin to show</summary>
+    public const string DefaultMainTitle = "OpenDream";
+
+    /// <summary>The longest world.name shown, which is more than fits in a title bar</summary>
+    private const int MaxWorldNameLength = 512;
+
     public string Title => WindowDescriptor.Title.Value;
     public InterfaceMacroSet Macro => InterfaceManager.MacroSets[WindowDescriptor.Macro.AsRaw()];
 
@@ -56,6 +63,7 @@ public sealed partial class ControlWindow : InterfaceControl {
     private bool _closingForGame;
 
     private string _currentStatus = string.Empty;
+    private string _worldName = string.Empty;
 
     public ControlWindow(WindowDescriptor windowDescriptor) : base(windowDescriptor, null) {
         IoCManager.InjectDependencies(this);
@@ -219,6 +227,31 @@ public sealed partial class ControlWindow : InterfaceControl {
         UpdateWindowAttributes(_myWindow);
     }
 
+    /// <summary>
+    /// Gives the default window world.name, which is its title if it's the main window
+    /// </summary>
+    public void SetWorldName(string worldName) {
+        worldName = StringFormatDecoder.RemoveFormatting(worldName);
+        if (worldName.Length > MaxWorldNameLength)
+            worldName = worldName[..MaxWorldNameLength];
+        if (worldName == _worldName)
+            return;
+
+        _worldName = worldName;
+        if (_myWindow.clydeWindow != null)
+            _myWindow.clydeWindow.Title = GetMainTitle();
+    }
+
+    /// <summary>
+    /// The title of the main window. The DM reference says that world.name takes precedence over the default window's title.
+    /// </summary>
+    private string GetMainTitle() {
+        if (!string.IsNullOrWhiteSpace(_worldName))
+            return _worldName;
+
+        return string.IsNullOrWhiteSpace(Title) ? DefaultMainTitle : Title;
+    }
+
     public void UpdateAnchors() {
         for (int i = 0; i < ChildControls.Count; i++) {
             InterfaceControl control = ChildControls[i];
@@ -336,7 +369,7 @@ public sealed partial class ControlWindow : InterfaceControl {
         }
 
         if (osWindow != null) osWindow.Title = Title;
-        else if (clydeWindow != null) clydeWindow.Title = Title;
+        else if (clydeWindow != null) clydeWindow.Title = GetMainTitle();
 
         WindowRoot? root = null;
         if (osWindow?.Window != null)

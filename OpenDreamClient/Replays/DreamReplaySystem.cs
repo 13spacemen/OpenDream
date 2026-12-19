@@ -589,12 +589,12 @@ internal sealed partial class DreamReplaySystem : EntitySystem {
     /// </summary>
     private void ApplyClientInfo(ReplayClientInfoMessage? info) {
         if (info == null) {
-            _interfaceManager.SetClientInfo(_worldInfo.IconSize, _freeView, false, 0);
+            _interfaceManager.SetClientInfo(_worldInfo.IconSize, _freeView, false, 0, _worldInfo.WorldName);
             return;
         }
 
         _interfaceManager.SetClientInfo(info.IconSize, new ViewRange(info.ViewWidth, info.ViewHeight), false,
-            info.CursorResource);
+            info.CursorResource, _worldInfo.WorldName);
     }
 
     /// <summary>

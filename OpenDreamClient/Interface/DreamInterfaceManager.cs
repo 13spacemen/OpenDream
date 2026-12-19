@@ -93,6 +93,7 @@ internal sealed partial class DreamInterfaceManager : IDreamInterfaceManager {
     public int IconSize { get; private set; }
 
     private ViewRange _view = new(5);
+    private string _worldName = string.Empty;
     private readonly List<PromptWindow> _openPrompts = new();
     private string? _commandProblem; // What the status bar was last told is wrong with a typed command
     private readonly List<PromptHostWindow> _promptHosts = new();
@@ -300,6 +301,7 @@ internal sealed partial class DreamInterfaceManager : IDreamInterfaceManager {
         _netManager.RegisterNetMessage<MsgAckLoadInterface>();
         _netManager.RegisterNetMessage<MsgUpdateClientInfo>(RxUpdateClientInfo);
         _clyde.OnWindowFocused += OnWindowFocused;
+        _client.RunLevelChanged += OnRunLevelChanged;
         InitializeSavedParams();
     }
 
@@ -517,13 +519,17 @@ internal sealed partial class DreamInterfaceManager : IDreamInterfaceManager {
     }
 
     private void RxUpdateClientInfo(MsgUpdateClientInfo msg) {
-        SetClientInfo(msg.IconSize, msg.View, msg.ShowPopupMenus, msg.CursorResource);
+        SetClientInfo(msg.IconSize, msg.View, msg.ShowPopupMenus, msg.CursorResource, msg.WorldName);
     }
 
-    public void SetClientInfo(int iconSize, ViewRange view, bool showPopupMenus, int cursorResource) {
+    public void SetClientInfo(int iconSize, ViewRange view, bool showPopupMenus, int cursorResource, string worldName) {
         IconSize = iconSize;
         View = view;
         ShowPopupMenus = showPopupMenus;
+
+        _worldName = worldName;
+        DefaultWindow?.SetWorldName(_worldName);
+
         if (cursorResource != 0)
             _dreamResource.LoadResourceAsync<DMIResource>(cursorResource, resource => {
                 Cursors = new(_clyde, resource);
@@ -533,6 +539,15 @@ internal sealed partial class DreamInterfaceManager : IDreamInterfaceManager {
             Cursors = new(_clyde); //reset to default
             OnCursorsChanged();
         }
+    }
+
+    private void OnRunLevelChanged(object? sender, RunLevelChangedEventArgs args) {
+        if (args.NewLevel is not (ClientRunLevel.Initialize or ClientRunLevel.Error))
+            return;
+
+        // Left the server, or a replay. The next one has its own name.
+        _worldName = string.Empty;
+        _clyde.MainWindow.Title = ControlWindow.DefaultMainTitle;
     }
 
     private void OnCursorsChanged() {
@@ -1362,6 +1377,7 @@ internal sealed partial class DreamInterfaceManager : IDreamInterfaceManager {
 
         LoadSavedParams();
 
+        DefaultWindow.SetWorldName(_worldName); // The server only sends it again when it changes
         DefaultWindow.RegisterOnClydeWindow(_clyde.MainWindow);
         DefaultWindow.UIElement.Name = "MainWindow";
         LayoutContainer.SetAnchorRight(DefaultWindow.UIElement, 1);
@@ -1475,9 +1491,9 @@ public interface IDreamInterfaceManager {
     void ClearInterface();
 
     /// <summary>
-    /// What <c>MsgUpdateClientInfo</c> sets: the icon size, view, whether popup menus show, and the cursor icon
+    /// What <c>MsgUpdateClientInfo</c> sets: the icon size, view, whether popup menus show, the cursor icon, and world.name
     /// </summary>
-    void SetClientInfo(int iconSize, ViewRange view, bool showPopupMenus, int cursorResource);
+    void SetClientInfo(int iconSize, ViewRange view, bool showPopupMenus, int cursorResource, string worldName);
 
     public void OpenAlert(string title, string message, string button1, string? button2, string? button3, Action<DreamValueType, object?>? onClose);
     public void Prompt(DreamValueType types, string title, string message, string defaultValue, Action<DreamValueType, object?>? onClose);

@@ -170,7 +170,7 @@ public sealed partial class DreamManager {
         _objectTree.TryGetGlobalProc("image", out ImageFactoryProc!);
 
         _dreamMapManager.Initialize();
-        WorldInstance = new DreamObjectWorld(_objectTree.World.ObjectDefinition);
+        WorldInstance = new DreamObjectWorld(_objectTree.World.ObjectDefinition, Path.GetFileNameWithoutExtension(jsonPath));
 
         // Call /world/<init>. This is an IMPLEMENTATION DETAIL and non-DMStandard should NOT be run here.
         WorldInstance.InitSpawn(new());

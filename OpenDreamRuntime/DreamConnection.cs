@@ -259,7 +259,8 @@ public sealed partial class DreamConnection {
             IconSize = _dreamManager.WorldInstance.IconSize,
             View = Client!.View,
             ShowPopupMenus = Client!.ShowPopupMenus,
-            CursorResource = Client!.CursorIcon?.Id ?? 0
+            CursorResource = Client!.CursorIcon?.Id ?? 0,
+            WorldName = _dreamManager.WorldInstance.Name
         };
     }
 

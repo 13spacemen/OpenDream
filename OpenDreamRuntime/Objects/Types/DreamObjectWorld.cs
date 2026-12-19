@@ -1,5 +1,6 @@
 using System.Net;
 using System.Net.Sockets;
+using DMCompiler.Bytecode;
 using OpenDreamRuntime.Procs.Native;
 using OpenDreamRuntime.Resources;
 using OpenDreamShared;
@@ -24,6 +25,10 @@ public sealed partial class DreamObjectWorld : DreamObject {
     public int TimeOfDay => (int)DateTime.UtcNow.TimeOfDay.TotalMilliseconds / 100;
 
     public float Cpu { get; set; }
+
+    /// <summary>world.name, or an empty string if it's null</summary>
+    public string Name { get; private set; } = string.Empty;
+
     public readonly int IconSize;
 
     /// <summary>
@@ -91,8 +96,13 @@ public sealed partial class DreamObjectWorld : DreamObject {
     /// <summary> Tries to return the address of the server, as it appears over the internet. May return null.</summary>
     private IPAddress? InternetAddress => null; //TODO: Implement this!
 
-    public DreamObjectWorld(DreamObjectDefinition objectDefinition) : base(objectDefinition) {
+    /// <param name="objectDefinition">The definition of /world</param>
+    /// <param name="fileName">The name of the compiled file, which is the world's if the game doesn't give it one</param>
+    public DreamObjectWorld(DreamObjectDefinition objectDefinition, string fileName) : base(objectDefinition) {
         IoCManager.InjectDependencies(this);
+
+        var name = objectDefinition.Variables["name"];
+        SetName(name.IsNull ? new(fileName) : name);
 
         SetTicklag(objectDefinition.Variables["tick_lag"]);
         SetLog(objectDefinition.Variables["log"]);
@@ -161,10 +171,6 @@ public sealed partial class DreamObjectWorld : DreamObject {
             case "params":
                 _params.IncRef();
                 value = _params;
-                return true;
-
-            case "name":
-                value = new(string.Empty); // TODO
                 return true;
 
             case "contents":
@@ -296,7 +302,6 @@ public sealed partial class DreamObjectWorld : DreamObject {
             case "hub":
             case "hub_password":
             case "mob":
-            case "name":
             case "status":
             case "version":
             case "visibility":
@@ -304,6 +309,17 @@ public sealed partial class DreamObjectWorld : DreamObject {
             case "key":
                 // Set it in the var dictionary, so reading at least gives the same value
                 base.SetVar(varName, value);
+                break;
+
+            case "name":
+                SetName(value);
+
+                // The players' main windows have it as their title
+                foreach (var connection in DreamManager.Connections) {
+                    if (connection.Client != null)
+                        connection.SendClientInfoUpdate();
+                }
+
                 break;
 
             case "sleep_offline":
@@ -357,6 +373,15 @@ public sealed partial class DreamObjectWorld : DreamObject {
         foreach (DreamConnection connection in DreamManager.Connections) {
             connection.OutputDreamValue(b);
         }
+    }
+
+    /// <summary>"[world]" is empty in BYOND, whatever its name</summary>
+    public override string GetDisplayName(StringFormatEncoder.FormatSuffix? article = null, ProcState? state = null) => string.Empty;
+
+    private void SetName(DreamValue value) {
+        // Anything but text makes it null, as in BYOND
+        Name = value.TryGetValueAsString(out var name) ? name : string.Empty;
+        SetVariableValue("name", name != null ? value : DreamValue.Null);
     }
 
     private void SetLog(DreamValue log) {
