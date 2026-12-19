@@ -66,6 +66,16 @@ public sealed partial class ServerDreamLightsSystem {
     }
 
     /// <summary>
+    /// Whether there's enough light on a turf to see it by, as clients work it out for the turfs they draw
+    /// </summary>
+    public bool IsLightOn(int x, int y, int z) {
+        if (_lightsOn.Count == 0 && _skiesOn.Count == 0) // As in any game that doesn't use them
+            return false;
+
+        return LightGrid.IsSeenBy(LightAt(x, y, z));
+    }
+
+    /// <summary>
     /// A turf's appearance changed, or it's in another area now. That can change whether it stops light, the color of its
     /// floor, or whether it's outdoors.
     /// </summary>

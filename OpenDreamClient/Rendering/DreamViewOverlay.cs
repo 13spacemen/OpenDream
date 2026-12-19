@@ -259,6 +259,7 @@ internal sealed partial class DreamViewOverlay : Overlay {
             _lookupSystem.GetEntitiesIntersecting(args.MapId, lookupAABB, EntitiesInView, MapLookupFlags);
         }
 
+        UpdateTileLight(gridUid, grid, eyeTile.GridIndices);
         var tiles = CalculateTileVisibility(gridUid, grid, eyeTile, seeVis, mobSight?.SeeInDark);
         _lastView = new(eye, gridUid, grid, eyeTile.GridIndices, eyeCoords.Position, sight);
 
@@ -280,7 +281,7 @@ internal sealed partial class DreamViewOverlay : Overlay {
                 DrawShadowMask(worldHandle, viewportSize, args.Viewport.Size, tiles, eyeTileCorner, eyeCoords.Position, worldAABB);
         }
 
-        UpdateLightmap(worldHandle, gridUid, grid, eyeTile.GridIndices, eyeCoords.Position, tiles, (sight & SightFlags.SeeTurfs) != 0);
+        UpdateLightmap(worldHandle, eyeCoords.Position, tiles, (sight & SightFlags.SeeTurfs) != 0);
 
         CollectVisibleSprites(tiles, gridUid, grid, eye, eyeTile, seeVis, sight, worldAABB, lookupAABB);
         ClearPlanes();

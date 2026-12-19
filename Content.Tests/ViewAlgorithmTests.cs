@@ -579,6 +579,29 @@ public sealed class ViewAlgorithmTests {
     }
 
     [Test]
+    public void LitTilesAreAskedAboutOnlyWhenItMatters() {
+        // Light from opendream_light() takes work to find out, so tiles out of sight or lit anyway aren't asked about
+        var tiles = ParseMap(PillarMap, 0);
+        var asked = new HashSet<(int, int)>();
+
+        ViewAlgorithm.CalculateVisibility(tiles, seeInDark: 1, isLit: tile => {
+            Assert.That(asked.Add((tile.DeltaX, tile.DeltaY)), "Asked about a tile twice");
+            return tile.DeltaX < 0;
+        });
+
+        var visible = Render(tiles, tile => tile.IsVisible);
+        Assert.That(visible[1..], Has.All.StartsWith("VV").And.All.EndsWith("--"), "Only the tiles on the left are lit");
+        Assert.That(asked, Does.Not.Contain((0, 0)), "The eye sees its own tile");
+        Assert.That(asked, Does.Not.Contain((0, 2)), "The tile behind the wall is out of sight");
+        Assert.That(asked, Does.Contain((2, 0)));
+
+        ViewAlgorithm.CalculateVisibility(ParseMap(PillarMap, 0), ignoreLight: true, isLit: _ => {
+            Assert.Fail("Asked though light is ignored");
+            return false;
+        });
+    }
+
+    [Test]
     public void IgnoreLightSeesInTheDark() {
         // hearers() only cares about line of sight
         var tiles = ParseMap(PillarMap, 0);

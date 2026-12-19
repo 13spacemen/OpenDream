@@ -96,6 +96,16 @@ internal sealed partial class DreamViewOverlay {
     private Vector3[] _tileLight = [];
 
     /// <summary>
+    /// Whether there's enough light on each tile of the lightmap to see it by, now and when the light was last worked out
+    /// </summary>
+    private bool[] _tilesSeen = [], _lastTilesSeen = [];
+
+    /// <summary>
+    /// The light changed this frame, so it has to be drawn again
+    /// </summary>
+    private bool _lightsChanged;
+
+    /// <summary>
     /// The light of the sky on each tile of <see cref="_lightWalls"/>, if it's outdoors (opendream_sky())
     /// </summary>
     private Vector3[] _skyLight = [];
@@ -195,26 +205,26 @@ internal sealed partial class DreamViewOverlay {
     }
 
     /// <summary>
-    /// Makes this frame's lightmap, unless the last one is still right
+    /// Works out the light on the tiles around the view this frame, unless it's still the same. Which tiles the player sees
+    /// depends on it, so this goes before that, and <see cref="UpdateLightmap"/> after.
     /// </summary>
-    /// <param name="handle">Draws the lightmap</param>
     /// <param name="gridUid">The z-level the eye is on</param>
     /// <param name="grid">The z-level the eye is on</param>
     /// <param name="eyeTile">The tile the eye is on</param>
-    /// <param name="eyePosition">World position of the eye's centre, mid-glide included</param>
-    /// <param name="tiles">The tiles around the view</param>
-    /// <param name="seeTurfs">The eye sees every turf, whatever is in the way</param>
-    private void UpdateLightmap(DrawingHandleWorld handle, EntityUid gridUid, MapGridComponent grid, Vector2i eyeTile,
-        Vector2 eyePosition, ViewAlgorithm.Tile?[,] tiles, bool seeTurfs) {
+    private void UpdateTileLight(EntityUid gridUid, MapGridComponent grid, Vector2i eyeTile) {
+        var wasActive = _lightmapActive;
         _lightmapActive = false;
+        _lightsChanged = false;
         var wanted = _lightmapSpritesSeen || _entityManager.Count<DreamLightsComponent>() > 0;
         _lightmapSpritesSeen = false;
-        if (!wanted)
+        if (!wanted) {
+            _tileInfoDirty |= wasActive; // Tiles may have been seen by the light there was
             return;
+        }
 
-        using var _ = _prof.Group("lightmap");
+        using var _ = _prof.Group("tile light");
 
-        var size = new Vector2i(tiles.GetLength(0), tiles.GetLength(1));
+        var size = new Vector2i(_tileViewRange.Width + 2, _tileViewRange.Height + 2);
         var origin = eyeTile - _tileViewRange.Center - Vector2i.One;
         var moved = origin != _lightmapOrigin || size != _lightmapTiles || gridUid != _lightmapGrid;
         _lightmapGrid = gridUid;
@@ -232,12 +242,32 @@ internal sealed partial class DreamViewOverlay {
         redraw |= FindLights(gridUid);
         if (redraw) {
             FindTileLight();
-            DrawLights(handle);
+            FindTilesSeen();
+            _lightsChanged = true;
         }
 
+        _tileInfoDirty |= !wasActive;
+    }
+
+    /// <summary>
+    /// Makes this frame's lightmap from the light <see cref="UpdateTileLight"/> worked out, unless the last one is still right
+    /// </summary>
+    /// <param name="handle">Draws the lightmap</param>
+    /// <param name="eyePosition">World position of the eye's centre, mid-glide included</param>
+    /// <param name="tiles">The tiles around the view</param>
+    /// <param name="seeTurfs">The eye sees every turf, whatever is in the way</param>
+    private void UpdateLightmap(DrawingHandleWorld handle, Vector2 eyePosition, ViewAlgorithm.Tile?[,] tiles, bool seeTurfs) {
+        if (!_lightmapActive)
+            return;
+
+        using var _ = _prof.Group("lightmap");
+
+        if (_lightsChanged)
+            DrawLights(handle);
+
         // Tiles are drawn around whole coordinates, so a tile's corner is half a tile from them
-        FindWallLight(tiles, eyePosition - origin + new Vector2(0.5f), seeTurfs);
-        if (redraw || !SameVertices(_wallLightVertices, _lastWallLightVertices))
+        FindWallLight(tiles, eyePosition - _lightmapOrigin + new Vector2(0.5f), seeTurfs);
+        if (_lightsChanged || !SameVertices(_wallLightVertices, _lastWallLightVertices))
             DrawLightmap(handle);
 
         (_wallLightVertices, _lastWallLightVertices) = (_lastWallLightVertices, _wallLightVertices);
@@ -611,6 +641,43 @@ internal sealed partial class DreamViewOverlay {
 
         for (var i = 0; i < _ambientLight.Length; i++)
             _ambientLight[i] = LightGrid.Ambient(_bouncedLight[i], _skyLight[i]);
+    }
+
+    /// <summary>
+    /// Finds which tiles of the lightmap there's enough light on to see them by, as the server does for view()
+    /// </summary>
+    private void FindTilesSeen() {
+        (_tilesSeen, _lastTilesSeen) = (_lastTilesSeen, _tilesSeen);
+        if (_tilesSeen.Length != _lightmapTiles.X * _lightmapTiles.Y)
+            _tilesSeen = new bool[_lightmapTiles.X * _lightmapTiles.Y];
+
+        for (var y = 0; y < _lightmapTiles.Y; y++) {
+            for (var x = 0; x < _lightmapTiles.X; x++) {
+                var tile = new Vector2i(x + LightMargin, y + LightMargin);
+
+                // A wall shows the light on the floor beside it
+                _tilesSeen[y * _lightmapTiles.X + x] = _lightWalls.IsOpaque(tile)
+                    ? IsFloorSeen(tile + new Vector2i(-1, 0)) || IsFloorSeen(tile + new Vector2i(1, 0)) ||
+                      IsFloorSeen(tile + new Vector2i(0, -1)) || IsFloorSeen(tile + new Vector2i(0, 1))
+                    : IsFloorSeen(tile);
+            }
+        }
+
+        _tileInfoDirty |= !_tilesSeen.AsSpan().SequenceEqual(_lastTilesSeen);
+        return;
+
+        bool IsFloorSeen(Vector2i tile) {
+            return !_lightWalls.IsOpaque(tile) && LightGrid.IsSeenBy(
+                _directLight[tile.Y * _lightWalls.Width + tile.X] + _lightWalls.SmoothedOnTile(_ambientLight, tile));
+        }
+    }
+
+    /// <summary>
+    /// Whether there's enough light on a tile to see it by
+    /// </summary>
+    /// <param name="index">The tile on the lightmap, which has the same tiles as <see cref="_tileInfo"/></param>
+    private bool IsSeenByLight(Vector2i index) {
+        return _lightmapActive && _tilesSeen[index.Y * _lightmapTiles.X + index.X];
     }
 
     /// <summary>

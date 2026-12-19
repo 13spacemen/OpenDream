@@ -144,7 +144,8 @@ internal sealed partial class DreamViewOverlay {
 
             // The camera is about in the middle of the turfs it sees, and sees all of them
             var eyePosition = new Vector2(lowestTile.X + highestTile.X, lowestTile.Y + highestTile.Y) / 2f;
-            UpdateLightmap(handle, gridUid, grid, lowestTile + _tileViewRange.Center, eyePosition, _visTurfLightTiles, seeTurfs: true);
+            UpdateTileLight(gridUid, grid, lowestTile + _tileViewRange.Center);
+            UpdateLightmap(handle, eyePosition, _visTurfLightTiles, seeTurfs: true);
             return;
         }
 
