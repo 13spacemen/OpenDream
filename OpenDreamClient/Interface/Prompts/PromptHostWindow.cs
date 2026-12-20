@@ -62,6 +62,7 @@ internal sealed partial class PromptHostWindow : OSWindow {
         _prompt = prompt;
         prompt.Host = this;
         Title = prompt.Title;
+        _mainWindowFocus.OpeningPrompt(this);
 
         if (ClydeWindow is { } window) {
             var size = MeasurePrompt(prompt);
@@ -81,9 +82,7 @@ internal sealed partial class PromptHostWindow : OSWindow {
     }
 
     public void HidePrompt() {
-        if (ClydeWindow is { } window)
-            _mainWindowFocus.Hide(window);
-
+        _mainWindowFocus.HidePrompt(this);
         RemovePrompt();
     }
 

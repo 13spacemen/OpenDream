@@ -111,6 +111,97 @@ public sealed class MainWindowFocusTests : ContentUnitTest {
     }
 
     /// <summary>
+    /// The player may be typing in the window below, and would type into the game's macros if that got the focus
+    /// </summary>
+    [TestCase("", true)]
+    [TestCase("stale loss", true)]
+    [TestCase("lost and got back", false)]
+    [TestCase("popup closed", false)]
+    [TestCase("popup without focus", false)]
+    [TestCase("main window", false)]
+    public void PromptOverPopupGoesBackToIt(string change, bool goesBack) {
+        var focus = IoCManager.Resolve<MainWindowFocus>();
+        var below = new Mock<IClydeWindow>();
+        var isVisible = true;
+        below.SetupGet(mock => mock.IsVisible).Returns(() => isVisible);
+        below.SetupGet(mock => mock.IsFocused).Returns(change != "popup without focus");
+
+        var clyde = new Mock<IClyde>();
+        clyde.SetupGet(mock => mock.AllWindows).Returns([below.Object]);
+        clyde.SetupGet(mock => mock.MainWindow).Returns(change == "main window" ? below.Object : new Mock<IClydeWindow>().Object);
+        var realClyde = IoCManager.Resolve<IClyde>();
+        SetField(typeof(MainWindowFocus), focus, "_clyde", clyde.Object);
+
+        try {
+            _isFocused = true;
+            var host = new PromptHostWindow(new Mock<IClydeWindow>().Object);
+            UseMockedWindow(host, "prompt");
+            var prompt = new TextPrompt("Title", "Message", "", false, null);
+            host.ShowPrompt(prompt);
+            _steps.Clear();
+
+            if (change == "stale loss")
+                SetFocused(false);
+            SetFocused(true);
+            if (change == "lost and got back") {
+                SetFocused(false);
+                SetFocused(true);
+            }
+
+            if (change == "popup closed")
+                isVisible = false;
+
+            prompt.Dismiss();
+            Assert.That(_steps, Is.EqualTo(goesBack ? new[] { "hide prompt" } : new[] { "show step", "hide prompt", "hide step" }));
+
+            void SetFocused(bool value) => ChangeFocus(host, value);
+        } finally {
+            SetField(typeof(MainWindowFocus), focus, "_clyde", realClyde);
+        }
+    }
+
+    [Test]
+    public void TypingGoesOnInThePromptBelow() {
+        var focus = IoCManager.Resolve<MainWindowFocus>();
+        var uiManager = IoCManager.Resolve<IUserInterfaceManager>();
+        var realClyde = IoCManager.Resolve<IClyde>();
+        var clyde = new Mock<IClyde>();
+        clyde.SetupGet(mock => mock.AllWindows).Returns([]);
+        clyde.SetupGet(mock => mock.MainWindow).Returns(new Mock<IClydeWindow>().Object);
+        SetField(typeof(MainWindowFocus), focus, "_clyde", clyde.Object);
+
+        try {
+            _isFocused = true;
+            var (_, firstHost) = Open("first");
+            var typing = uiManager.KeyboardFocused;
+            Assert.That(typing?.Root?.Window, Is.EqualTo(firstHost.ClydeWindow));
+
+            clyde.SetupGet(mock => mock.AllWindows).Returns([firstHost.ClydeWindow!]);
+            var (second, secondHost) = Open("second");
+            ChangeFocus(secondHost, true);
+            Assert.That(uiManager.KeyboardFocused?.Root?.Window, Is.EqualTo(secondHost.ClydeWindow));
+
+            second.Dismiss();
+            Assert.That(uiManager.KeyboardFocused, Is.EqualTo(typing));
+        } finally {
+            SetField(typeof(MainWindowFocus), focus, "_clyde", realClyde);
+            uiManager.ReleaseKeyboardFocus();
+        }
+
+        (PromptWindow, PromptHostWindow) Open(string name) {
+            var host = new PromptHostWindow(new Mock<IClydeWindow>().Object);
+            UseMockedWindow(host, name);
+            var prompt = new TextPrompt("Title", "Message", "", false, null);
+            host.ShowPrompt(prompt);
+            return (prompt, host);
+        }
+    }
+
+    private static void ChangeFocus(OSWindow window, bool focused) => typeof(MainWindowFocus)
+        .GetMethod("OnWindowFocused", BindingFlags.Instance | BindingFlags.NonPublic)!
+        .Invoke(IoCManager.Resolve<MainWindowFocus>(), [new WindowFocusedEventArgs(focused, window.ClydeWindow!)]);
+
+    /// <summary>
     /// The player is in another program, or in another of the game's windows, and stays there
     /// </summary>
     [Test]
