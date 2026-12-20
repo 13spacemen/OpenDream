@@ -8,6 +8,8 @@ using Robust.Shared.Console;
 using Robust.Shared.Prototypes;
 using OpenDreamShared.Rendering;
 using OpenDreamClient.Rendering.Particles;
+using OpenDreamClient.Rendering.View3D;
+using OpenDreamClient.Resources;
 using Robust.Client.GameObjects;
 using Robust.Shared.Map.Components;
 using Robust.Shared.Profiling;
@@ -15,6 +17,7 @@ using Matrix3x2 = System.Numerics.Matrix3x2;
 using Robust.Client.ResourceManagement;
 using Robust.Shared.Configuration;
 using Robust.Shared.Enums;
+using Robust.Shared.Timing;
 
 namespace OpenDreamClient.Rendering;
 
@@ -51,6 +54,8 @@ internal sealed partial class DreamViewOverlay : Overlay {
     [Dependency] private ProfManager _prof = default!;
     [Dependency] private IResourceCache _resourceCache = default!;
     [Dependency] private IConfigurationManager _configurationManager = default!;
+    [Dependency] private IDreamResourceManager _dreamResources = default!;
+    [Dependency] private IGameTiming _gameTiming = default!;
 
     private readonly ConfigurationMultiSubscriptionBuilder _cvars;
 
@@ -153,7 +158,6 @@ internal sealed partial class DreamViewOverlay : Overlay {
         _sawmill.Debug("Loading shaders...");
         BlockColorInstance = _protoManager.Index<ShaderPrototype>(OdShaderId.BlockColor).InstanceUnique();
         ColorInstance = _protoManager.Index<ShaderPrototype>(OdShaderId.Color).InstanceUnique();
-        _silhouetteInstance = _protoManager.Index<ShaderPrototype>(OdShaderId.Silhouette).InstanceUnique();
         _blendModeInstances = new(6) {
             {BlendMode.Default, _protoManager.Index<ShaderPrototype>(OdShaderId.BlendOverlay).InstanceUnique()}, //BLEND_DEFAULT (Same as BLEND_OVERLAY when there's no parent)
             {BlendMode.Overlay, _protoManager.Index<ShaderPrototype>(OdShaderId.BlendOverlay).InstanceUnique()}, //BLEND_OVERLAY
@@ -182,7 +186,8 @@ internal sealed partial class DreamViewOverlay : Overlay {
         InitPlaneColors();
         InitShadows();
         InitLights();
-        InitView3D();
+        View3D = new(this, _cvars, _configurationManager, _dreamResources, _gameTiming, _clyde, _textureMasks,
+            _protoManager.Index<ShaderPrototype>(OdShaderId.Silhouette).InstanceUnique(), () => DirtyTileVisibility());
 
         _mapTextTextures = new(new MapTextRenderer(_resourceCache, _configurationManager), _renderTargetPool, _protoManager);
     }
@@ -252,14 +257,12 @@ internal sealed partial class DreamViewOverlay : Overlay {
         _clickMapFilled = false;
         _drawnLayers = null;
         _rentedLayersUsed = 0;
-        SetupView3D(worldAABB, eyeTile.GridIndices, eye);
-
-        // The planes are drawn this many pixels per icon pixel, see DreamViewOverlay.View3D.cs
-        ViewScale = View3DActive && _view3DFullResolution ? Math.Max(1, (int)MathF.Round(args.Viewport.RenderScale.X)) : 1;
+        BeginView3D(worldAABB, eyeTile.GridIndices, eye);
+        ViewScale = View3D.WantsFullResolution ? Math.Max(1, (int)MathF.Round(args.Viewport.RenderScale.X)) : 1;
         var targetSize = viewportSize * ViewScale;
 
         // Where map atoms are looked for. The 3D camera sees further than the 2D view.
-        var lookupAABB = View3DActive
+        var lookupAABB = View3D.IsActive
             ? Box2.CenteredAround(eyeCoords.Position, new Vector2(_tileViewRange.Width + 2, _tileViewRange.Height + 2))
             : worldAABB.Scale(1.2f);
 
@@ -278,19 +281,13 @@ internal sealed partial class DreamViewOverlay : Overlay {
 
         // Line-of-sight shadows per pixel, which isn't BYOND behaviour (opendream.pixel_shadows)
         var pixelShadows = _pixelShadowsEnabled && (sight & SightFlags.Blind) == 0;
-        _shadowMaskActive = pixelShadows && !View3DActive;
-        _sight3DActive = pixelShadows && View3DActive;
-        _sight3DSeesTurfs = (sight & SightFlags.SeeTurfs) != 0;
+        _shadowMaskActive = pixelShadows && !View3D.IsActive;
         _shadowIgnoreLight = mobSight == null;
-        if (pixelShadows) {
-            // Turfs are drawn with their bottom-left corner here, see CollectVisibleSprites()
-            var eyeTileCorner = _mapSystem.GridTileToWorld(gridUid, grid, eyeTile.GridIndices).Position - Vector2.One;
 
-            if (View3DActive)
-                UpdateSight3D(tiles, eyeTileCorner, eyeCoords.Position);
-            else
-                DrawShadowMask(worldHandle, viewportSize, args.Viewport.Size, tiles, eyeTileCorner, eyeCoords.Position, worldAABB);
-        }
+        if (_shadowMaskActive)
+            DrawShadowMask(worldHandle, viewportSize, args.Viewport.Size, tiles, EyeTileCorner(_lastView), eyeCoords.Position, worldAABB);
+        else if (View3D.IsActive)
+            View3D.Sight.Update(pixelShadows, (sight & SightFlags.SeeTurfs) != 0, tiles, EyeTileCorner(_lastView), eyeCoords.Position);
 
         UpdateLightmap(worldHandle, eyeCoords.Position, tiles, (sight & SightFlags.SeeTurfs) != 0);
 
@@ -693,7 +690,7 @@ internal sealed partial class DreamViewOverlay : Overlay {
 
         //KEEP_TOGETHER groups
         if (iconMetaData.KeepTogetherGroup?.Count > 0) {
-            FlushView3D(handle); // The group is drawn onto a render target of its own first
+            View3D.Flush(); // The group is drawn onto a render target of its own first
 
             var margin = GetKeepTogetherMargin(iconMetaData);
             iconMetaData.TextureOverride = ProcessKeepTogether(handle, iconMetaData, margin, out var layers);
@@ -738,14 +735,16 @@ internal sealed partial class DreamViewOverlay : Overlay {
 
         if (iconMetaData.Particles is not null) {
             _drawnLayers?.SetUnknown();
-            FlushView3D(handle);
+            View3D.Flush();
             handle.UseShader(GetSpriteShader(iconMetaData));
 
             var particlesMatrix = CalculateDrawingMatrix(iconMetaData.TransformToApply, pixelPosition, iconMetaData.Particles.RenderSize, renderTargetSize);
-            if (project3D && View3DActive && iconMetaData.Kind3D != View3DKind.None)
-                particlesMatrix *= UprightTransform(iconMetaData, renderTargetSize);
+            if (project3D && View3D.IsActive)
+                particlesMatrix = View3D.MoveCard(particlesMatrix, iconMetaData, renderTargetSize);
+            if (_drawScale != 1)
+                particlesMatrix *= Matrix3x2.CreateScale(_drawScale);
 
-            iconMetaData.Particles.Draw(handle, ScaleToTarget(particlesMatrix));
+            iconMetaData.Particles.Draw(handle, particlesMatrix);
         }
     }
 
@@ -806,16 +805,14 @@ internal sealed partial class DreamViewOverlay : Overlay {
 
         LinkPassMouse(_spriteContainer, _renderSourceSprites);
 
-        if (View3DActive)
-            PrepareWorld3DPlane(viewportSize);
+        if (View3D.IsActive)
+            View3D.World.Prepare(viewportSize);
 
         //all sprites with render targets get handled first - these are ordered by sprites.Sort(), so we can just iterate normally
         foreach (var sprite in _spriteContainer) {
-            // What stands up in the 3D view goes on the 3D world plane, so it can cover what's behind it on other planes
-            if (string.IsNullOrEmpty(sprite.RenderTarget) && !sprite.IsPlaneMaster && OnWorld3DPlane(sprite)) {
-                _world3DPlane!.Sprites.Add(sprite);
+            // What stands up in the 3D view goes on a plane of its own, so it can cover what's behind it on other planes
+            if (string.IsNullOrEmpty(sprite.RenderTarget) && !sprite.IsPlaneMaster && View3D.IsActive && View3D.World.TryAdd(sprite))
                 continue;
-            }
 
             var plane = GetPlane(sprite.Plane, viewportSize);
 
@@ -858,8 +855,8 @@ internal sealed partial class DreamViewOverlay : Overlay {
             }
         }
 
-        if (View3DActive)
-            SortWorld3DPlane();
+        if (View3D.IsActive)
+            View3D.World.Sort();
     }
 
     /// <summary>
@@ -895,17 +892,8 @@ internal sealed partial class DreamViewOverlay : Overlay {
     private void DrawPlanes(DrawingHandleWorld handle, Box2 worldAABB, IRenderTexture target, bool skipShadowMasked = false) {
         using (var _ = _prof.Group("draw planes map")) {
             handle.RenderInRenderTarget(target, () => {
-                var world3DDrawn = !View3DActive;
-
-                foreach (int planeIndex in Planes.Keys.Order()) {
-                    if (!world3DDrawn && planeIndex >= _world3DInsertBefore) {
-                        DrawWorld3DPlane(handle, worldAABB, target, skipShadowMasked);
-                        world3DDrawn = true;
-                    }
-
-                    var plane = Planes[planeIndex];
-
-                    if (plane.BlendsWithScene) {
+                foreach (var plane in PlanesInOrder()) {
+                    if (plane != View3D.World.Plane && plane.BlendsWithScene) {
                         plane.DrawOntoScene(this, handle, worldAABB, target, skipShadowMasked);
                         continue;
                     }
@@ -923,9 +911,6 @@ internal sealed partial class DreamViewOverlay : Overlay {
                         DrawPlaneTexture(handle, plane.RenderTarget.Texture, target.Size);
                     }
                 }
-
-                if (!world3DDrawn)
-                    DrawWorld3DPlane(handle, worldAABB, target, skipShadowMasked);
             }, new Color());
         }
     }
@@ -957,8 +942,8 @@ internal sealed partial class DreamViewOverlay : Overlay {
     /// </summary>
     private void CollectVisibleSprites(ViewAlgorithm.Tile?[,] tiles, EntityUid gridUid, MapGridComponent grid, EntityUid eye, TileRef eyeTile, EntityUid? mob, sbyte seeVis, SightFlags sight, Box2 worldAABB, Box2 lookupAABB) {
         _spriteContainer.Clear();
-        if (View3DActive)
-            FindView3DLightingPlane(eye);
+        if (View3D.IsActive)
+            View3D.BeginCollecting((gridUid, grid), tiles, FindLightingPlane(eye));
 
         // This exists purely because the tiebreaker var needs to exist somewhere
         // It's set to 0 again before every unique call to ProcessIconComponents
@@ -989,7 +974,8 @@ internal sealed partial class DreamViewOverlay : Overlay {
             if (!seeTurfs)
                 MarkShadowMasked(firstSprite);
 
-            Classify3D(firstSprite, worldPos.Position - Vector2.One, tilePos, isTurf: true, opaque: turfIcon.Appearance?.Opacity ?? false);
+            if (View3D.IsActive)
+                View3D.Classify(firstSprite, worldPos.Position - Vector2.One, tilePos, isTurf: true, opaque: turfIcon.Appearance?.Opacity ?? false);
         }
 
         // Visible entities
@@ -1003,7 +989,7 @@ internal sealed partial class DreamViewOverlay : Overlay {
                     continue;
 
                 var transform = _xformQuery.GetComponent(entity);
-                if (!_spriteSystem.IsVisible(sprite, transform, seeVis, View3DActive ? lookupAABB : worldAABB))
+                if (!_spriteSystem.IsVisible(sprite, transform, seeVis, View3D.IsActive ? lookupAABB : worldAABB))
                     continue;
 
                 var worldPos = _transformSystem.GetWorldPosition(transform);
@@ -1025,8 +1011,9 @@ internal sealed partial class DreamViewOverlay : Overlay {
                     MarkShadowMasked(firstSprite);
 
                 ShowLightmap(firstSprite, entityTile);
-                Classify3D(firstSprite, worldPos - new Vector2(0.5f), entityTile, isTurf: false, opaque: sprite.Icon.Appearance?.Opacity ?? false,
-                    outOfSight: !tileDrawn);
+                if (View3D.IsActive)
+                    View3D.Classify(firstSprite, worldPos - new Vector2(0.5f), entityTile, isTurf: false,
+                        opaque: sprite.Icon.Appearance?.Opacity ?? false, outOfSight: !tileDrawn);
             }
         }
 
@@ -1056,8 +1043,8 @@ internal sealed partial class DreamViewOverlay : Overlay {
             }
         }
 
-        CollectView3DFog(tiles, gridUid, grid, eyeTile, seesAll: seeTurfs || blind);
-        Resolve3D();
+        if (View3D.IsActive)
+            View3D.Arrange(EyeTileCorner(_lastView!), seesAll: seeTurfs || blind);
 
         using (_prof.Group("sort sprites")) {
             _spriteContainer.Sort();
@@ -1188,7 +1175,7 @@ internal sealed partial class DreamViewOverlay : Overlay {
         float ktParentAlpha = iconMetaData.AlphaToApply;
         var ktParentColorMatrix = iconMetaData.ColorMatrixToApply;
         BlendMode ktParentBlendMode = iconMetaData.BlendMode;
-        var ktParentKind3D = iconMetaData.Kind3D;
+        var ktParentKind = iconMetaData.View3D.Kind;
 
         // The group is drawn at one pixel per icon pixel, whatever it's drawn onto afterwards
         var drawScale = _drawScale;
@@ -1211,7 +1198,7 @@ internal sealed partial class DreamViewOverlay : Overlay {
         iconMetaData.ColorMatrixToApply = ColorMatrix.Identity;
         iconMetaData.WithoutFilters = true;
         iconMetaData.BlendMode = BlendMode.Default;
-        iconMetaData.Kind3D = View3DKind.None; // The group's in the 3D view as a whole. In the group, it's sorted as in 2D.
+        iconMetaData.View3D.Kind = View3DKind.None; // The group's in the 3D view as a whole. In the group, it's sorted as in 2D.
 
         List<RendererMetaData> ktItems = new List<RendererMetaData>(iconMetaData.KeepTogetherGroup!.Count + 1) {
             iconMetaData
@@ -1243,7 +1230,7 @@ internal sealed partial class DreamViewOverlay : Overlay {
         iconMetaData.ColorMatrixToApply = ktParentColorMatrix;
         iconMetaData.WithoutFilters = false;
         iconMetaData.BlendMode = ktParentBlendMode;
-        iconMetaData.Kind3D = ktParentKind3D;
+        iconMetaData.View3D.Kind = ktParentKind;
         _drawScale = drawScale;
         DrawingLight = drawingLight;
         _groupKeepsColors = outerGroupKeepsColors;

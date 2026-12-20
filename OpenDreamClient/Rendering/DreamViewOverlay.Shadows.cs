@@ -20,7 +20,7 @@ namespace OpenDreamClient.Rendering;
 /// Opaque tiles (walls, closed doors) still follow BYOND's view: shown whole or not at all. Darkness (luminosity and
 /// see_in_dark) stays per tile too.
 ///
-/// The 3D view does it another way, see DreamViewOverlay.View3D.Sight.cs.
+/// The 3D view does it another way, see View3DSight.
 /// </remarks>
 internal sealed partial class DreamViewOverlay {
     /// <summary>
@@ -93,8 +93,8 @@ internal sealed partial class DreamViewOverlay {
     /// With them it's also any clear tile that isn't dark, and the mask hides what's out of sight.
     /// </summary>
     private bool IsTileDrawn(ViewAlgorithm.Tile tile) {
-        if (_sight3DActive && !tile.Opaque) // None of it is drawn if all of it would be covered
-            return _sightLines[new(tile.DeltaX, tile.DeltaY)] != SightLines.Sight.Hidden && IsTileLit(tile);
+        if (View3D.Sight.IsActive && !tile.Opaque) // None of it is drawn if all of it would be covered
+            return View3D.Sight.SeesSomeOf(tile) && IsTileLit(tile);
 
         if (tile.IsVisible)
             return true;
@@ -114,7 +114,7 @@ internal sealed partial class DreamViewOverlay {
     /// shadow
     /// </summary>
     private void MarkShadowMasked(int firstSprite) {
-        if (!_shadowMaskActive && !_sight3DActive)
+        if (!_shadowMaskActive && !View3D.Sight.IsActive)
             return;
 
         for (int i = firstSprite; i < _spriteContainer.Count; i++)

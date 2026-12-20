@@ -5,6 +5,7 @@ using OpenDreamClient.Rendering;
 using OpenDreamShared;
 using OpenDreamShared.Dream;
 using OpenDreamShared.Rendering;
+using OpenDreamClient.Rendering.View3D;
 using Robust.Client.GameObjects;
 using Robust.Client.Graphics;
 using Robust.Client.Player;
