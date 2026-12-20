@@ -199,7 +199,8 @@ public sealed partial class AtomManager {
                 appearance.Desc = desc;
                 break;
             case "icon":
-                if (_resourceManager.TryLoadIcon(value, out var icon)) {
+                // Text isn't an icon in BYOND, even if it's the path of one
+                if (value.Type != DreamValue.DreamValueType.String && _resourceManager.TryLoadIcon(value, out var icon)) {
                     appearance.Icon = icon.Id;
                 } else {
                     appearance.Icon = null;
@@ -649,6 +650,14 @@ public sealed partial class AtomManager {
 
         if (value.TryGetValueAsDreamObject<DreamObjectAtom>(out var copyFromAtom)) {
             appearance = MustGetAppearance(copyFromAtom).ToMutable();
+            return true;
+        }
+
+        // Text is an icon state in BYOND, even if it's the path of an icon
+        if (value.TryGetValueAsString(out var iconState)) {
+            appearance = MutableAppearance.Get();
+            appearance.IconState = iconState;
+
             return true;
         }
 
