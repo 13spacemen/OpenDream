@@ -112,6 +112,7 @@ internal sealed partial class DreamViewOverlay {
             if (!_spriteSystem.IsVisible(sprite, null, seeVis, null))
                 continue;
 
+            var flick = _appearanceSystem.GetMovableFlick(uid);
             Vector2i dmiIconSize = sprite.Icon.DMI?.IconSize ?? new(IconSize, IconSize);
             Vector2 position = location.GetViewPosition(viewOffset, viewRange, IconSize, dmiIconSize);
             Vector2 iconSize = sprite.Icon.DMI == null ? Vector2.Zero : sprite.Icon.DMI.IconSize / (float)IconSize;
@@ -119,7 +120,7 @@ internal sealed partial class DreamViewOverlay {
             for (int x = 0; x < repeat.X; x++) {
                 for (int y = 0; y < repeat.Y; y++) {
                     int tValue = 0;
-                    ProcessIconComponents(sprite.Icon, position + iconSize * new Vector2(x, y), uid, true, false, ref tValue, _spriteContainer, seeVis);
+                    ProcessIconComponents(sprite.Icon, position + iconSize * new Vector2(x, y), uid, true, false, ref tValue, _spriteContainer, seeVis, flick: flick);
                 }
             }
         }
