@@ -929,6 +929,7 @@ internal sealed partial class DreamViewOverlay : Overlay {
         using (_prof.Group("draw planes mouse map")) {
             _mouseMapRenderTarget ??= _clyde.CreateRenderTarget(size, new(RenderTargetColorFormat.Rgba8Srgb), name: "MouseMap");
             _clickMap.Clear();
+            FindsHiddenFromMouse = false;
             handle.RenderInRenderTarget(_mouseMapRenderTarget, () => DrawClickable(handle, size, worldAABB), new Color());
         }
     }

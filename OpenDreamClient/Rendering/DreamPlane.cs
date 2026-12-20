@@ -120,14 +120,15 @@ internal sealed class DreamPlane(IRenderTexture mainRenderTarget) : IDisposable 
         overlay.BeginMouseMap3D(handle, renderTargetSize, this);
 
         foreach (var sprite in Sprites) {
-            if (sprite.MouseOpacity == MouseOpacity.Transparent || sprite.ClickTarget is null or { MouseOpacity: MouseOpacity.Transparent })
+            var letsMouseThrough = overlay.FindsHiddenFromMouse && sprite.IsHiddenFromMouse;
+            if (!letsMouseThrough && (sprite.MouseOpacity == MouseOpacity.Transparent || sprite.ClickTarget is null or { MouseOpacity: MouseOpacity.Transparent }))
                 continue;
 
-            if (sprite.ClickSize is not { } textureSize)
+            if ((letsMouseThrough ? sprite.OpaqueClickSize : sprite.ClickSize) is not { } textureSize)
                 continue;
 
             // For mouse_opacity = 2, discard transparency but keep the size.
-            var texture = sprite.MouseOpacity == MouseOpacity.Opaque ? Texture.White : sprite.DrawnTexture!;
+            var texture = letsMouseThrough || sprite.MouseOpacity == MouseOpacity.Opaque ? Texture.White : sprite.DrawnTexture!;
 
             var posOffset = -worldAABB.BottomLeft + sprite.RenderPosOffset;
 
@@ -136,7 +137,7 @@ internal sealed class DreamPlane(IRenderTexture mainRenderTarget) : IDisposable 
             overlay.DrawFogBehind(handle, renderTargetSize, sprite);
             overlay.DrawSpriteQuad(handle, texture, textureSize,
                 DreamViewOverlay.CalculateDrawingMatrix(sprite.TransformToApply, pos, textureSize, renderTargetSize),
-                overlay.GetClickColor(sprite), sprite, renderTargetSize, overlay.GetMouseMapShader(sprite), project3D: true);
+                overlay.GetClickColor(sprite, letsMouseThrough), sprite, renderTargetSize, overlay.GetMouseMapShader(sprite), project3D: true);
         }
 
         overlay.EndGround3D(handle, renderTargetSize);

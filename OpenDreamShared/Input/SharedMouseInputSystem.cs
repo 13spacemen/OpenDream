@@ -30,17 +30,22 @@ public class SharedMouseInputSystem : EntitySystem {
     /// </summary>
     /// <param name="atom">What's under it, if anything</param>
     /// <param name="controlId">The map control it's over, as in "mapwindow.map". Null if it left the control.</param>
-    /// <param name="behind">What's behind the atom there, for when the server has hidden or deleted the atom by now</param>
+    /// <param name="stack">
+    /// What's there from front to back: the atom, what's behind it, and the screen objects that let the mouse through. The
+    /// server takes the first that catches the mouse by now. Null if there's only the atom.
+    /// </param>
     [Serializable, NetSerializable]
-    public struct MouseOver(ClientObjectReference? atom, string? controlId, ClickParams clickParams, AtomBehind? behind = null) {
+    public struct MouseOver(ClientObjectReference? atom, string? controlId, ClickParams clickParams, AtomAtMouse[]? stack = null) {
         public ClientObjectReference? Atom { get; } = atom;
         public string? ControlId { get; } = controlId;
         public ClickParams Params { get; } = clickParams;
-        public AtomBehind? Behind { get; } = behind;
+        public AtomAtMouse[]? Stack { get; } = stack;
     }
 
+    /// <param name="letsMouseThrough">Whether it has mouse_opacity = 0, as far as the client knows</param>
     [Serializable, NetSerializable]
-    public struct AtomBehind(ClientObjectReference atom, int iconX, int iconY) {
+    public struct AtomAtMouse(ClientObjectReference atom, int iconX, int iconY, bool letsMouseThrough) {
+        public bool LetsMouseThrough { get; } = letsMouseThrough;
         public ClientObjectReference Atom { get; } = atom;
         public int IconX { get; } = iconX;
         public int IconY { get; } = iconY;

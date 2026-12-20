@@ -130,12 +130,32 @@ internal sealed partial class MouseInputSystem : SharedMouseInputSystem {
     private MouseOver GetMouseOver(MousePosition mouse, AtomUnderMouse? underMouse, bool right, bool middle) {
         var clickParams = CreateClickParams(mouse, underMouse?.IconPosition ?? Vector2i.Zero, right, middle);
 
-        // The server may have hidden or deleted a movable already. Turfs stay.
-        AtomBehind? behind = null;
-        if (underMouse?.Atom is { Type: ClientObjectReference.RefType.Entity } over && GetAtomUnderMouse(mouse, over) is { } found)
-            behind = new AtomBehind(found.Atom, found.IconPosition.X, found.IconPosition.Y);
+        return new(underMouse?.Atom, mouse.ControlId, clickParams, GetStackUnderMouse(mouse));
+    }
 
-        return new(underMouse?.Atom, mouse.ControlId, clickParams, behind);
+    /// <summary>
+    /// What's under the mouse, for the server to take what is by now (<see cref="SharedMouseInputSystem.MouseOver"/>)
+    /// </summary>
+    private AtomAtMouse[]? GetStackUnderMouse(MousePosition mouse) {
+        if (!IsInView(mouse))
+            return null;
+
+        _dreamViewOverlay ??= _overlayManager.GetOverlay<DreamViewOverlay>();
+        var sprites = _dreamViewOverlay.FindSpriteStackAt(mouse.View);
+        if (sprites.Count == 0 || sprites is [{ LetsMouseThrough: false }])
+            return null;
+
+        var stack = new List<AtomAtMouse>(sprites.Count);
+        foreach (var (sprite, letsMouseThrough) in sprites) {
+            if (GetAtom(sprite, mouse.Map) is { } found)
+                stack.Add(new(found.Atom, found.IconPosition.X, found.IconPosition.Y, letsMouseThrough));
+        }
+
+        return stack.ToArray();
+    }
+
+    private static bool IsInView(MousePosition mouse) {
+        return mouse.View.X >= 0 && mouse.View.Y >= 0 && mouse.View.X < mouse.ViewSize.X && mouse.View.Y < mouse.ViewSize.Y;
     }
 
     public void HandleStatClick(string atomRef, bool isRight, bool isMiddle) {
@@ -197,20 +217,25 @@ internal sealed partial class MouseInputSystem : SharedMouseInputSystem {
         return GetAtomUnderMouse(GetMousePosition(viewport, relativePos, globalPos, null));
     }
 
-    /// <param name="mouse">Where the mouse is</param>
-    /// <param name="ignored">Finds what's behind this movable</param>
-    internal AtomUnderMouse? GetAtomUnderMouse(MousePosition mouse, ClientObjectReference? ignored = null) {
+    internal AtomUnderMouse? GetAtomUnderMouse(MousePosition mouse) {
         _dreamViewOverlay ??= _overlayManager.GetOverlay<DreamViewOverlay>();
-        if (mouse.View.X < 0 || mouse.View.Y < 0 || mouse.View.X >= mouse.ViewSize.X || mouse.View.Y >= mouse.ViewSize.Y)
+        if (!IsInView(mouse))
             return null;
 
-        var mapCoords = mouse.Map;
-        var underMouse = _dreamViewOverlay.FindSpriteAt(mouse.View, _entityManager.GetEntity(ignored?.Entity));
+        return GetAtom(_dreamViewOverlay.FindSpriteAt(mouse.View), mouse.Map);
+    }
+
+    /// <summary>
+    /// The atom that clicks on a sprite go to
+    /// </summary>
+    /// <param name="underMouse">The sprite under the mouse</param>
+    /// <param name="mapCoords">Where the mouse is on the map, as the 2D view shows it</param>
+    private AtomUnderMouse? GetAtom(RendererMetaData? underMouse, MapCoordinates mapCoords) {
         if (underMouse?.ClickTarget is not { } clicked)
             return null;
 
         // In the 3D view (opendream.view3d) the point under the mouse isn't where it is on the 2D map
-        var pointOnSprite = _dreamViewOverlay.View3DUnproject(underMouse, mapCoords.Position);
+        var pointOnSprite = _dreamViewOverlay!.View3DUnproject(underMouse, mapCoords.Position);
 
         if (clicked.ClickUid == EntityUid.Invalid) { // A turf
             var turfCoords = mapCoords;

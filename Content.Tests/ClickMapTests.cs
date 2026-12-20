@@ -49,8 +49,31 @@ public sealed class ClickMapTests {
         AddQuad(Vector2.Zero, null, _map.AddSprite(new RendererMetaData { ClickUid = atom })); // Such as its overlay
 
         Assert.That(Find(1, 1)?.ClickUid, Is.EqualTo(atom));
-        Assert.That(_map.Find(Vector2i.One, false, _masks, atom), Is.SameAs(back));
-        Assert.That(_map.Find(Vector2i.One, false, _masks, new EntityUid(6))?.ClickUid, Is.EqualTo(atom));
+        Assert.That(FindStack().Select(found => found.Sprite.ClickUid), Is.EqualTo(new[] { atom, back.ClickUid }));
+    }
+
+    [Test]
+    public void FindsWhatLetsTheMouseThrough() {
+        RendererMetaData Add(int uid, bool letsMouseThrough) {
+            var sprite = new RendererMetaData { ClickUid = new EntityUid(uid) };
+            AddQuad(Vector2.Zero, null, _map.AddSprite(sprite, letsMouseThrough));
+            return sprite;
+        }
+
+        Add(1, false); // Two that can be clicked are in front of it
+        var back = Add(2, false);
+        var between = Add(3, true);
+        var front = Add(4, false);
+        var first = Add(5, true);
+
+        Assert.That(Find(1, 1), Is.SameAs(front));
+        Assert.That(FindStack(), Is.EqualTo(new[] { (first, true), (front, false), (between, true), (back, false) }));
+    }
+
+    private List<(RendererMetaData Sprite, bool LetsMouseThrough)> FindStack() {
+        var stack = new List<(RendererMetaData, bool)>();
+        _map.FindStack(Vector2i.One, false, _masks, stack);
+        return stack;
     }
 
     [Test]
@@ -143,7 +166,7 @@ public sealed class ClickMapTests {
     [Test]
     public void ColorsStandForSprites() {
         var sprites = Enumerable.Range(0, 70000).Select(_ => new RendererMetaData()).ToArray();
-        var colors = sprites.Select(_map.AddSprite).ToArray();
+        var colors = sprites.Select(sprite => _map.AddSprite(sprite)).ToArray();
 
         Assert.That(colors.Distinct().Count(), Is.EqualTo(sprites.Length));
         Assert.That(colors, Has.None.EqualTo(Color.Black));
