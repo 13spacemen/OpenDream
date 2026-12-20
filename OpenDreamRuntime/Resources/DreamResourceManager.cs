@@ -4,6 +4,7 @@ using System.Linq;
 using System.Security.Cryptography;
 using System.Text;
 using OpenDreamRuntime.Objects.Types;
+using OpenDreamShared.Dream;
 using OpenDreamShared.Network.Messages;
 using OpenDreamShared.Resources;
 using Robust.Server.ServerStatus;
@@ -36,6 +37,7 @@ public sealed partial class DreamResourceManager {
     private readonly Dictionary<string, int> _resourcePathToId = new();
     private readonly Dictionary<string, DreamResource> _fileCopies = new(); // The latest fcopy_rsc() copy of each file
     private readonly Dictionary<string, IconResource> _md5ToGeneratedIcon = new();
+    private readonly Dictionary<(string Name, string Hash), DreamResource> _uploads = new();
     private readonly List<string> _queuedResourceLoads = new();
 
     private ISawmill _sawmill = default!;
@@ -225,6 +227,47 @@ public sealed partial class DreamResourceManager {
         _aczProvider.AddResource(resourceId, data);
         _fileCopies[resourcePath] = copy;
         return copy;
+    }
+
+    /// <summary>
+    /// Create a resource from a file that a player uploaded
+    /// </summary>
+    /// <param name="name">The file's name, without a path</param>
+    /// <param name="data">What's in the file</param>
+    /// <param name="mustBeUsable">Whether an image that can't be read is refused, rather than being a file like any other</param>
+    public DreamResource? CreateUploadedResource(string name, byte[] data, bool mustBeUsable) {
+        var key = (name, Convert.ToHexString(SHA256.HashData(data)));
+        if (_uploads.TryGetValue(key, out var resource)) // The same sound played again, for example
+            return resource;
+
+        int resourceId = _resourceCache.Count;
+        if (FileUpload.IsOfType(name, DreamValueType.Icon)) {
+            var icon = new IconResource(resourceId, data, name);
+
+            if (IsUsableIcon(icon, data))
+                resource = icon;
+            else if (mustBeUsable)
+                return null;
+        }
+
+        resource ??= DreamResource.CopyOf(resourceId, data, name);
+        resource.IsUpload = true;
+        _resourceCache.Add(resource);
+        _uploads.Add(key, resource);
+        _aczProvider.AddResource(resourceId, resource.ClientData!);
+        return resource;
+    }
+
+    private bool IsUsableIcon(IconResource icon, byte[] data) {
+        const long maxPixels = 8192 * 8192; // A small file can hold a huge image
+
+        try {
+            var info = Image.Identify(data);
+            return (long)info.Width * info.Height * Math.Max(1, info.FrameMetadataCollection.Count) <= maxPixels && icon.DMI != null;
+        } catch (Exception e) {
+            _sawmill.Info($"\"{icon.ResourcePath}\" isn't a usable icon: {e.Message}");
+            return false;
+        }
     }
 
     /// <summary>

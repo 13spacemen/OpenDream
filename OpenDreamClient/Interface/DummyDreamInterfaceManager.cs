@@ -1,3 +1,4 @@
+using System.Threading.Tasks;
 using OpenDreamClient.Interface.Controls;
 using OpenDreamShared.Dream;
 using OpenDreamShared.Network.Messages;
@@ -27,6 +28,7 @@ public sealed partial class DummyDreamInterfaceManager : IDreamInterfaceManager 
     public void Initialize() {
         _netManager.RegisterNetMessage<MsgLoadInterface>(_ => _netManager.ClientSendMessage(new MsgAckLoadInterface()));
         _netManager.RegisterNetMessage<MsgPrompt>(prompt => PromptReceived?.Invoke(prompt));
+        _netManager.RegisterNetMessage<MsgPromptResponse>();
     }
 
     public void FrameUpdate(FrameEventArgs frameEventArgs) {
@@ -71,6 +73,13 @@ public sealed partial class DummyDreamInterfaceManager : IDreamInterfaceManager 
     public void PromptVerbArgument(DreamValueType types, string title, string message, string[]? choices, Action<DreamValueType, object?> onClose) {
         VerbArgumentPrompted?.Invoke(types, message, choices, onClose);
     }
+
+    public Task<(string Name, byte[] Data)?> PickFile(DreamValueType types) {
+        return Task.FromResult(PickedFile);
+    }
+
+    /// <summary>The file that tests pick when asked for one, or null to cancel</summary>
+    public (string Name, byte[] Data)? PickedFile { get; set; }
 
     public void ShowCommandProblem(string problem, string? usage, bool inStatusBar) {
         CommandProblems.Add(problem);

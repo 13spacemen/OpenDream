@@ -2994,8 +2994,11 @@ namespace OpenDreamRuntime.Procs {
                     return first.MustGetValueAsProc() == second.MustGetValueAsProc();
                 case DreamValue.DreamValueType.DreamResource: {
                     DreamResource firstValue = first.MustGetValueAsDreamResource();
+                    DreamResource secondValue = second.MustGetValueAsDreamResource();
+                    if (firstValue.IsUpload || secondValue.IsUpload)
+                        return firstValue == secondValue;
 
-                    return firstValue.ResourcePath == second.MustGetValueAsDreamResource().ResourcePath;
+                    return firstValue.ResourcePath == secondValue.ResourcePath;
                 }
                 case DreamValue.DreamValueType.Appearance: {
                     MutableAppearance firstValue = first.MustGetValueAsAppearance();

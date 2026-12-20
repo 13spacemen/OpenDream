@@ -123,8 +123,11 @@ public class VerbSystem : EntitySystem {
     /// An argument that the player picked from the verb's list, or typed, by its name. Those in the list all have different ones.
     /// </summary>
     [Serializable, NetSerializable]
-    public sealed class VerbArgChoice(string name) {
+    public sealed class VerbArgChoice(string name, int? requestId = null) {
         public string Name = name;
+
+        /// <summary>The <see cref="RequestVerbChoicesEvent"/> that gave the name, or null if it was typed</summary>
+        public int? RequestId = requestId;
 
         public override string ToString() => Name;
     }

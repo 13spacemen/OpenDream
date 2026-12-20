@@ -211,7 +211,7 @@ public sealed partial class ServerVerbSystem : VerbSystem {
                 var arguments = new DreamValue[argCount];
 
                 try {
-                    var invalid = await ConvertArguments(state, connection, src, verb, msg.Arguments, arguments);
+                    var invalid = await ConvertArguments(state, connection, src, verb, msg.Arguments, arguments, true);
                     if (connection.Session == null)
                         return DreamValue.Null; // They left while we were getting a list
 

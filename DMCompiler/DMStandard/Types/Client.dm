@@ -94,7 +94,6 @@
 	proc/Export(file)
 		set opendream_unimplemented = TRUE
 	proc/AllowUpload(filename, filelength)
-		set opendream_unimplemented = TRUE
 		return TRUE
 
 	proc/SoundQuery()

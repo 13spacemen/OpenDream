@@ -9,7 +9,7 @@ namespace OpenDreamRuntime;
 
 // The arguments that players pick from a list, as in "mob/M in mob_list".
 // The lists are made here each time, since most can only be evaluated on the server.
-// The client gets their names, and sends back the one picked. That's then looked up in the list as it is by then.
+// The client gets their names, and sends back the one picked. What that stood for has to be in the list as it is by then.
 public sealed partial class ServerVerbSystem {
     private const DreamValueType EnteredTypes = ~(DreamValueType.AllAtomTypes | DreamValueType.Null);
 
@@ -43,14 +43,21 @@ public sealed partial class ServerVerbSystem {
                 string[]? names = null;
                 var hasMore = false;
 
-                if (await ConvertArguments(state, connection, src, verb, msg.Arguments, previous) == null) {
+                var invalid = await ConvertArguments(state, connection, src, verb, msg.Arguments, previous, false);
+                if (invalid == null) {
                     var list = await GetList(state, connection, src, verb, argument, previous);
 
-                    names = GetNames(connection, list, verb.ArgumentTypes![argument], msg.Filter, out hasMore);
+                    names = GetNames(connection, list, verb.ArgumentTypes![argument], msg.Filter, out hasMore, out var choices);
+                    if (!hasMore) // Otherwise there's nothing to pick from yet
+                        connection.OfferedChoices.Add(msg.RequestId, choices);
                 }
 
-                if (connection.Session != null)
-                    RaiseNetworkEvent(new VerbChoicesEvent(msg.RequestId, names, hasMore), connection.Session);
+                if (connection.Session == null)
+                    return DreamValue.Null;
+
+                if (invalid != null)
+                    RaiseNetworkEvent(new InvalidVerbArgumentEvent(msg.VerbId, invalid), connection.Session);
+                RaiseNetworkEvent(new VerbChoicesEvent(msg.RequestId, names, hasMore), connection.Session);
                 return DreamValue.Null;
             } finally {
                 foreach (var value in previous)
@@ -68,8 +75,9 @@ public sealed partial class ServerVerbSystem {
     /// <param name="verb">The verb. Takes at least as many arguments as are given.</param>
     /// <param name="given">What the client gave</param>
     /// <param name="converted">Where the values go, each with a reference that the caller has to release</param>
+    /// <param name="receiveFiles">Whether to get the files the client gave. Otherwise they're null.</param>
     /// <returns>The first argument that isn't valid, or null if they all are</returns>
-    private async Task<string?> ConvertArguments(AsyncNativeProc.AsyncNativeProcState state, DreamConnection connection, DreamObject src, DreamProc verb, object?[] given, DreamValue[] converted) {
+    private async Task<string?> ConvertArguments(AsyncNativeProc.AsyncNativeProcState state, DreamConnection connection, DreamObject src, DreamProc verb, object?[] given, DreamValue[] converted, bool receiveFiles) {
         for (int i = 0; i < given.Length; i++) {
             var types = verb.ArgumentTypes![i];
             var hasList = GetArgumentList(verb, i) != VerbArgList.None;
@@ -77,12 +85,34 @@ public sealed partial class ServerVerbSystem {
             bool valid;
 
             if (hasList && given[i] is VerbArgChoice choice) {
-                var list = await GetList(state, connection, src, verb, i, converted[..i]);
+                DreamObjectAtom? picked = null;
 
-                valid = TryFindByName(connection, list, types, choice.Name, out value);
-                value.IncRef();
+                if (choice.RequestId is { } requestId && !connection.OfferedChoices.TryGet(requestId, choice.Name, out picked))
+                    return $"{choice.Name} (no longer there)";
+
+                if (picked != null) {
+                    value = new(picked);
+                    value.IncRef(); // Nothing else may hold it while we get the list
+                    converted[i] = value;
+                    if (!IsOfAtomType(picked, types)) // It can be from another argument's list
+                        return choice.Name;
+                    if (!Contains(await GetList(state, connection, src, verb, i, converted[..i]), value))
+                        return $"{choice.Name} (no longer there)";
+                    valid = true;
+                } else {
+                    var list = await GetList(state, connection, src, verb, i, converted[..i]);
+
+                    valid = TryFindByName(connection, list, types, choice.Name, out value);
+                    value.IncRef();
+                }
             } else if (hasList && given[i] is null) {
                 valid = (types & DreamValueType.Null) != 0;
+            } else if (given[i] is FileUpload file) {
+                var resource = receiveFiles ? await connection.ReceiveUpload(state, types, file) : null;
+
+                valid = !receiveFiles || resource != null;
+                if (resource != null)
+                    value = new(resource);
             } else {
                 valid = (!hasList || given[i] is ClientObjectReference) && connection.TryConvertPromptResponse(types, given[i], out value);
                 if (!valid)
@@ -123,11 +153,13 @@ public sealed partial class ServerVerbSystem {
     /// </summary>
     /// <param name="filter">Only names with this in them</param>
     /// <param name="hasMore">Whether there are more names than <see cref="VerbChoicesEvent.MaxNames"/></param>
-    private string[] GetNames(DreamConnection connection, DreamValue list, DreamValueType types, string filter, out bool hasMore) {
+    /// <param name="choices">What the names stand for, see <see cref="OfferedChoices"/></param>
+    private string[] GetNames(DreamConnection connection, DreamValue list, DreamValueType types, string filter, out bool hasMore, out Dictionary<string, WeakReference<DreamObjectAtom>?> choices) {
         var names = new List<string>();
 
+        choices = new(StringComparer.OrdinalIgnoreCase);
         hasMore = false;
-        foreach (var (name, _) in EnumerateNames(connection, list, types)) {
+        foreach (var (name, value) in EnumerateNames(connection, list, types)) {
             if (!name.Contains(filter, StringComparison.OrdinalIgnoreCase))
                 continue;
 
@@ -137,6 +169,7 @@ public sealed partial class ServerVerbSystem {
             }
 
             names.Add(name);
+            choices.Add(name, value.TryGetValueAsDreamObject<DreamObjectAtom>(out var atom) ? new(atom) : null);
         }
 
         return names.ToArray();
@@ -164,7 +197,7 @@ public sealed partial class ServerVerbSystem {
     /// Of things with the same name there's only the first, as in BYOND.
     /// </summary>
     private IEnumerable<(string Name, DreamValue Value)> EnumerateNames(DreamConnection connection, DreamValue list, DreamValueType types) {
-        var atomTypes = types & DreamValueType.AllAtomTypes;
+        var hasAtomTypes = (types & DreamValueType.AllAtomTypes) != 0;
         var seeInvisible = connection.Mob?.SeeInvisible ?? 0;
         var names = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
 
@@ -176,7 +209,7 @@ public sealed partial class ServerVerbSystem {
             string name;
 
             if (value.TryGetValueAsDreamObject<DreamObjectAtom>(out var atom)) {
-                if (atomTypes != 0 && (atomTypes & GetAtomType(atom)) == 0)
+                if (!IsOfAtomType(atom, types))
                     continue;
                 if (!_atomManager.TryGetAppearance(atom, out var appearance) || ReferenceEquals(appearance, lastAppearance))
                     continue;
@@ -186,7 +219,7 @@ public sealed partial class ServerVerbSystem {
                     continue;
 
                 name = appearance.Name;
-            } else if (atomTypes == 0 && !value.IsNull) {
+            } else if (!hasAtomTypes && !value.IsNull) {
                 name = value.StringifyWithoutArticle();
             } else {
                 continue;
@@ -196,6 +229,15 @@ public sealed partial class ServerVerbSystem {
             if (name.Length != 0 && names.Add(name))
                 yield return (name, value);
         }
+    }
+
+    /// <summary>
+    /// Whether an atom is one of the types that an argument takes. Any is, if it doesn't name a type of atom.
+    /// </summary>
+    private static bool IsOfAtomType(DreamObjectAtom atom, DreamValueType types) {
+        var atomTypes = types & DreamValueType.AllAtomTypes;
+
+        return atomTypes == 0 || (atomTypes & GetAtomType(atom)) != 0;
     }
 
     private static DreamValueType GetAtomType(DreamObjectAtom atom) {

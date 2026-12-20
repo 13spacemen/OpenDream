@@ -17,5 +17,6 @@ public static class ClientContentIoC {
         IoCManager.Register<ParticlesManager>(); //TODO remove when particles RT PR is merged
         IoCManager.Register<DreamReplayManager>();
         IoCManager.Register<TextureMasks>();
+        IoCManager.Register<FileUploadManager>();
     }
 }

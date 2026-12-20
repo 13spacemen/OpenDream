@@ -1,5 +1,6 @@
 ﻿using System.IO;
 using System.Text;
+using System.Threading.Tasks;
 using System.Globalization;
 using System.Text.RegularExpressions;
 using OpenDreamShared;
@@ -45,6 +46,7 @@ internal sealed partial class DreamInterfaceManager : IDreamInterfaceManager {
     [Dependency] private IDreamResourceManager _dreamResource = default!;
     [Dependency] private IResourceManager _resourceManager = default!;
     [Dependency] private IFileDialogManager _fileDialogManager = default!;
+    [Dependency] private FileUploadManager _uploadManager = default!;
     [Dependency] private ISerializationManager _serializationManager = default!;
     [Dependency] private IEntitySystemManager _entitySystemManager = default!;
     [Dependency] private IInputManager _inputManager = default!;
@@ -336,11 +338,25 @@ internal sealed partial class DreamInterfaceManager : IDreamInterfaceManager {
     }
 
     private void RxPrompt(MsgPrompt pPrompt) {
+        if ((pPrompt.Types & ~DreamValueType.Null & ~FileUpload.Types) == 0 && (pPrompt.Types & FileUpload.Types) != 0) {
+            PromptFile(pPrompt);
+            return;
+        }
+
         void OnPromptClose(DreamValueType responseType, object? response) {
             OnPromptFinished(pPrompt.PromptId, responseType, response);
         }
 
         Prompt(pPrompt.Types, pPrompt.Title, pPrompt.Message, pPrompt.DefaultValue, OnPromptClose);
+    }
+
+    private async void PromptFile(MsgPrompt prompt) {
+        var file = await PickFile(prompt.Types);
+
+        if (file is { } picked)
+            OnPromptFinished(prompt.PromptId, DreamValueType.File, _uploadManager.Add(picked.Name, picked.Data));
+        else
+            OnPromptFinished(prompt.PromptId, DreamValueType.Null, null);
     }
 
     private void RxPromptList(MsgPromptList pPromptList) {
@@ -703,6 +719,8 @@ internal sealed partial class DreamInterfaceManager : IDreamInterfaceManager {
 
         if (prompt != null) {
             ShowPrompt(prompt);
+        } else { // TODO: input() as obj and such without a list. At least don't leave it waiting.
+            onClose?.Invoke(DreamValueType.Null, null);
         }
     }
 
@@ -733,6 +751,36 @@ internal sealed partial class DreamInterfaceManager : IDreamInterfaceManager {
         if ((types & DreamValueType.Null) != 0)
             prompt.AddNoneButton();
         ShowPrompt(prompt);
+    }
+
+    public async Task<(string Name, byte[] Data)?> PickFile(DreamValueType types) {
+        var filters = FileUpload.GetExtensions(types) is { } extensions ? new FileDialogFilters(new FileDialogFilters.Group(extensions)) : null;
+        var name = "The file";
+
+        try {
+            var (stream, pickedName) = await _fileDialogManager.GetFileAndName(filters, FileAccess.Read);
+            if (stream == null || pickedName == null)
+                return null; // They cancelled
+
+            await using (stream) {
+                name = pickedName;
+                if (!FileUpload.IsOfType(name, types)) {
+                    ShowCommandProblem($"{name} can't be used: it has to be a {string.Join(", ", FileUpload.GetExtensions(types)!)} file.", null, true);
+                } else if (stream.Length is 0 or > FileUpload.MaxLength) {
+                    ShowCommandProblem($"{name} can't be used: it's {(stream.Length == 0 ? "empty" : $"larger than {FileUpload.MaxLength / 1024 / 1024} MB")}.", null, true);
+                } else {
+                    var data = new byte[stream.Length];
+
+                    await stream.ReadExactlyAsync(data);
+                    return (name, data);
+                }
+            }
+        } catch (Exception e) { // Another program may have it open, for example
+            _sawmill.Error($"Couldn't read a file for the server: {e}");
+            ShowCommandProblem($"{name} couldn't be read.", null, true);
+        }
+
+        return null;
     }
 
     public void ShowCommandProblem(string problem, string? usage, bool inStatusBar) {
@@ -1541,6 +1589,13 @@ public interface IDreamInterfaceManager {
     /// <param name="onClose">Gets <see cref="DreamValueType.Null"/> if they cancelled, <see cref="DreamValueType.Anything"/> and null
     /// if they left it out, the number of the choice counting from 0, or the value they entered</param>
     public void PromptVerbArgument(DreamValueType types, string title, string message, string[]? choices, Action<DreamValueType, object?> onClose);
+
+    /// <summary>
+    /// Lets the user pick one of their files
+    /// </summary>
+    /// <param name="types">What the file is for, any of <see cref="FileUpload.Types"/></param>
+    /// <returns>The file's name and contents, or null if they cancelled or it can't be used</returns>
+    public Task<(string Name, byte[] Data)?> PickFile(DreamValueType types);
 
     /// <summary>
     /// Tells the user what's wrong with a command or verb they ran

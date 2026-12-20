@@ -470,6 +470,9 @@ internal static class DreamProcNativeRoot {
 
         string? filePath;
         if (arg1.TryGetValueAsDreamResource(out var arg1Rsc)) {
+            if (arg1Rsc.IsUpload) // Already in the cache
+                return arg1;
+
             filePath = arg1Rsc.ResourcePath;
         } else if (arg1.TryGetValueAsString(out filePath)) {
             // BYOND copies the file into the resource cache now, so it can be changed or deleted afterwards.
@@ -492,6 +495,9 @@ internal static class DreamProcNativeRoot {
 
         string? filePath;
         if (file.TryGetValueAsDreamResource(out var resource)) {
+            if (resource.IsUpload) // It isn't on the server's disk, but a file with the same name can be
+                return DreamValue.False;
+
             filePath = resource.ResourcePath;
         } else if(!file.TryGetValueAsString(out filePath)) {
             throw new DMException($"{file} is not a valid file");
@@ -508,6 +514,9 @@ internal static class DreamProcNativeRoot {
 
         string? filePath;
         if (file.TryGetValueAsDreamResource(out var rsc)) {
+            if (rsc.IsUpload)
+                return DreamValue.False;
+
             filePath = rsc.ResourcePath;
         } else if (!file.TryGetValueAsString(out filePath)) {
             return DreamValue.Null;
@@ -2829,7 +2838,7 @@ internal static class DreamProcNativeRoot {
         DreamValue fileArg = bundle.GetArgument(1, "File");
         string? file;
         if (fileArg.TryGetValueAsDreamResource(out var resource)) {
-            file = resource.ResourcePath;
+            file = resource.IsUpload ? null : resource.ResourcePath;
         } else if (!fileArg.TryGetValueAsString(out file)) {
             return new DreamValue(0);
         }

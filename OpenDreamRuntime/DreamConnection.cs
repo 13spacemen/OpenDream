@@ -105,6 +105,9 @@ public sealed partial class DreamConnection {
     [ViewVariables] private string? _outputStatPanel;
     [ViewVariables] private string? _selectedStatPanel;
     [ViewVariables] private readonly Dictionary<int, Action<DreamValue>> _promptEvents = new();
+
+    /// <summary>The lists that the player last picked a verb's argument from, see <see cref="OfferedChoices"/></summary>
+    public readonly OfferedChoices OfferedChoices = new();
     [ViewVariables] private int _nextPromptEvent = 1;
     private readonly Dictionary<string, DreamResource> _permittedBrowseRscFiles = new();
     private DreamObjectMob? _mob;
@@ -171,6 +174,8 @@ public sealed partial class DreamConnection {
 
         _verbSystem?.RemoveConnectionFromRepeatingVerbs(this);
         Session = null;
+        CancelUploads();
+        OfferedChoices.Clear();
 
         // The client still has a reference to the mob when deleted, so we do this first
         Client.DecRef();
@@ -288,6 +293,12 @@ public sealed partial class DreamConnection {
             return;
         }
 
+        if (_filePrompts.Remove(message.PromptId, out var fileTypes)) {
+            _promptEvents.Remove(message.PromptId);
+            HandleFilePromptResponse(fileTypes, message.Value, promptEvent);
+            return;
+        }
+
         if (!TryConvertPromptResponse(message.Type, message.Value, out var value))
             throw new Exception($"Invalid prompt response '{value}'");
 
@@ -299,7 +310,7 @@ public sealed partial class DreamConnection {
         // PARITY NOTE: BYOND excludes certain sound datum vars like "volume" for no better reason than "it isn't tracked"
         // Well we track it so we send those vars too under the assumption that more info won't break anything
 
-        if (!_promptEvents.TryGetValue(message.PromptId, out var promptEvent)) {
+        if (!_promptEvents.TryGetValue(message.PromptId, out var promptEvent) || _filePrompts.ContainsKey(message.PromptId)) {
             _sawmill.Warning($"{message.MsgChannel}: Received MsgSoundQueryResponse for prompt {message.PromptId} which does not exist.");
             return;
         }
@@ -483,6 +494,9 @@ public sealed partial class DreamConnection {
             DefaultValue = defaultValue
         };
 
+        if ((types & FileUpload.Types) != 0)
+            _filePrompts.Add(promptId, types);
+
         Session?.Channel.SendMessage(msg);
         return task;
     }
@@ -501,7 +515,7 @@ public sealed partial class DreamConnection {
     }
 
     public void HandleMsgMeasureTextResponse(MsgMeasureTextResponse message) {
-        if (!_promptEvents.TryGetValue(message.PromptId, out var promptEvent)) {
+        if (!_promptEvents.TryGetValue(message.PromptId, out var promptEvent) || _filePrompts.ContainsKey(message.PromptId)) {
             _sawmill.Warning($"{message.MsgChannel}: Received MsgMeasureTextResponse for prompt {message.PromptId} which does not exist.");
             return;
         }

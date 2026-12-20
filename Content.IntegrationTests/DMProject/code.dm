@@ -114,12 +114,16 @@ var/global/args_evaluated = ""
 	if(isnum(value)) return "num [value]"
 	if(istext(value)) return "text [value]"
 	if(ispath(value)) return "path [value]"
+	if(isfile(value)) return "file [value]"
 	var/atom/A = value
 	return "[A.type] [A.name]"
 
 /proc/args_list_after(first)
 	args_evaluated += "([args_describe(first)])"
 	return list(first, "other")
+
+/client/AllowUpload(filename, filelength)
+	return filename != "refused.ogg"
 
 /mob/args
 	name = "Tester"
@@ -177,5 +181,17 @@ var/global/args_evaluated = ""
 	desc = args_describe(S)
 /mob/args/verb/optional_sound(sound/S as null|sound)
 	desc = args_describe(S)
+/mob/args/verb/a_file(F as file, after in list("1", "2"))
+	desc = "[args_describe(F)] [length(F)] [file2text(F)], [args_describe(after)]"
+/mob/args/verb/an_icon(I as icon)
+	desc = args_describe(I)
+/mob/args/verb/same_name(F as file)
+	text2file("the server's", "[F]")
+	var/deleted = fdel(F)
+	text2file("more", F)
+	desc = "[deleted] [fexists(F)] [fcopy_rsc(F) == F] [F == file("[F]")] [file2text("[F]")]"
+	fdel("[F]")
+/mob/args/verb/ask_for_icon()
+	desc = args_describe(input("Pick an icon") as null|icon)
 /mob/args/verb/just_text(message as text)
 	desc = args_describe(message)
