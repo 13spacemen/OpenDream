@@ -10,7 +10,7 @@ namespace OpenDreamClient.Interface.Html.Tags;
 /// <summary>
 /// Modified version of RobustToolbox's font tag
 /// Supports text color and uses font sizes that better match BYOND's.
-/// Its value is the path of a font, or nothing for the default one.
+/// Its value is the path of a font, or nothing for the default one. With an "href", its text is a link.
 /// </summary>
 [UsedImplicitly]
 public sealed partial class TagFont : IMarkupTagHandler {
@@ -23,7 +23,9 @@ public sealed partial class TagFont : IMarkupTagHandler {
     private const int MaxSize = 7;
 
     public void PushDrawContext(MarkupNode node, MarkupDrawingContext context) {
-        var font = CreateFont(context.Font, node, _resourceCache, _prototypeManager);
+        Font font = CreateFont(context.Font, node, _resourceCache, _prototypeManager);
+        if (node.Attributes.TryGetValue("href", out var href) && href.StringValue is { } link)
+            font = new LinkFont(font, link);
 
         node.Attributes.TryGetValue("color", out var colorParameter);
         var textColor = colorParameter.ColorValue ?? context.Color.Peek();
@@ -45,7 +47,7 @@ public sealed partial class TagFont : IMarkupTagHandler {
         var size = 1;
 
         if (contextFontStack.TryPeek(out var previousFont)) {
-            switch (previousFont) {
+            switch (previousFont is LinkFont linkFont ? linkFont.Font : previousFont) {
                 case VectorFont vectorFont:
                     size = (vectorFont.Size - 8) / 2;
                     break;

@@ -7,12 +7,15 @@ namespace OpenDreamClient.Interface.Html;
 /// <summary>
 /// The CSS in a control's style parameter, which classes in its HTML refer to.
 /// For example, a map with <c>style=".center { text-align: center; }"</c> centers maptext in <c>&lt;span class='center'&gt;</c>.
-/// Only rules with plain class selectors (<c>.name</c>, or a comma-separated list of them) are read.
+/// Only rules with plain class selectors (<c>.name</c>, or a comma-separated list of them) are read, and the color of links (<c>a</c>, <c>a:link</c>).
 /// </summary>
 public sealed class StyleSheet {
     private static readonly Regex CommentRegex = new(@"/\*.*?\*/", RegexOptions.Singleline);
 
     private readonly List<(string ClassName, List<(string Property, string Value)> Declarations)> _rules = new();
+
+    /// <summary>The color of links, or null if it doesn't set one</summary>
+    public readonly string? LinkColor;
 
     public StyleSheet(string css) {
         css = CommentRegex.Replace(css, "");
@@ -25,6 +28,15 @@ public sealed class StyleSheet {
             var declarations = ParseDeclarations(rule[(brace + 1)..]);
             foreach (var selector in rule[..brace].Split(',')) {
                 var trimmed = selector.Trim();
+                if (trimmed.ToLowerInvariant() is "a" or "a:link") {
+                    foreach (var (property, value) in declarations) {
+                        if (property == "color")
+                            LinkColor = value;
+                    }
+
+                    continue;
+                }
+
                 if (trimmed.Length < 2 || trimmed[0] != '.' || trimmed.AsSpan(1).IndexOfAny(" .#:>+~[*") != -1)
                     continue;
 

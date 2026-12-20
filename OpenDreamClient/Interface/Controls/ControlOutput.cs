@@ -7,7 +7,10 @@ using Robust.Shared.Utility;
 
 namespace OpenDreamClient.Interface.Controls;
 
-public sealed class ControlOutput(ControlDescriptor controlDescriptor, ControlWindow window) : InterfaceControl(controlDescriptor, window) {
+public sealed partial class ControlOutput(ControlDescriptor controlDescriptor, ControlWindow window) : InterfaceControl(controlDescriptor, window) {
+    [Dependency] private IUriOpener _uriOpener = default!;
+    [Dependency] private ILogManager _logManager = default!;
+
     private OutputControl _textBox = default!;
     private StyleSheet? _styleSheet;
 
@@ -31,11 +34,37 @@ public sealed class ControlOutput(ControlDescriptor controlDescriptor, ControlWi
 
         msg.PushColor(ControlDescriptor.TextColor.Value);
         msg.PushTag(new MarkupNode("font", null, null)); // Use the default font and font size
-        HtmlParser.ParseForLabel(value.Replace("\t", "    "), msg, _styleSheet);
+        var hasLinks = HtmlParser.ParseForLabel(value.Replace("\t", "    "), msg, _styleSheet, ((ControlDescriptorOutput)ControlDescriptor).LinkColor.Value);
         msg.Pop();
         msg.Pop();
 
-        _textBox.AddMessage(msg);
+        _textBox.AddMessage(msg, hasLinks ? OpenLink : null);
+    }
+
+    /// <summary>
+    /// Calls client.Topic() with a <c>?query</c> or <c>byond://?query</c> link, and opens a website in the player's browser.
+    /// Other players can write these links, so nothing else is opened: no commands, files or programs, and no other servers.
+    /// </summary>
+    private void OpenLink(string href) {
+        if (href.StartsWith('?'))
+            href = $"byond://{href}";
+
+        if (href.StartsWith("byond://?", StringComparison.OrdinalIgnoreCase)) {
+            InterfaceManager.RunCommand(href);
+            return;
+        }
+
+        try {
+            var uri = new Uri(href);
+            if (uri.Scheme is "http" or "https") {
+                _uriOpener.OpenUri(uri);
+                return;
+            }
+        } catch (Exception) {
+            // Not an address
+        }
+
+        _logManager.GetSawmill("opendream.interface").Warning($"Ignoring a link to \"{href}\"");
     }
 
     /// <summary>

@@ -45,8 +45,16 @@ public sealed class OutputControl : Control {
         AddChild(_panelContainer);
     }
 
-    public void AddMessage(FormattedMessage message) {
-        var label = new RichTextLabel();
+    /// <param name="linkClicked">Called with the address of a link in it that's clicked, or null if it has none</param>
+    public void AddMessage(FormattedMessage message, Action<string>? linkClicked = null) {
+        RichTextLabel label;
+        if (linkClicked != null) {
+            var linkLabel = new LinkLabel();
+            linkLabel.LinkClicked += linkClicked;
+            label = linkLabel;
+        } else {
+            label = new RichTextLabel();
+        }
 
         label.SetMessage(message, HtmlParser.LabelTags);
         _messageContainer.AddChild(label);
