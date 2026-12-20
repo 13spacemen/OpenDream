@@ -133,8 +133,7 @@ internal sealed class DreamPlane(IRenderTexture mainRenderTarget) : IDisposable 
     /// </summary>
     private void DrawSprites(DreamViewOverlay overlay, DrawingHandleWorld handle, Box2 worldAABB, Vector2i targetSize, bool skipShadowMasked, Range sprites) {
         // The render target may have more pixels than the view (see DreamViewOverlay.ViewScale)
-        var size = overlay.BeginPlaneDraw(targetSize);
-        overlay.BeginGround3D(handle, size, this);
+        var size = overlay.BeginPlaneDraw(handle, targetSize, this);
         overlay.DrawingLight = Master is { BlendMode: BlendMode.Multiply };
 
         var (start, count) = sprites.GetOffsetAndLength(Sprites.Count);
@@ -143,7 +142,8 @@ internal sealed class DreamPlane(IRenderTexture mainRenderTarget) : IDisposable 
             if (skipShadowMasked && sprite.ShadowMasked)
                 continue;
 
-            overlay.DrawFogBehind(handle, size, sprite);
+            if (overlay.View3D.IsActive)
+                overlay.View3D.DrawBehind(handle, size, sprite);
 
             var positionOffset = -worldAABB.BottomLeft;
 
@@ -156,8 +156,7 @@ internal sealed class DreamPlane(IRenderTexture mainRenderTarget) : IDisposable 
         }
 
         overlay.DrawingLight = false;
-        overlay.EndGround3D(handle, size);
-        overlay.EndPlaneDraw(handle);
+        overlay.EndPlaneDraw(handle, size);
     }
 
     /// <summary>
@@ -168,7 +167,8 @@ internal sealed class DreamPlane(IRenderTexture mainRenderTarget) : IDisposable 
         if (Master?.MouseOpacity == MouseOpacity.Transparent || !Enabled)
             return;
 
-        overlay.BeginMouseMap3D(handle, renderTargetSize, this);
+        if (overlay.View3D.IsActive)
+            overlay.View3D.BeginMouseMap(handle, renderTargetSize, this);
 
         foreach (var sprite in Sprites) {
             var letsMouseThrough = overlay.FindsHiddenFromMouse && sprite.IsHiddenFromMouse;
@@ -185,13 +185,14 @@ internal sealed class DreamPlane(IRenderTexture mainRenderTarget) : IDisposable 
 
             var pos = (sprite.Position + posOffset) * overlay.IconSize + sprite.DrawnOffset;
 
-            overlay.DrawFogBehind(handle, renderTargetSize, sprite);
+            if (overlay.View3D.IsActive)
+                overlay.View3D.DrawBehind(handle, renderTargetSize, sprite);
             overlay.DrawSpriteQuad(handle, texture, textureSize,
                 DreamViewOverlay.CalculateDrawingMatrix(sprite.TransformToApply, pos, textureSize, renderTargetSize),
                 overlay.GetClickColor(sprite, letsMouseThrough), sprite, renderTargetSize, overlay.GetMouseMapShader(sprite), project3D: true);
         }
 
-        overlay.EndGround3D(handle, renderTargetSize);
-        overlay.FlushView3D(handle);
+        if (overlay.View3D.IsActive)
+            overlay.View3D.EndPlane(handle, renderTargetSize);
     }
 }

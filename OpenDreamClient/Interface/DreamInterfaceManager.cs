@@ -12,6 +12,7 @@ using OpenDreamShared.Interface.DMF;
 using OpenDreamClient.Interface.Prompts;
 using OpenDreamClient.Resources;
 using OpenDreamClient.Rendering;
+using OpenDreamClient.Rendering.View3D;
 using OpenDreamClient.Resources.ResourceTypes;
 using OpenDreamClient.States;
 using OpenDreamShared.Dream;
@@ -97,6 +98,7 @@ internal sealed partial class DreamInterfaceManager : IDreamInterfaceManager {
     private ViewRange _view = new(5);
     private string _worldName = string.Empty;
     private readonly List<PromptWindow> _openPrompts = new();
+    private View3DMovement _view3DMovement = default!;
     private string? _commandProblem; // What the status bar was last told is wrong with a typed command
     private readonly List<PromptHostWindow> _promptHosts = new();
 
@@ -152,87 +154,6 @@ internal sealed partial class DreamInterfaceManager : IDreamInterfaceManager {
         });
     }
 
-    // Movement the 3D view turned along with its camera: each held key's turned dir, by verb and the dir it was given,
-    // and each repeating command's turned command. Released as they were pressed, even if the camera has turned since.
-    private readonly Dictionary<(string Verb, int Dir), int> _view3DHeldDirs = new();
-    private readonly Dictionary<string, string> _view3DRepeatingCommands = new();
-    private readonly HashSet<string> _view3DTurnVerbs = new(StringComparer.OrdinalIgnoreCase);
-
-    private static readonly (string Name, AtomDirection Direction)[] DirectionNames = [
-        // Longest first, so "northeast" isn't taken for "north"
-        ("northeast", AtomDirection.Northeast), ("northwest", AtomDirection.Northwest),
-        ("southeast", AtomDirection.Southeast), ("southwest", AtomDirection.Southwest),
-        ("north", AtomDirection.North), ("south", AtomDirection.South),
-        ("east", AtomDirection.East), ("west", AtomDirection.West)
-    ];
-
-    /// <summary>
-    /// With the 3D view's camera turned, a key moves the player the way it points on screen: up moves the way the camera
-    /// looks. Turns a movement command to the dir that is on the map. See opendream.view3d_turn_verbs.
-    /// </summary>
-    private string TurnMovementForView3D(string fullCommand, bool repeating) {
-        var heading = _configurationManager.GetCVar(OpenDreamCVars.View3D)
-            ? (_configurationManager.GetCVar(OpenDreamCVars.View3DHeading) % 4 + 4) % 4
-            : 0;
-        var parts = fullCommand.Split(' ', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
-        if (parts.Length == 0)
-            return fullCommand;
-
-        var verb = parts[0];
-        if (parts.Length >= 2 && _view3DTurnVerbs.Contains(verb) &&
-            int.TryParse(parts[1], NumberStyles.Integer, CultureInfo.InvariantCulture, out var dir)) {
-            var key = (verb.ToLowerInvariant(), dir);
-            int turnedDir;
-
-            if (parts.Length >= 3 && float.TryParse(parts[2], NumberStyles.Float, CultureInfo.InvariantCulture, out var pressed)) {
-                if (pressed != 0) {
-                    turnedDir = View3DTurn.TurnMask(dir, heading);
-                    _view3DHeldDirs[key] = turnedDir;
-                } else { // Released: the way it went when pressed
-                    turnedDir = _view3DHeldDirs.Remove(key, out var held) ? held : dir;
-                }
-            } else {
-                turnedDir = View3DTurn.TurnMask(dir, heading);
-            }
-
-            if (turnedDir == dir)
-                return fullCommand;
-
-            parts[1] = turnedDir.ToString(CultureInfo.InvariantCulture);
-            return string.Join(' ', parts);
-        }
-
-        if (repeating)
-            _view3DRepeatingCommands.Remove(fullCommand);
-        if (heading == 0 || parts.Length != 1)
-            return fullCommand;
-
-        // Verbs named for a direction: .north, northface
-        var prefix = verb.StartsWith('.') ? 1 : 0;
-        foreach (var (name, direction) in DirectionNames) {
-            if (verb.Length < prefix + name.Length ||
-                string.Compare(verb, prefix, name, 0, name.Length, StringComparison.OrdinalIgnoreCase) != 0)
-                continue;
-
-            // Not the diagonals: SS13 games use .northwest and the like as hotkeys (drop, throw, swap hands, use)
-            if (direction is AtomDirection.Northeast or AtomDirection.Northwest or AtomDirection.Southeast or AtomDirection.Southwest)
-                return fullCommand;
-
-            var turnedDirection = View3DTurn.TurnDirection(direction, heading);
-            var turnedName = DirectionNames.First(entry => entry.Direction == turnedDirection).Name;
-            var turned = verb[..prefix] + turnedName + verb[(prefix + name.Length)..];
-            if (!_entitySystemManager.TryGetEntitySystem(out ClientVerbSystem? verbSystem) ||
-                verbSystem.FindVerbWithCommandName(turned.ToLowerInvariant()) == null)
-                return fullCommand;
-
-            if (repeating)
-                _view3DRepeatingCommands[fullCommand] = turned;
-            return turned;
-        }
-
-        return fullCommand;
-    }
-
     /// <summary>
     /// Turns the 3D view on or off, if the player isn't typing
     /// </summary>
@@ -269,10 +190,9 @@ internal sealed partial class DreamInterfaceManager : IDreamInterfaceManager {
 
     public void Initialize() {
         SetupBaseDreamBinds();
-        _configurationManager.OnValueChanged(OpenDreamCVars.View3DTurnVerbs, verbs => {
-            _view3DTurnVerbs.Clear();
-            _view3DTurnVerbs.UnionWith(verbs.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries));
-        }, true);
+        _view3DMovement = new(verb => _entitySystemManager.TryGetEntitySystem(out ClientVerbSystem? verbSystem) &&
+                                      verbSystem.FindVerbWithCommandName(verb.ToLowerInvariant()) != null);
+        _configurationManager.OnValueChanged(OpenDreamCVars.View3DTurnVerbs, _view3DMovement.SetVerbs, true);
         _inputManager.SetInputCommand(OpenDreamKeyFunctions.View3DToggle,
             InputCmdHandler.FromDelegate(_ => ToggleView3D(), handle: false));
         _inputManager.SetInputCommand(OpenDreamKeyFunctions.View3DTurnClockwise,
@@ -870,7 +790,7 @@ internal sealed partial class DreamInterfaceManager : IDreamInterfaceManager {
             }
 
             default: {
-                fullCommand = TurnMovementForView3D(fullCommand!, repeating);
+                fullCommand = _view3DMovement.Turn(fullCommand!, View3DControls.GetHeading(_configurationManager), repeating);
 
                 int nameEnd = fullCommand.AsSpan().IndexOfAny(' ', '\t');
                 string command = (nameEnd == -1 ? fullCommand : fullCommand[..nameEnd]).ToLowerInvariant(); // Case-insensitive
@@ -909,8 +829,7 @@ internal sealed partial class DreamInterfaceManager : IDreamInterfaceManager {
     }
 
     public void StopRepeatingCommand(string command) {
-        if (_view3DRepeatingCommands.Remove(command, out var turned)) // Started as the 3D view turned it
-            command = turned;
+        command = _view3DMovement.Release(command);
 
         string[] argsRaw = command.Split(' ', 2, StringSplitOptions.TrimEntries);
         string parsedCommand = argsRaw[0].ToLowerInvariant(); // Case-insensitive

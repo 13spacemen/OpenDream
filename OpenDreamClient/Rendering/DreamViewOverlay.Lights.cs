@@ -298,7 +298,7 @@ internal sealed partial class DreamViewOverlay {
     /// Has the sprites added to the sprite container since <paramref name="firstSprite"/> show their tile's light, if they're
     /// the game's lighting
     /// </summary>
-    private void ShowLightmap(int firstSprite, Vector2i tile) => ShowLightmap(_spriteContainer, firstSprite, tile);
+    private void ShowLightmap(int firstSprite, Vector2i tile) => ShowLightmap(Sprites, firstSprite, tile);
 
     /// <inheritdoc cref="ShowLightmap(int, Vector2i)"/>
     private void ShowLightmap(List<RendererMetaData> sprites, int firstSprite, Vector2i tile) {

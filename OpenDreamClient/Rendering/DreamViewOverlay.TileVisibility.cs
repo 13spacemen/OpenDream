@@ -13,6 +13,7 @@ internal partial class DreamViewOverlay {
     private int? _tileInfoSeeInDark;
 
     private View? _lastView;
+    private readonly SightLines _sightLines = new(); // For IsInShadow()
 
     /// <summary>
     /// Where the last frame was seen from

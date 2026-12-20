@@ -17,7 +17,7 @@ internal sealed partial class DreamViewOverlay {
     /// <summary>
     /// What's being drawn onto a plane is how much it covers, instead of its colors
     /// </summary>
-    private bool _drawingCoverage;
+    public bool IsDrawingCoverage { get; private set; }
 
     /// <summary>
     /// The plane being drawn is light: what's below it gets multiplied by it
@@ -44,12 +44,12 @@ internal sealed partial class DreamViewOverlay {
         var target = _renderTargetPool.Rent(size);
 
         _renderTargetPool.ReturnAtEndOfFrame(target);
-        _drawingCoverage = true;
+        IsDrawingCoverage = true;
         return target;
     }
 
     public void EndPlaneCoverage() {
-        _drawingCoverage = false;
+        IsDrawingCoverage = false;
     }
 
     /// <summary>
@@ -68,9 +68,9 @@ internal sealed partial class DreamViewOverlay {
     /// </summary>
     private ShaderInstance GetSpriteShader(RendererMetaData sprite) {
         if (DrawingLight && sprite.BlendMode == BlendMode.Add)
-            return _drawingCoverage ? _addLightCoverageInstance : _addLightInstance;
+            return IsDrawingCoverage ? _addLightCoverageInstance : _addLightInstance;
 
-        return _drawingCoverage ? _planeCoverageInstance : GetBlendAndColorShader(sprite, ignoreColor: true);
+        return IsDrawingCoverage ? _planeCoverageInstance : GetBlendAndColorShader(sprite, ignoreColor: true);
     }
 
     /// <summary>
@@ -85,6 +85,6 @@ internal sealed partial class DreamViewOverlay {
     /// The color to draw something onto the lighting plane in that covers it completely
     /// </summary>
     private Color LightOrCoverage(Color light) {
-        return _drawingCoverage ? Color.White : light;
+        return IsDrawingCoverage ? Color.White : light;
     }
 }

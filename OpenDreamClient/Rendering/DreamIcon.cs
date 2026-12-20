@@ -8,6 +8,7 @@ using Robust.Client.Graphics;
 using Robust.Shared.Timing;
 using System.Linq;
 using OpenDreamClient.Interface;
+using OpenDreamClient.Rendering.View3D;
 
 namespace OpenDreamClient.Rendering;
 
@@ -68,7 +69,7 @@ internal sealed class DreamIcon(RenderTargetPool renderTargetPool, IDreamInterfa
     /// <summary>Whether an animate() call is still playing</summary>
     public bool IsAnimated => _loadingAnimations.Count > 0 || GetAnimatedAppearance() != _appearance;
 
-    // The 3D view turns sprites to face its camera (RendererMetaData.Heading3D): what the cached texture was drawn as,
+    // The 3D view turns sprites to face its camera (View3DSprite.Heading): what the cached texture was drawn as,
     // and the last junction icon state worked out for a turn
     private AtomDirection _drawnDirection;
     private string? _drawnIconState;
@@ -128,7 +129,7 @@ internal sealed class DreamIcon(RenderTargetPool renderTargetPool, IDreamInterfa
                 iconState = Appearance.IconState;
 
             var direction = iconMetaData.InheritedDir ?? _direction;
-            var heading = iconMetaData.Heading3D;
+            var heading = iconMetaData.View3D.Heading;
             if (heading != 0) {
                 // Seen from another side in the 3D view: show the dir and smoothing junction that side would show
                 direction = View3DTurn.TurnDirection(direction, -heading);
