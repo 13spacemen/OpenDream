@@ -45,6 +45,7 @@ internal sealed partial class DreamViewOverlay {
 
         renderer._secondaryMap = null;
         renderer.ReleaseRenderTargets();
+        renderer._keepTogetherCache.EndFrame(); // Nothing's been drawn since the last time, so this lets go of them all
         _unusedSecondaryMapRenderers.Push(renderer);
     }
 
@@ -90,6 +91,7 @@ internal sealed partial class DreamViewOverlay {
         RenderSourceLookup.Clear();
         RenderSourceLayers.Clear();
         _mapTextTextures.EndFrame();
+        _keepTogetherCache.EndFrame();
         _renderTargetPool.HandleEndOfFrame();
         while (_rendererMetaDataToReturn.Count > 0)
             _rendererMetaDataRental.Push(_rendererMetaDataToReturn.Pop());
