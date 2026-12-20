@@ -1,4 +1,6 @@
 using OpenDreamRuntime.Procs;
+using OpenDreamRuntime.Procs.Native;
+using BlendType = OpenDreamRuntime.Objects.DreamIconOperationBlend.BlendType;
 
 namespace OpenDreamRuntime.Objects.Types;
 
@@ -74,4 +76,67 @@ public sealed class DreamObjectIcon : DreamObject {
 
         Icon.ApplyOperation(new DreamIconOperationTurn(degrees));
     }
+
+    #region Operators
+
+    // The operators are short for Blend(). As in BYOND, "a - b" makes a new icon of the same type, and "a -= b" changes this one,
+    // also for other vars that hold it. BYOND ignores operator procs of /icon subtypes.
+
+    /// <summary>
+    /// Do what <c>icon + value</c>, <c>icon * value</c> and such do to an icon
+    /// </summary>
+    /// <param name="icon">The icon to change. Stays as it is if this throws.</param>
+    /// <param name="type">The operator's kind of blending</param>
+    /// <param name="value">A color, an icon file or an /icon. Multiplying also takes a number.</param>
+    public static void ApplyOperator(DreamIcon icon, BlendType type, DreamValue value) {
+        if (type == BlendType.Multiply && value.TryGetValueAsFloat(out var intensity)) {
+            if (intensity >= 0) // BYOND does nothing with a negative one, as in SetIntensity()
+                icon.ApplyOperation(new DreamIconOperationSetIntensity(intensity, intensity, intensity));
+
+            return;
+        }
+
+        DreamProcNativeIcon.Blend(icon, value, type, 1, 1); // Lined up, as Blend() is by default
+    }
+
+    /// <summary>
+    /// Get the number to multiply by for <c>icon / value</c>
+    /// </summary>
+    public static DreamValue GetDivisor(DreamValue value) {
+        if (!value.TryGetValueAsFloat(out var divisor))
+            throw new DMException($"An icon can't be divided by {value}");
+        if (divisor == 0)
+            throw new DMException("Division by zero");
+
+        return new DreamValue(1 / divisor);
+    }
+
+    private DreamValue Blended(BlendType type, DreamValue value) {
+        var icon = new DreamIcon(DreamManager, DreamResourceManager);
+
+        icon.CopyFrom(Icon);
+        ApplyOperator(icon, type, value);
+        return new DreamValue(new DreamObjectIcon(ObjectDefinition) { Icon = icon });
+    }
+
+    private DreamValue Blend(BlendType type, DreamValue value) {
+        ApplyOperator(Icon, type, value);
+        IncRef();
+        return new DreamValue(this);
+    }
+
+    public override DreamValue OperatorAdd(DreamValue b, DMProcState state) => Blended(BlendType.Add, b);
+    public override DreamValue OperatorAppend(DreamValue b) => Blend(BlendType.Add, b);
+    public override DreamValue OperatorSubtract(DreamValue b, DMProcState state) => Blended(BlendType.Subtract, b);
+    public override DreamValue OperatorRemove(DreamValue b) => Blend(BlendType.Subtract, b);
+    public override DreamValue OperatorMultiply(DreamValue b, DMProcState state) => Blended(BlendType.Multiply, b);
+    public override DreamValue OperatorMultiplyRef(DreamValue b, DMProcState state) => Blend(BlendType.Multiply, b);
+    public override DreamValue OperatorDivide(DreamValue b, DMProcState state) => Blended(BlendType.Multiply, GetDivisor(b));
+    public override DreamValue OperatorDivideRef(DreamValue b, DMProcState state) => Blend(BlendType.Multiply, GetDivisor(b));
+    public override DreamValue OperatorOr(DreamValue b, DMProcState state) => Blended(BlendType.Or, b);
+    public override DreamValue OperatorCombine(DreamValue b, DMProcState state) => Blend(BlendType.Or, b);
+    public override DreamValue OperatorAnd(DreamValue b, DMProcState state) => Blended(BlendType.And, b);
+    public override DreamValue OperatorMask(DreamValue b, DMProcState state) => Blend(BlendType.And, b);
+
+    #endregion Operators
 }
