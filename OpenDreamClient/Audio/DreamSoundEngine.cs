@@ -28,6 +28,11 @@ public sealed partial class DreamSoundEngine : IDreamSoundEngine {
 
     private readonly DreamSoundChannel?[] _channels = new DreamSoundChannel[SoundChannelLimit];
 
+    /// <summary>
+    /// How many sounds and stops each channel was sent. If there were more while a sound was loading, it came too late.
+    /// </summary>
+    private readonly int[] _channelRequests = new int[SoundChannelLimit];
+
     public void Initialize() {
         _sawmill = _logManager.GetSawmill("opendream.audio");
 
@@ -60,7 +65,7 @@ public sealed partial class DreamSoundEngine : IDreamSoundEngine {
             }
         }
 
-        StopChannel(channel);
+        FreeChannel(channel);
 
         var stream = sound.GetStream(format, _audioManager);
         if (stream == null) {
@@ -163,6 +168,11 @@ public sealed partial class DreamSoundEngine : IDreamSoundEngine {
     }
 
     public void StopChannel(int channel) {
+        _channelRequests[channel - 1]++; // Sounds that are still loading won't play on it either
+        FreeChannel(channel);
+    }
+
+    private void FreeChannel(int channel) {
         ref DreamSoundChannel? ch = ref _channels[channel - 1];
 
         ch?.Stop();
@@ -177,12 +187,21 @@ public sealed partial class DreamSoundEngine : IDreamSoundEngine {
     }
 
     private void RxSound(MsgSound msg) {
-        if (msg.ResourceId.HasValue) {
-            _resourceManager.LoadResourceAsync<ResourceSound>(msg.ResourceId.Value,
-                sound => PlaySound(msg.SoundData, msg.Position, msg.Format!.Value, sound));
-        } else {
-            StopChannel(msg.SoundData.Channel);
+        var channel = msg.SoundData.Channel;
+
+        if (!msg.ResourceId.HasValue) {
+            StopChannel(channel);
+            return;
         }
+
+        // Sounds without a channel don't replace each other
+        var request = channel == 0 ? 0 : ++_channelRequests[channel - 1];
+
+        _resourceManager.LoadResourceAsync<ResourceSound>(msg.ResourceId.Value, sound => {
+            // It may have had to be downloaded. The channel plays what it was sent last, not what finished loading last.
+            if (channel == 0 || request == _channelRequests[channel - 1])
+                PlaySound(msg.SoundData, msg.Position, msg.Format!.Value, sound);
+        });
     }
 
     private void RxSoundQuery(MsgSoundQuery soundQuery) {
