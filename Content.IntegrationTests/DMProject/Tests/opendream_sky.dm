@@ -47,20 +47,19 @@
 	ASSERT(edge < lit)
 	ASSERT(edge > 0)
 
-	// Inside only by the light that bounces in, less further in
+	// It gets one turf in, as far as vgstation13's outdoor lights do in BYOND
 	var/inside_near = opendream_lumcount(T(4, 3))
-	var/inside_far = opendream_lumcount(T(5, 3))
 	ASSERT(inside_near < lit)
-	ASSERT(inside_near > inside_far)
-	ASSERT(inside_far > 0)
+	ASSERT(inside_near > 0.01)
+	ASSERT(opendream_lumcount(T(5, 3)) == 0)
 
-	// A wall keeps it out, but for a little that gets around it past the edge of the map
+	// A wall keeps it out
 	for(var/y in 1 to 5)
-		new /turf/opendream_sky_wall(T(4, y))
-	ASSERT(opendream_lumcount(T(5, 3)) < inside_far / 2)
+		new /turf/opendream_sky_wall(T(3, y))
+	ASSERT(opendream_lumcount(T(4, 3)) == 0)
 	for(var/y in 1 to 5)
-		new /turf(T(4, y))
-	ASSERT(opendream_lumcount(T(5, 3)) == inside_far)
+		new /turf(T(3, y))
+	ASSERT(opendream_lumcount(T(4, 3)) == inside_near)
 
 	// A turf leaves the outdoors with its area, as when a shuttle lands on it
 	inside.contents += T(2, 3)
@@ -90,15 +89,16 @@
 	ASSERT(isnull(opendream_sky(bright)))
 	ASSERT(opendream_lumcount(T(1, 3)) == edge)
 
-	// The turfs outdoors are seen in the dark while the sky has light, and so are those indoors that it bounces onto
+	// The turfs outdoors are seen in the dark while the sky has light, and so are those indoors that it gets to
 	var/mob/opendream_sky_mob/M = new(T(5, 3))
 	M.see_in_dark = 0
 	ASSERT(T(1, 1) in view(5, M))
-	ASSERT(opendream_lumcount(T(5, 1)) > 0.01)
-	ASSERT(T(5, 1) in view(5, M))
+	ASSERT(opendream_lumcount(T(4, 1)) > 0.01)
+	ASSERT(T(4, 1) in view(5, M))
+	ASSERT(!(T(5, 1) in view(5, M)))
 	opendream_sky(sky, T(1, 1), T(5, 5), "#000000")
 	ASSERT(!(T(1, 1) in view(5, M)))
-	ASSERT(!(T(5, 1) in view(5, M)))
+	ASSERT(!(T(4, 1) in view(5, M)))
 	del(M)
 
 	// Removing it takes its light away

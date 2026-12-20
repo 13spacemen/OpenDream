@@ -92,8 +92,8 @@
 	del(blocker)
 	del(unseen)
 
-	// A turf is seen by the light on it, even if that only got there by bouncing around a corner: the lamp and the mob have a
-	// wall between them that's open at the top
+	// A turf is seen by the light on it, which doesn't get around corners: the lamp and the mob have a wall between them that's
+	// open at the top. vgstation13's lighting in BYOND leaves the mob's side dark too.
 	var/area/old_area = middle.loc
 	var/area/opendream_lumcount_dark/dark = new
 	for(var/turf/X in block(T(1, 1), T(5, 5)))
@@ -106,10 +106,24 @@
 	ASSERT(!(M in viewers(5, T(5, 2))))
 
 	light = opendream_light(null, lamp, 5)
+	ASSERT(opendream_lumcount(T(1, 2)) > 0.01)
+	ASSERT(!(T(1, 2) in view(5, M))) // Lit, but behind the wall
+	ASSERT(opendream_lumcount(T(5, 2)) < 0.01)
+	ASSERT(!(T(5, 2) in view(5, M)))
+	ASSERT(!(M in viewers(5, T(5, 2))))
+
+	lamp.loc = T(5, 4) // On the mob's side
 	ASSERT(opendream_lumcount(T(5, 2)) > 0.01)
 	ASSERT(T(5, 2) in view(5, M))
 	ASSERT(M in viewers(5, T(5, 2)))
-	ASSERT(!(T(1, 2) in view(5, M))) // Lit, but behind the wall
+
+	// A dark turf isn't, not even on the way to a lit one. That's as in BYOND.
+	lamp.loc = T(5, 5)
+	opendream_light(light, lamp, 2)
+	ASSERT(T(5, 5) in view(5, M))
+	ASSERT(opendream_lumcount(T(5, 2)) == 0)
+	ASSERT(!(T(5, 2) in view(5, M)))
+	ASSERT(!(M in viewers(5, T(5, 2))))
 
 	opendream_light(light)
 	ASSERT(!(T(5, 2) in view(5, M)))

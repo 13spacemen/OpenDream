@@ -176,6 +176,7 @@ internal sealed partial class DreamViewOverlay : Overlay {
             shader.SetParameter("colorMatrix", ColorMatrix.Identity.GetMatrix4());
             shader.SetParameter("offsetVector", ColorMatrix.Identity.GetOffsetVector());
             shader.SetParameter("isPlaneMaster", false);
+            shader.SetParameter("addsLight", false);
         }
 
         InitPlaneColors();
@@ -728,7 +729,7 @@ internal sealed partial class DreamViewOverlay : Overlay {
         Color colorToApply = iconMetaData.ColorToApply;
         colorToApply.A *= iconMetaData.AlphaToApply;
 
-        var shader = _drawingCoverage ? _planeCoverageInstance : GetBlendAndColorShader(iconMetaData, ignoreColor: true);
+        var shader = GetSpriteShader(iconMetaData);
         var drawMatrix = CalculateDrawingMatrix(iconMetaData.TransformToApply, pixelPosition, frame.Size, renderTargetSize);
         if (_drawnLayers != null)
             AddDrawnLayer(iconMetaData, frame, drawMatrix, colorToApply.A);
@@ -738,7 +739,7 @@ internal sealed partial class DreamViewOverlay : Overlay {
         if (iconMetaData.Particles is not null) {
             _drawnLayers?.SetUnknown();
             FlushView3D(handle);
-            handle.UseShader(_drawingCoverage ? _planeCoverageInstance : GetBlendAndColorShader(iconMetaData, ignoreColor: true));
+            handle.UseShader(GetSpriteShader(iconMetaData));
 
             var particlesMatrix = CalculateDrawingMatrix(iconMetaData.TransformToApply, pixelPosition, iconMetaData.Particles.RenderSize, renderTargetSize);
             if (project3D && View3DActive && iconMetaData.Kind3D != View3DKind.None)
@@ -1193,6 +1194,10 @@ internal sealed partial class DreamViewOverlay : Overlay {
         var drawScale = _drawScale;
         _drawScale = 1;
 
+        // Nor whether that's light, as the group may be used again elsewhere
+        var drawingLight = DrawingLight;
+        DrawingLight = false;
+
         var outerGroupKeepsColors = _groupKeepsColors;
         _groupKeepsColors = ktParentBlendMode switch {
             BlendMode.Add or BlendMode.Subtract => true,
@@ -1240,6 +1245,7 @@ internal sealed partial class DreamViewOverlay : Overlay {
         iconMetaData.BlendMode = ktParentBlendMode;
         iconMetaData.Kind3D = ktParentKind3D;
         _drawScale = drawScale;
+        DrawingLight = drawingLight;
         _groupKeepsColors = outerGroupKeepsColors;
 
         return ktTexture;

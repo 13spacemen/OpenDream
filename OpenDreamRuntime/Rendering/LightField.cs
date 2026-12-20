@@ -130,11 +130,13 @@ public sealed class LightField {
 
     // For working out a chunk's light, kept to be used again
     private readonly LightGrid _area = new();
-    private readonly Vector3[] _direct = new Vector3[AreaSize * AreaSize];
+    private readonly Vector3[] _direct = new Vector3[AreaSize * AreaSize * 4];
+    private readonly Vector3[] _corners = new Vector3[(AreaSize + 1) * (AreaSize + 1)];
     private readonly Vector3[] _sky = new Vector3[AreaSize * AreaSize];
     private readonly Vector3[] _lit = new Vector3[AreaSize * AreaSize];
     private readonly Vector3[] _tints = new Vector3[AreaSize * AreaSize];
     private readonly Vector3[] _bounced = new Vector3[AreaSize * AreaSize];
+    private readonly Vector3[] _shadows = new Vector3[AreaSize * AreaSize * 4];
 
     /// <param name="size">How many tiles wide and high the z-level is</param>
     /// <param name="tiles">What its tiles are like</param>
@@ -331,6 +333,7 @@ public sealed class LightField {
         }
 
         Array.Clear(_direct);
+        Array.Clear(_corners);
         var (low, high) = ChunksAround(chunk, LightChunks);
         for (var y = low.Y; y <= high.Y; y++) {
             for (var x = low.X; x <= high.X; x++) {
@@ -343,16 +346,14 @@ public sealed class LightField {
         }
 
         // The sky's light bounces along with the lights'
-        for (var i = 0; i < _lit.Length; i++)
-            _lit[i] = _direct[i] + _sky[i];
+        LightGrid.FindBounceSource(_direct, _sky, _lit);
 
         Array.Clear(_bounced);
         if (_bounce > 0)
             _area.Bounce(_lit, _tints, _bounce, UIBox2i.FromDimensions(Vector2i.Zero, new(AreaSize, AreaSize)), _bounced);
 
-        // Then all around each tile is the light bounced onto it or the sky's, which is drawn smoothed
-        for (var i = 0; i < _bounced.Length; i++)
-            _bounced[i] = LightGrid.Ambient(_bounced[i], _sky[i]);
+        _area.FindShadowLight(_bounced, _corners,
+            UIBox2i.FromDimensions(new(LightGrid.BounceMargin, LightGrid.BounceMargin), new(ChunkSize, ChunkSize)), _shadows);
 
         for (var y = 0; y < ChunkSize; y++) {
             for (var x = 0; x < ChunkSize; x++) {
@@ -360,7 +361,7 @@ public sealed class LightField {
 
                 light.Light[y * ChunkSize + x] = _area.IsOpaque(tile)
                     ? Vector3.Zero
-                    : LightGrid.Shown(_direct[tile.Y * AreaSize + tile.X] + _area.SmoothedOnTile(_bounced, tile));
+                    : LightGrid.Shown(_area.LightOn(_direct, _shadows, _sky, tile));
             }
         }
     }
@@ -379,8 +380,15 @@ public sealed class LightField {
 
         Shine(light);
         for (var y = Math.Max(corner.Y, 0); y < Math.Min(corner.Y + width, AreaSize); y++) {
-            for (var x = Math.Max(corner.X, 0); x < Math.Min(corner.X + width, AreaSize); x++)
-                _direct[y * AreaSize + x] += light.Color * light.Tiles[(y - corner.Y) * width + x - corner.X];
+            for (var x = Math.Max(corner.X, 0); x < Math.Min(corner.X + width, AreaSize); x++) {
+                for (var i = 0; i < 4; i++)
+                    _direct[(y * AreaSize + x) * 4 + i] += light.Color * light.Tiles[((y - corner.Y) * width + x - corner.X) * 4 + i];
+            }
+        }
+
+        for (var y = Math.Max(corner.Y, 0); y <= Math.Min(corner.Y + width, AreaSize); y++) {
+            for (var x = Math.Max(corner.X, 0); x <= Math.Min(corner.X + width, AreaSize); x++)
+                _corners[y * (AreaSize + 1) + x] += light.Color * light.Corners[(y - corner.Y) * (width + 1) + x - corner.X];
         }
     }
 
@@ -401,10 +409,12 @@ public sealed class LightField {
 
         var width = reach * 2 + 1;
         light.Depths ??= new float[LightGrid.Directions];
-        if (light.Tiles.Length != width * width)
-            light.Tiles = new float[width * width];
+        if (light.Tiles.Length != width * width * 4) {
+            light.Tiles = new float[width * width * 4];
+            light.Corners = new float[(width + 1) * (width + 1)];
+        }
 
-        _walls.Shine(light.Position, light.Range, light.Depths, light.Tiles);
+        _walls.Shine(light.Position, light.Range, light.Depths, light.Tiles, light.Corners);
         light.ShonePosition = light.Position;
         light.ShoneRange = light.Range;
         light.ShoneWalls = wallsStamp;
@@ -465,6 +475,7 @@ public sealed class LightField {
         // Where it shines, from Shine()
         public float[]? Depths;
         public float[] Tiles = [];
+        public float[] Corners = [];
         public Vector2 ShonePosition;
         public float ShoneRange;
         public long ShoneWalls;

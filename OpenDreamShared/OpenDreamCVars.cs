@@ -52,7 +52,8 @@ public abstract class OpenDreamCVars {
 
     /// <summary>
     /// How much of the light made with opendream_light() bounces off floors and walls, from 0 to 1. Set by the server, as it
-    /// changes how bright tiles are for DM code (opendream_lumcount()) too.
+    /// changes how bright tiles are for DM code (opendream_lumcount()) too. It only softens shadows: what would be dark with
+    /// vgstation13's lighting in BYOND stays dark, see LightGrid.FindShadowLight().
     /// </summary>
     public static readonly CVarDef<float> LightBounce =
         CVarDef.Create("opendream.light_bounce", 0.6f, CVar.SERVER | CVar.REPLICATED | CVar.ARCHIVE);
