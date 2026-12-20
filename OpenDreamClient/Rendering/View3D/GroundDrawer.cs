@@ -3,6 +3,23 @@ using Robust.Client.Graphics;
 namespace OpenDreamClient.Rendering.View3D;
 
 /// <summary>
+/// Which of the planes that <see cref="GroundDrawer"/> adds something to is being drawn
+/// </summary>
+internal enum PlanePass : byte {
+    /// <summary>None of them</summary>
+    None,
+
+    /// <summary>What stands up, see <see cref="WorldPlane"/></summary>
+    World,
+
+    /// <summary>The lighting plane</summary>
+    Light,
+
+    /// <summary>What can be clicked of what stands up</summary>
+    MouseMap
+}
+
+/// <summary>
 /// Draws what the 3D view adds to the planes, among their own sprites: fog, shadows, the cover over ground that's out of
 /// sight, and the light on what stands up
 /// </summary>
@@ -10,6 +27,13 @@ internal sealed class GroundDrawer(IView3DOverlay overlay, View3DTiles tiles, Wo
     ShadeDrawer shade, CardShadows shadows, StandingLight standing, ModelDrawer models, ReliefDrawer reliefs) {
     private PlanePass _pass;
     private int _nextFog;
+
+    /// <summary>
+    /// Forgets the last frame's sprites
+    /// </summary>
+    public void Clear() {
+        standing.Clear();
+    }
 
     /// <summary>
     /// Draws what goes under a plane's sprites

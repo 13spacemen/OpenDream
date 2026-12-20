@@ -27,6 +27,14 @@ internal sealed class StandingLight(IView3DOverlay overlay, View3DCamera camera,
     public RendererMetaData? Next => _next < _standing.Count ? _standing[_next].Sprite : null;
 
     /// <summary>
+    /// Forgets the sprites
+    /// </summary>
+    public void Clear() {
+        _standing.Clear();
+        _next = 0;
+    }
+
+    /// <summary>
     /// Starts again from the first sprite
     /// </summary>
     public void Restart() {

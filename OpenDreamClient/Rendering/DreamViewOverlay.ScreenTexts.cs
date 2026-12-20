@@ -45,7 +45,7 @@ internal sealed partial class DreamViewOverlay {
         if (MouseMapRenderEnabled || _interfaceManager.DefaultMap is not { } map || map.Viewport.GetScreenScale(viewport) is not { } scale)
             return;
 
-        var textsLeft = _spriteContainer.Count(sprite => !string.IsNullOrWhiteSpace(sprite.Maptext));
+        var textsLeft = Sprites.Count(sprite => !string.IsNullOrWhiteSpace(sprite.Maptext));
         if (textsLeft == 0)
             return;
 

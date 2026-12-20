@@ -117,8 +117,8 @@ internal sealed partial class DreamViewOverlay {
         if (!_shadowMaskActive && !View3D.Sight.IsActive)
             return;
 
-        for (int i = firstSprite; i < _spriteContainer.Count; i++)
-            _spriteContainer[i].ShadowMasked = true;
+        for (int i = firstSprite; i < Sprites.Count; i++)
+            Sprites[i].ShadowMasked = true;
     }
 
     private void RefreshShadowRenderTargets(Vector2i viewportSize, Vector2i outputSize) {

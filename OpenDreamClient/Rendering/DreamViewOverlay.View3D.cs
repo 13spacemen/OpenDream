@@ -30,11 +30,9 @@ internal sealed partial class DreamViewOverlay : IView3DOverlay {
     private ViewRange _tileViewRange;
 
     ViewRange IView3DOverlay.View => _interfaceManager.View;
-    List<RendererMetaData> IView3DOverlay.Sprites => _spriteContainer;
     Dictionary<int, DreamPlane> IView3DOverlay.Planes => Planes;
     ShaderInstance IView3DOverlay.BlockColorInstance => BlockColorInstance;
     int IView3DOverlay.DrawScale => _drawScale;
-    bool IView3DOverlay.IsDrawingCoverage => _drawingCoverage;
     bool IView3DOverlay.IsFillingClickMap => _fillingClickMap;
 
     /// <summary>

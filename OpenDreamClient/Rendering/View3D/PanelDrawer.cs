@@ -1,6 +1,3 @@
-using OpenDreamShared.Dream;
-using Robust.Client.Graphics;
-
 namespace OpenDreamClient.Rendering.View3D;
 
 /// <summary>

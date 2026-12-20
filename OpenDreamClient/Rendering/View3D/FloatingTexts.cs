@@ -16,9 +16,9 @@ internal sealed class FloatingTexts(IView3DOverlay overlay, View3DCamera camera,
     private readonly List<(RendererMetaData Atom, Box2 Lines)> _placed = new();
 
     /// <summary>
-    /// Starts another frame
+    /// Forgets the last frame's texts
     /// </summary>
-    public void Begin() {
+    public void Clear() {
         _texts.Clear();
         _placed.Clear();
     }

@@ -9,7 +9,13 @@ namespace OpenDreamClient.Rendering.View3D;
 /// without it.
 /// </summary>
 internal sealed class AtomRules {
-    private readonly List<(int Plane, float Lowest, float Highest, string? IconState)> _layers = new();
+    private readonly record struct LayerRule(int Plane, float Lowest, float Highest, string? IconState) {
+        public bool Contains(int plane, float layer) {
+            return plane == Plane && layer > Lowest - 0.0001f && layer < Highest + 0.0001f;
+        }
+    }
+
+    private readonly List<LayerRule> _layers = new();
     private readonly List<(string Name, string? IconState)> _names = new(), _leftOut = new();
 
     public void Parse(string rules) {
@@ -21,7 +27,7 @@ internal sealed class AtomRules {
             var parts = rule.Split(':');
             if (parts.Length is 2 or 3 && int.TryParse(parts[0], NumberStyles.Integer, CultureInfo.InvariantCulture, out var plane) &&
                 TryParseRange(parts[1], out var lowest, out var highest))
-                _layers.Add((plane, lowest, highest, parts.Length == 3 ? parts[2] : null));
+                _layers.Add(new LayerRule(plane, lowest, highest, parts.Length == 3 ? parts[2] : null));
             else if (rule.Length > 1 && rule[0] == '!')
                 _leftOut.Add((parts[0][1..], parts.Length > 1 ? parts[1] : null));
             else
@@ -30,17 +36,29 @@ internal sealed class AtomRules {
     }
 
     public bool Matches(RendererMetaData atom) {
+        // Looking up its name works out its animations, so that's left for when it matters
+        if (_names.Count == 0 && !IsOnLayer(atom.Plane, atom.Layer))
+            return false;
+
         return Matches(atom.Plane, atom.Layer, atom.MainIcon?.Appearance?.Name, atom.MainIcon?.IconState);
     }
 
     public bool Matches(int plane, float layer, string? name, string? iconState) {
         var picked = false;
         foreach (var rule in _layers) {
-            picked |= plane == rule.Plane && layer > rule.Lowest - 0.0001f && layer < rule.Highest + 0.0001f &&
-                      HasIconState(iconState, rule.IconState);
+            picked |= rule.Contains(plane, layer) && HasIconState(iconState, rule.IconState);
         }
 
         return (picked || IsNamed(_names, name, iconState)) && !IsNamed(_leftOut, name, iconState);
+    }
+
+    private bool IsOnLayer(int plane, float layer) {
+        foreach (var rule in _layers) {
+            if (rule.Contains(plane, layer))
+                return true;
+        }
+
+        return false;
     }
 
     private static bool TryParseRange(string layers, out float lowest, out float highest) {

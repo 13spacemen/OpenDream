@@ -156,7 +156,7 @@ internal sealed class AtomClassifier(IView3DOverlay overlay, View3DRules rules, 
         var sprite = atom.Sprite;
         if (atom.IsWall)
             return true;
-        if (!atom.IsTurf && atom.IsOpaque && IsOpaqueBox(sprite))
+        if (atom is { IsTurf: false, IsOpaque: true } && IsOpaqueBox(sprite))
             return true;
         if ((!atom.IsMovingDoor && !rules.Boxes.Matches(sprite)) || rules.Cards.Matches(sprite))
             return false;
@@ -239,7 +239,7 @@ internal sealed class AtomClassifier(IView3DOverlay overlay, View3DRules rules, 
 
         if (outOfSight && atom.Kind != View3DKind.Light)
             atom.Sprite.View3D.Seen = View3DSeen.Walls;
-        else if (sight.IsActive && !atom.IsTurf && atom.Kind == View3DKind.Flat && !atom.Sprite.ShadowMasked)
+        else if (sight.IsActive && atom is { IsTurf: false, Kind: View3DKind.Flat, Sprite.ShadowMasked: false })
             atom.Sprite.View3D.Seen = View3DSeen.Shade;
     }
 

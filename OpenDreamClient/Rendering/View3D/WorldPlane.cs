@@ -66,7 +66,7 @@ internal sealed class WorldPlane(IView3DOverlay overlay, View3DTiles tiles, ICly
     /// </summary>
     /// <returns>Whether it was</returns>
     public bool TryAdd(RendererMetaData sprite) {
-        if (sprite.Plane >= InsertBefore || (!sprite.View3D.StandsUp && sprite.View3D.Seen == View3DSeen.Normally))
+        if (sprite.Plane >= InsertBefore || sprite.View3D is { StandsUp: false, Seen: View3DSeen.Normally })
             return false;
 
         Plane!.Sprites.Add(sprite);

@@ -33,6 +33,13 @@ internal sealed class ReliefDrawer(QuadBatch batch, View3DCamera camera, ReliefS
     }
 
     /// <summary>
+    /// Forgets the queued sprites
+    /// </summary>
+    public void Clear() {
+        _queue.Clear();
+    }
+
+    /// <summary>
     /// Draws the queued pipes, a layer at a time. A layer covers the ones below it, whichever sprite they belong to.
     /// </summary>
     public void Flush() {
@@ -60,6 +67,6 @@ internal sealed class ReliefDrawer(QuadBatch batch, View3DCamera camera, ReliefS
             }
         }
 
-        _queue.Clear();
+        Clear();
     }
 }

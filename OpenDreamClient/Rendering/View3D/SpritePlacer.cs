@@ -15,9 +15,19 @@ internal sealed class SpritePlacer(IView3DOverlay overlay, View3DCamera camera, 
     private readonly Furniture _furniture = new(overlay, camera, rules, tiles);
     private readonly FloatingTexts _texts = new(overlay, camera, rules);
 
+    /// <summary>
+    /// Forgets the last frame's sprites
+    /// </summary>
+    public void Clear() {
+        _furniture.Clear();
+        _texts.Clear();
+    }
+
+    /// <summary>
+    /// Puts every sprite in its place
+    /// </summary>
     public void Place() {
-        _furniture.Begin();
-        _texts.Begin();
+        Clear();
 
         foreach (var sprite in overlay.Sprites) {
             switch (sprite.View3D.Kind) {

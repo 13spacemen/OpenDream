@@ -1,5 +1,4 @@
 using OpenDreamClient.Resources.ResourceTypes;
-using Robust.Client.Graphics;
 
 namespace OpenDreamClient.Rendering.View3D;
 

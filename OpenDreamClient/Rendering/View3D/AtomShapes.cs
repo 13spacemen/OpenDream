@@ -85,7 +85,7 @@ internal static class AtomShapes {
     /// <param name="onlyFull">Leave out the rows of the strip that don't go all the way along it: the struts of a
     /// barricade</param>
     /// <param name="footprint">The strip, in map coordinates</param>
-    /// <param name="glass">If it's see-through, see <see cref="RendererMetaData.View3D.PanelGlass"/></param>
+    /// <param name="glass">If it's see-through, see <see cref="View3DSprite.PanelGlass"/></param>
     public static bool FindEdgePanel(RendererMetaData atom, int iconSize, bool onlyFull, out Box2 footprint,
         out (Vector2 Point, float Fade)? glass) {
         footprint = default;

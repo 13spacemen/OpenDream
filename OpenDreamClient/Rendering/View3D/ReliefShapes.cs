@@ -68,9 +68,9 @@ internal sealed class ReliefShapes(IView3DOverlay overlay, View3DTiles tiles, Te
     private Shape? _bareTile;
 
     /// <summary>
-    /// Starts another frame
+    /// Forgets what's on each tile, for another frame, and throws away the textures once there are too many
     /// </summary>
-    public void Begin() {
+    public void Clear() {
         _shapes.Clear();
         if (_pages.Count <= MaxPages)
             return;

@@ -39,6 +39,15 @@ internal sealed class QuadBatch(IView3DOverlay overlay, View3DCamera camera) {
         _targetSize = targetSize;
     }
 
+    /// <summary>
+    /// Forgets the queued quads
+    /// </summary>
+    public void Clear() {
+        _vertices.Clear();
+        _texture = null;
+        _shader = null;
+    }
+
     public void SetCorner(int corner, Vector3 world, Vector2 uv) {
         World[corner] = world;
         UV[corner] = uv;
@@ -110,8 +119,6 @@ internal sealed class QuadBatch(IView3DOverlay overlay, View3DCamera camera) {
         _handle.UseShader(_shader);
         _handle.SetTransform(Matrix3x2.Identity);
         _handle.DrawPrimitives(DrawPrimitiveTopology.TriangleList, _texture!, CollectionsMarshal.AsSpan(_vertices));
-        _vertices.Clear();
-        _texture = null;
-        _shader = null;
+        Clear();
     }
 }

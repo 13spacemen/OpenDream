@@ -5,23 +5,6 @@ using Robust.Shared.Timing;
 namespace OpenDreamClient.Rendering.View3D;
 
 /// <summary>
-/// Which of the planes that fog is on is being drawn
-/// </summary>
-internal enum PlanePass : byte {
-    /// <summary>None of them</summary>
-    None,
-
-    /// <summary>What stands up, see <see cref="WorldPlane"/></summary>
-    World,
-
-    /// <summary>The lighting plane</summary>
-    Light,
-
-    /// <summary>What can be clicked of what stands up</summary>
-    MouseMap
-}
-
-/// <summary>
 /// Draws the fog (<see cref="Fog"/>)
 /// </summary>
 internal sealed class FogDrawer(IView3DOverlay overlay, QuadBatch batch, View3DRules rules, View3DTiles tiles, Fog fog, IClyde clyde,
@@ -38,9 +21,15 @@ internal sealed class FogDrawer(IView3DOverlay overlay, QuadBatch batch, View3DR
     /// </summary>
     public static readonly Color EdgeColor = new(Tint.R * Brightness[0], Tint.G * Brightness[0], Tint.B * Brightness[0]);
 
-    private static readonly Color DarkFloorColor = new(0.011f, 0.011f, 0.0115f);
+    /// <summary>
+    /// The color dark floor (<see cref="Fog.DarkPatches"/>) is filled in with, as it shows on the screen
+    /// </summary>
+    private static readonly Color DarkFillColor = new(0.011f, 0.011f, 0.0115f);
 
-    private static readonly float LeastLight = Color.FromSrgb(TileLighting.DarkFloor).R;
+    /// <summary>
+    /// <see cref="TileLighting.LeastLight"/>, as linear color
+    /// </summary>
+    private static readonly float LeastLinearLight = Color.FromSrgb(TileLighting.LeastLight).R;
 
     /// <summary>
     /// How many tiles the fog's pattern repeats over, and how fast it drifts, in repeats a second
@@ -58,9 +47,7 @@ internal sealed class FogDrawer(IView3DOverlay overlay, QuadBatch batch, View3DR
     private Color _vision;
 
     /// <summary>The fog's pattern. It repeats, so its texture coordinates can go past it.</summary>
-    public Texture Mist => _mist ??= GeneratedTextures.CreateMist(clyde);
-
-    private Texture? _mist;
+    public Texture Mist => field ??= GeneratedTextures.CreateMist(clyde);
 
     /// <summary>
     /// The point of the fog's pattern over a point of the map
@@ -102,9 +89,9 @@ internal sealed class FogDrawer(IView3DOverlay overlay, QuadBatch batch, View3DR
     /// ground
     /// </summary>
     public void DrawUnder(PlanePass pass) {
-        foreach (var patch in fog.DarkFloor) {
+        foreach (var patch in fog.DarkPatches) {
             SetGround(patch.Right, patch.Ahead, patch.Length);
-            QueuePlain(pass == PlanePass.Light ? LightColor(TileLighting.DarkFloor) : Unlit(DarkFloorColor, TileLighting.DarkFloor));
+            QueuePlain(pass == PlanePass.Light ? LightColor(TileLighting.LeastLight) : Unlit(DarkFillColor, TileLighting.LeastLight));
         }
 
         // Where fog slopes down away from the camera, the ground under it shows beyond it
@@ -201,7 +188,7 @@ internal sealed class FogDrawer(IView3DOverlay overlay, QuadBatch batch, View3DR
             Divide(linear.G, linearLight.G + _vision.G),
             Divide(linear.B, linearLight.B + _vision.B)));
 
-        static float Divide(float value, float by) => Math.Min(1, value / Math.Clamp(by, LeastLight, 1));
+        static float Divide(float value, float by) => Math.Min(1, value / Math.Clamp(by, LeastLinearLight, 1));
     }
 
     /// <summary>

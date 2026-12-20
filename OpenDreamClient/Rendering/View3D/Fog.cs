@@ -52,7 +52,7 @@ internal sealed class Fog(IView3DOverlay overlay, View3DCamera camera, View3DRul
     /// <summary>
     /// Floor that's too dark to see
     /// </summary>
-    public readonly List<Patch> DarkFloor = new();
+    public readonly List<Patch> DarkPatches = new();
 
     /// <summary>
     /// The places of tiles the player sees that fog comes down next to
@@ -64,7 +64,7 @@ internal sealed class Fog(IView3DOverlay overlay, View3DCamera camera, View3DRul
     public void Clear() {
         Patches.Clear();
         Low.Clear();
-        DarkFloor.Clear();
+        DarkPatches.Clear();
         Edges.Clear();
         _lowLight.Clear();
     }
@@ -99,7 +99,7 @@ internal sealed class Fog(IView3DOverlay overlay, View3DCamera camera, View3DRul
     /// What covers the tile this far from the eye's, if there's any fog
     /// </summary>
     public TileCover CoverAt(Vector2i offset) {
-        if (Patches.Count == 0 && DarkFloor.Count == 0)
+        if (Patches.Count == 0 && DarkPatches.Count == 0)
             return TileCover.Seen;
 
         return Cover.TryFind(offset, out var right, out var ahead) ? Cover[right, ahead] : TileCover.Seen;
@@ -192,7 +192,7 @@ internal sealed class Fog(IView3DOverlay overlay, View3DCamera camera, View3DRul
 
             var patch = new Patch(right, ahead, length, camera.DepthOf(Cover.CenterOf(right, ahead)), float.MaxValue);
             if (cover == TileCover.Dark)
-                DarkFloor.Add(patch);
+                DarkPatches.Add(patch);
             else if (cover == TileCover.LowFog)
                 Low.Add((patch, _lowLight[new Vector2i(right, ahead)]));
             else

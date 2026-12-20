@@ -9,7 +9,7 @@ internal sealed class TileLighting(IView3DOverlay overlay, View3DTiles tiles, Op
     /// <summary>
     /// The light of floor that's too dark to see, and the least there is on anything that's seen
     /// </summary>
-    public static readonly Color DarkFloor = Gray(0.08f);
+    public static readonly Color LeastLight = Gray(0.08f);
 
     public static Color Gray(float brightness) {
         return new Color(brightness, brightness, brightness);
@@ -44,7 +44,7 @@ internal sealed class TileLighting(IView3DOverlay overlay, View3DTiles tiles, Op
                     (matrix.c13 + matrix.c23 + matrix.c33 + matrix.c43) / 4);
         }
 
-        return new Color(Math.Clamp(light.R, DarkFloor.R, 1), Math.Clamp(light.G, DarkFloor.G, 1), Math.Clamp(light.B, DarkFloor.B, 1));
+        return new Color(Math.Clamp(light.R, LeastLight.R, 1), Math.Clamp(light.G, LeastLight.G, 1), Math.Clamp(light.B, LeastLight.B, 1));
     }
 
     /// <summary>

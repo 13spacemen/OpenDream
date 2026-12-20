@@ -34,6 +34,14 @@ internal sealed class ModelDrawer(View3DCamera camera, ModelFaces faces) {
     /// </summary>
     private RendererMetaData? _holder;
 
+    /// <summary>
+    /// Forgets the boxes that are still to be drawn
+    /// </summary>
+    public void Clear() {
+        _held.Clear();
+        _holder = null;
+    }
+
     public void Draw(SpriteQuad quad) {
         var model = quad.Sprite.View3D;
         for (var i = 0; i < 4; i++)

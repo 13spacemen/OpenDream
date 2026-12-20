@@ -3,7 +3,6 @@ using OpenDreamShared;
 using OpenDreamShared.Dream;
 using Robust.Client.Graphics;
 using Robust.Shared.Configuration;
-using Robust.Shared.GameObjects;
 using Robust.Shared.Map.Components;
 using Robust.Shared.Timing;
 
@@ -171,8 +170,8 @@ internal sealed class DreamView3D {
         _tiles.Begin(eyeTile, _camera.TileRange(_overlay.View));
         _icons.Begin();
         _models.Begin();
-        _reliefShapes.Begin();
         _fog.Clear();
+        ForgetSprites();
     }
 
     /// <summary>
@@ -187,8 +186,22 @@ internal sealed class DreamView3D {
         _tiles.Clear();
         _models.Clear();
         _fog.Clear();
+        ForgetSprites();
         Sight.Deactivate();
         World.Dispose();
+    }
+
+    /// <summary>
+    /// Lets go of the last frame's sprites, which the overlay uses again for others. Quads are only still waiting if an
+    /// exception cut that frame short.
+    /// </summary>
+    private void ForgetSprites() {
+        _placer.Clear();
+        _ground.Clear();
+        _reliefShapes.Clear();
+        _reliefDrawer.Clear();
+        _modelDrawer.Clear();
+        _batch.Clear();
     }
 
     /// <summary>
@@ -344,6 +357,9 @@ internal sealed class DreamView3D {
     /// Draws the quads that are waiting. Anything else drawn onto the same render target must come after this.
     /// </summary>
     public void Flush() {
+        if (!IsActive)
+            return;
+
         _reliefDrawer.Flush();
         _modelDrawer.Flush();
         _batch.Flush();

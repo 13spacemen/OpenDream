@@ -74,7 +74,11 @@ internal sealed partial class DreamViewOverlay : Overlay {
     private readonly EntityQuery<TransformComponent> _xformQuery;
     private readonly EntityQuery<DreamMobSightComponent> _mobSightQuery;
 
-    private readonly List<RendererMetaData> _spriteContainer = new();
+    /// <summary>
+    /// The sprites in view this frame
+    /// </summary>
+    public List<RendererMetaData> Sprites { get; } = new();
+
     private readonly Dictionary<string, RendererMetaData> _renderSourceSprites = new(); // For LinkPassMouse()
 
     private readonly Dictionary<BlendMode, ShaderInstance> _blendModeInstances;
@@ -685,7 +689,7 @@ internal sealed partial class DreamViewOverlay : Overlay {
         DreamIcon? icon = iconMetaData.MainIcon;
         if (icon == null)
             return;
-        if (_drawingCoverage && !CoversPlane(iconMetaData.BlendMode))
+        if (IsDrawingCoverage && !CoversPlane(iconMetaData.BlendMode))
             return;
 
         //KEEP_TOGETHER groups
@@ -803,13 +807,13 @@ internal sealed partial class DreamViewOverlay : Overlay {
     private void ProcessSprites(DrawingHandleWorld handle, Vector2i viewportSize, Box2 worldAABB) {
         using var _ = _prof.Group("process sprites / draw render targets");
 
-        LinkPassMouse(_spriteContainer, _renderSourceSprites);
+        LinkPassMouse(Sprites, _renderSourceSprites);
 
         if (View3D.IsActive)
             View3D.World.Prepare(viewportSize);
 
         //all sprites with render targets get handled first - these are ordered by sprites.Sort(), so we can just iterate normally
-        foreach (var sprite in _spriteContainer) {
+        foreach (var sprite in Sprites) {
             // What stands up in the 3D view goes on a plane of its own, so it can cover what's behind it on other planes
             if (string.IsNullOrEmpty(sprite.RenderTarget) && !sprite.IsPlaneMaster && View3D.IsActive && View3D.World.TryAdd(sprite))
                 continue;
@@ -941,7 +945,7 @@ internal sealed partial class DreamViewOverlay : Overlay {
     /// further in 3D.
     /// </summary>
     private void CollectVisibleSprites(ViewAlgorithm.Tile?[,] tiles, EntityUid gridUid, MapGridComponent grid, EntityUid eye, TileRef eyeTile, EntityUid? mob, sbyte seeVis, SightFlags sight, Box2 worldAABB, Box2 lookupAABB) {
-        _spriteContainer.Clear();
+        Sprites.Clear();
         if (View3D.IsActive)
             View3D.BeginCollecting((gridUid, grid), tiles, FindLightingPlane(eye));
 
@@ -968,9 +972,9 @@ internal sealed partial class DreamViewOverlay : Overlay {
             tValue = 0;
             //pass the turf coords for client.images lookup
             Vector3 turfCoords = new Vector3(tileRef.X, tileRef.Y, (int) worldPos.MapId);
-            var firstSprite = _spriteContainer.Count;
+            var firstSprite = Sprites.Count;
             var turfIcon = _appearanceSystem.GetTurfIcon((uint)tileRef.Tile.TypeId, tilePos.X, tilePos.Y, (int) worldPos.MapId);
-            ProcessIconComponents(turfIcon, worldPos.Position - Vector2.One, EntityUid.Invalid, false, false, ref tValue, _spriteContainer, seeVis, turfCoords: turfCoords, flick: flick);
+            ProcessIconComponents(turfIcon, worldPos.Position - Vector2.One, EntityUid.Invalid, false, false, ref tValue, Sprites, seeVis, turfCoords: turfCoords, flick: flick);
             if (!seeTurfs)
                 MarkShadowMasked(firstSprite);
 
@@ -1005,8 +1009,8 @@ internal sealed partial class DreamViewOverlay : Overlay {
                 var flick = _appearanceSystem.GetMovableFlick(entity);
 
                 tValue = 0;
-                var firstSprite = _spriteContainer.Count;
-                ProcessIconComponents(sprite.Icon, worldPos - new Vector2(0.5f), entity, false, false, ref tValue, _spriteContainer, seeVis, flick: flick);
+                var firstSprite = Sprites.Count;
+                ProcessIconComponents(sprite.Icon, worldPos - new Vector2(0.5f), entity, false, false, ref tValue, Sprites, seeVis, flick: flick);
                 if (!seenEverywhere)
                     MarkShadowMasked(firstSprite);
 
@@ -1037,7 +1041,7 @@ internal sealed partial class DreamViewOverlay : Overlay {
                 for (int x = 0; x < repeat.X; x++) {
                     for (int y = 0; y < repeat.Y; y++) {
                         tValue = 0;
-                        ProcessIconComponents(sprite.Icon, position + iconSize * new Vector2(x, y), uid, true, false, ref tValue, _spriteContainer, seeVis, flick: flick);
+                        ProcessIconComponents(sprite.Icon, position + iconSize * new Vector2(x, y), uid, true, false, ref tValue, Sprites, seeVis, flick: flick);
                     }
                 }
             }
@@ -1047,7 +1051,7 @@ internal sealed partial class DreamViewOverlay : Overlay {
             View3D.Arrange(EyeTileCorner(_lastView!), seesAll: seeTurfs || blind);
 
         using (_prof.Group("sort sprites")) {
-            _spriteContainer.Sort();
+            Sprites.Sort();
         }
     }
 
@@ -1134,7 +1138,7 @@ internal sealed partial class DreamViewOverlay : Overlay {
     private bool TryGetKeepTogetherContents(DrawingHandleWorld handle, RendererMetaData iconMetaData, List<RendererMetaData> sprites, Vector2i size, Vector2i margin) {
         const int positionScale = 256; // Coarse enough that how far an atom is from the map's corner makes no difference
 
-        if (_drawingCoverage)
+        if (IsDrawingCoverage)
             return false;
 
         var contents = _keepTogetherCache.Contents;

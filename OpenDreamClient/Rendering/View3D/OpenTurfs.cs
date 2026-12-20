@@ -1,4 +1,3 @@
-using Robust.Shared.GameObjects;
 using Robust.Shared.Map.Components;
 
 namespace OpenDreamClient.Rendering.View3D;

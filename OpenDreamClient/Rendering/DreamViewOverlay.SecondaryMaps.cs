@@ -98,7 +98,7 @@ internal sealed partial class DreamViewOverlay {
     }
 
     private void CollectSecondaryMapSprites(SecondaryMapView view, Box2 worldAABB, sbyte seeVis) {
-        _spriteContainer.Clear();
+        Sprites.Clear();
 
         // Screen positions are from the bottom-left of what the map shows
         var viewOffset = worldAABB.BottomLeft - view.Origin;
@@ -120,12 +120,12 @@ internal sealed partial class DreamViewOverlay {
             for (int x = 0; x < repeat.X; x++) {
                 for (int y = 0; y < repeat.Y; y++) {
                     int tValue = 0;
-                    ProcessIconComponents(sprite.Icon, position + iconSize * new Vector2(x, y), uid, true, false, ref tValue, _spriteContainer, seeVis, flick: flick);
+                    ProcessIconComponents(sprite.Icon, position + iconSize * new Vector2(x, y), uid, true, false, ref tValue, Sprites, seeVis, flick: flick);
                 }
             }
         }
 
-        _spriteContainer.Sort();
+        Sprites.Sort();
     }
 
     /// <summary>
