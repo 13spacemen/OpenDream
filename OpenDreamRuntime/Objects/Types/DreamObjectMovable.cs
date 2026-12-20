@@ -67,7 +67,7 @@ public class DreamObjectMovable : DreamObjectAtom {
         AtomManager.SetSpriteAppearance((Entity, SpriteComponent), AtomManager.GetAppearanceFromDefinition(ObjectDefinition));
 
         _transformComponent = EntityManager.GetComponent<TransformComponent>(Entity);
-        _contents = new MovableContentsList(ObjectTree.List.ObjectDefinition, this, _transformComponent);
+        _contents = new MovableContentsList(ObjectTree.List.ObjectDefinition, this);
     }
 
     public override void Initialize(DreamProcArguments args) {
@@ -214,6 +214,9 @@ public class DreamObjectMovable : DreamObjectAtom {
 
                 ScreenLoc = screenLoc;
                 break;
+            case "contents":
+                _contents.SetContents(value);
+                break;
             case "particles":
                 value.TryGetValueAsDreamObject<DreamObjectParticles>(out var particles);
 
@@ -231,10 +234,21 @@ public class DreamObjectMovable : DreamObjectAtom {
         if (loc is DreamObjectArea area)
             loc = GetFirstTurf(area) ?? (DreamObjectAtom)area;
 
+        // Nothing can be in itself, or in something that's in it. BYOND leaves it where it is.
+        for (var container = loc as DreamObjectMovable; container != null; container = container.Loc as DreamObjectMovable) {
+            if (container == this)
+                return;
+        }
+
         var oldLoc = Loc;
 
         loc?.IncRef();
         Loc = loc;
+
+        // Putting it in what it's already in moves it to the end of the contents
+        (oldLoc as DreamObjectMovable)?._contents.OnExited(this);
+        (loc as DreamObjectMovable)?._contents.OnEntered(this);
+
         if (TransformSystem == null) {
             oldLoc?.DecRef();
             return;

@@ -195,3 +195,44 @@ var/global/args_evaluated = ""
 	desc = args_describe(input("Pick an icon") as null|icon)
 /mob/args/verb/just_text(message as text)
 	desc = args_describe(message)
+
+//Used by GameTests.Drag.cs. A box that shows what's in it, and lets it be rearranged as vgstation13's storage items do.
+/obj/drag_background
+	screen_loc = "4,2 to 10,2"
+	var/obj/drag_box/master
+
+/obj/drag_box
+	var/mob/seen_by
+	var/obj/drag_background/background
+
+/obj/drag_box/New()
+	..()
+	background = new
+	background.master = src
+	for(var/item_name in list("a", "b", "c", "d"))
+		var/obj/drag_item/I = new(src)
+		I.name = item_name
+
+/obj/drag_box/proc/show_to(mob/M)
+	seen_by = M
+	M.client.screen += background
+	M.client.screen += contents
+	var/x = 4
+	for(var/obj/O in contents)
+		O.screen_loc = "[x++],2"
+
+/obj/drag_item/MouseDrop(atom/over_object)
+	var/obj/drag_box/box = loc
+	if(usr != box.seen_by)
+		return
+	if(over_object.loc == box)
+		var/index = box.contents.Find(over_object)
+		var/list/new_contents = box.contents.Copy()
+		new_contents -= src
+		new_contents.Insert(index, src)
+		box.contents = new_contents
+	else if(istype(over_object, /obj/drag_background))
+		var/obj/drag_background/background = over_object
+		background.master.contents -= src
+		background.master.contents += src
+	box.show_to(usr)
