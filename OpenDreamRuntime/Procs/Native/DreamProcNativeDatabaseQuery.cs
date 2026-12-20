@@ -86,8 +86,8 @@ internal static class DreamProcNativeDatabaseQuery {
             return new DreamValue(query.ExecuteCommand(database) ? 1 : 0);
         if (databaseArg.TryGetValueAsString(out var filename))
             return new DreamValue(query.ExecuteCommand(filename) ? 1 : 0);
-        if (databaseArg.TryGetValueAsDreamResource(out var resource) && resource.ResourcePath != null)
-            return new DreamValue(query.ExecuteCommand(resource.ResourcePath) ? 1 : 0);
+        if (databaseArg.TryGetValueAsDreamResource(out var resource) && resource is { IsUpload: false, ResourcePath: { } path })
+            return new DreamValue(query.ExecuteCommand(path) ? 1 : 0);
 
         return new DreamValue(0);
     }

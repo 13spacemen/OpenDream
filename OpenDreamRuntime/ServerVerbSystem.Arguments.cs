@@ -94,6 +94,8 @@ public sealed partial class ServerVerbSystem {
                     value = new(picked);
                     value.IncRef(); // Nothing else may hold it while we get the list
                     converted[i] = value;
+                    if (!IsOfAtomType(picked, types)) // It can be from another argument's list
+                        return choice.Name;
                     if (!Contains(await GetList(state, connection, src, verb, i, converted[..i]), value))
                         return $"{choice.Name} (no longer there)";
                     valid = true;
@@ -195,7 +197,7 @@ public sealed partial class ServerVerbSystem {
     /// Of things with the same name there's only the first, as in BYOND.
     /// </summary>
     private IEnumerable<(string Name, DreamValue Value)> EnumerateNames(DreamConnection connection, DreamValue list, DreamValueType types) {
-        var atomTypes = types & DreamValueType.AllAtomTypes;
+        var hasAtomTypes = (types & DreamValueType.AllAtomTypes) != 0;
         var seeInvisible = connection.Mob?.SeeInvisible ?? 0;
         var names = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
 
@@ -207,7 +209,7 @@ public sealed partial class ServerVerbSystem {
             string name;
 
             if (value.TryGetValueAsDreamObject<DreamObjectAtom>(out var atom)) {
-                if (atomTypes != 0 && (atomTypes & GetAtomType(atom)) == 0)
+                if (!IsOfAtomType(atom, types))
                     continue;
                 if (!_atomManager.TryGetAppearance(atom, out var appearance) || ReferenceEquals(appearance, lastAppearance))
                     continue;
@@ -217,7 +219,7 @@ public sealed partial class ServerVerbSystem {
                     continue;
 
                 name = appearance.Name;
-            } else if (atomTypes == 0 && !value.IsNull) {
+            } else if (!hasAtomTypes && !value.IsNull) {
                 name = value.StringifyWithoutArticle();
             } else {
                 continue;
@@ -227,6 +229,15 @@ public sealed partial class ServerVerbSystem {
             if (name.Length != 0 && names.Add(name))
                 yield return (name, value);
         }
+    }
+
+    /// <summary>
+    /// Whether an atom is one of the types that an argument takes. Any is, if it doesn't name a type of atom.
+    /// </summary>
+    private static bool IsOfAtomType(DreamObjectAtom atom, DreamValueType types) {
+        var atomTypes = types & DreamValueType.AllAtomTypes;
+
+        return atomTypes == 0 || (atomTypes & GetAtomType(atom)) != 0;
     }
 
     private static DreamValueType GetAtomType(DreamObjectAtom atom) {

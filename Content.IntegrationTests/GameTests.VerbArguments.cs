@@ -316,6 +316,32 @@ public sealed partial class GameTests {
         Assert.That(await RunArgsVerb("mob_in_global", [new VerbSystem.VerbArgChoice("mouse", 12345)]), Is.EqualTo(Cancelled));
     }
 
+    /// <summary>
+    /// A modified client can use the list of one argument for another that takes other types
+    /// </summary>
+    [Test]
+    public async Task PickedVerbArgumentIsOfRightType() {
+        const int requestId = 777;
+
+        await SetUpVerbArguments();
+        ClientObjectReference src = default;
+        int? verbId = null;
+        await _server.WaitPost(() => {
+            src = _server.ResolveDependency<DreamManager>().GetClientReference(_argsMob);
+            verbId = _argsMob.GetProc("mob_or_obj").VerbId;
+        });
+
+        await _client.WaitPost(() => _client.ResolveDependency<IEntityManager>().EntityNetManager.SendSystemNetworkMessage(
+            new VerbSystem.RequestVerbChoicesEvent(requestId, src, verbId.Value, [], string.Empty)));
+        await RunTicksSync(_client, _server, 10);
+
+        var ball = new VerbSystem.VerbArgChoice("ball", requestId);
+        Assert.That(await RunArgsVerb("mob_or_obj", [ball]), Is.EqualTo("/obj/args_thing ball"));
+        Assert.That(await RunArgsVerb("untyped_in", [ball]), Is.EqualTo("/obj/args_thing ball")); // Takes anything
+        Assert.That(await RunArgsVerb("mob_in_global", [ball]), Is.EqualTo(Cancelled));
+        AssertProblem("not valid: ball");
+    }
+
     private void SetArgsMobs(params DreamValue[] mobs) {
         _server.ResolveDependency<DreamObjectTree>().TryGetGlobalProc("args_set_mobs", out var setMobs);
         DreamThread.Run(setMobs, null, null, mobs).Dispose();
