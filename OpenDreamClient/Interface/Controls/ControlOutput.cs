@@ -30,15 +30,18 @@ public sealed partial class ControlOutput(ControlDescriptor controlDescriptor, C
     }
 
     public override void Output(string value, string? data) {
-        var msg = new FormattedMessage(2);
+        // Each <div> with a background is its own row, shaded with it
+        foreach (var (html, background) in HtmlBlocks.Split(value.Replace("\t", "    "))) {
+            var msg = new FormattedMessage(2);
 
-        msg.PushColor(ControlDescriptor.TextColor.Value);
-        msg.PushTag(new MarkupNode("font", null, null)); // Use the default font and font size
-        var hasLinks = HtmlParser.ParseForLabel(value.Replace("\t", "    "), msg, _styleSheet, ((ControlDescriptorOutput)ControlDescriptor).LinkColor.Value);
-        msg.Pop();
-        msg.Pop();
+            msg.PushColor(ControlDescriptor.TextColor.Value);
+            msg.PushTag(new MarkupNode("font", null, null)); // Use the default font and font size
+            var hasLinks = HtmlParser.ParseForLabel(html, msg, _styleSheet, ((ControlDescriptorOutput)ControlDescriptor).LinkColor.Value);
+            msg.Pop();
+            msg.Pop();
 
-        _textBox.AddMessage(msg, hasLinks ? OpenLink : null);
+            _textBox.AddMessage(msg, hasLinks ? OpenLink : null, background);
+        }
     }
 
     /// <summary>

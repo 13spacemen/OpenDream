@@ -46,7 +46,8 @@ public sealed class OutputControl : Control {
     }
 
     /// <param name="linkClicked">Called with the address of a link in it that's clicked, or null if it has none</param>
-    public void AddMessage(FormattedMessage message, Action<string>? linkClicked = null) {
+    /// <param name="background">The color of the row behind it, or null for none</param>
+    public void AddMessage(FormattedMessage message, Action<string>? linkClicked = null, Color? background = null) {
         RichTextLabel label;
         if (linkClicked != null) {
             var linkLabel = new LinkLabel();
@@ -57,7 +58,15 @@ public sealed class OutputControl : Control {
         }
 
         label.SetMessage(message, HtmlParser.LabelTags);
-        _messageContainer.AddChild(label);
+        if (background is { } color) {
+            _messageContainer.AddChild(new PanelContainer {
+                HorizontalExpand = true,
+                PanelOverride = new StyleBoxFlat(color),
+                Children = { label }
+            });
+        } else {
+            _messageContainer.AddChild(label);
+        }
     }
 
     public void Clear() {
