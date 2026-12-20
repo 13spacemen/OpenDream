@@ -871,6 +871,34 @@ internal static class DreamProcNativeRoot {
         throw new DMException("Invalid path argument");
     }
 
+    [DreamProc("get_step_away")]
+    [DreamProcParameter("Ref", Type = DreamValueTypeFlag.DreamObject)]
+    [DreamProcParameter("Trg", Type = DreamValueTypeFlag.DreamObject)]
+    [DreamProcParameter("Max", Type = DreamValueTypeFlag.Float, DefaultValue = 0)]
+    public static DreamValue NativeProc_get_step_away(NativeProc.Bundle bundle, DreamObject? src, DreamObject? usr) {
+        var refArg = bundle.GetArgument(0, "Ref");
+        var trgArg = bundle.GetArgument(1, "Trg");
+
+        if (!refArg.TryGetValueAsDreamObject<DreamObjectAtom>(out var refAtom))
+            return DreamValue.Null;
+        if (!trgArg.TryGetValueAsDreamObject<DreamObjectAtom>(out var trgAtom))
+            return DreamValue.Null;
+
+        bundle.GetArgument(2, "Max").TryGetValueAsInteger(out var max);
+        if (DreamProcNativeHelpers.GetDist(refArg, trgArg) > DreamProcNativeHelpers.GetAwayRange(bundle.DreamManager, max))
+            return DreamValue.Null;
+
+        // TODO: Consider obstacles
+        var dir = DreamProcNativeHelpers.GetDir(bundle.AtomManager, trgAtom, refAtom);
+        if (dir == AtomDirection.None) // Any way is away from where it stands
+            dir = DreamProcNativeHelpers.GetRandomDirection(bundle.DreamManager);
+
+        var stepLoc = DreamProcNativeHelpers.GetStep(bundle.AtomManager, bundle.MapManager, refAtom, dir);
+
+        stepLoc?.IncRef();
+        return new(stepLoc);
+    }
+
     [DreamProc("get_step_to")]
     [DreamProcParameter("Ref", Type = DreamValueTypeFlag.DreamObject)]
     [DreamProcParameter("Trg", Type = DreamValueTypeFlag.DreamObject)]
@@ -901,6 +929,7 @@ internal static class DreamProcNativeRoot {
             _ => DreamProcNativeHelpers.GetStep(bundle.AtomManager, bundle.MapManager, refAtom, direction)
         };
 
+        stepLoc?.IncRef(); // The caller releases what it gets, and the turf would be deleted
         return new(stepLoc);
     }
 
@@ -3360,7 +3389,7 @@ internal static class DreamProcNativeRoot {
     [DreamProc("walk_away")]
     [DreamProcParameter("Ref", Type = DreamValueTypeFlag.DreamObject)]
     [DreamProcParameter("Trg", Type = DreamValueTypeFlag.DreamObject)]
-    [DreamProcParameter("Max", Type = DreamValueTypeFlag.Float, DefaultValue = 5)]
+    [DreamProcParameter("Max", Type = DreamValueTypeFlag.Float, DefaultValue = 0)]
     [DreamProcParameter("Lag", Type = DreamValueTypeFlag.Float, DefaultValue = 0)]
     [DreamProcParameter("Speed", Type = DreamValueTypeFlag.Float, DefaultValue = 0)]
     public static DreamValue NativeProc_walk_away(NativeProc.Bundle bundle, DreamObject? src, DreamObject? usr) {
@@ -3376,7 +3405,7 @@ internal static class DreamProcNativeRoot {
         bundle.GetArgument(3, "Lag").TryGetValueAsInteger(out var lag);
         bundle.GetArgument(4, "Speed").TryGetValueAsInteger(out var speed);
 
-        bundle.WalkManager.StartWalkAway(refAtom, trgAtom, max, lag, speed);
+        bundle.WalkManager.StartWalkAway(refAtom, trgAtom, DreamProcNativeHelpers.GetAwayRange(bundle.DreamManager, max), lag, speed);
         return DreamValue.Null;
     }
 

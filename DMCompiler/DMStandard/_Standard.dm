@@ -35,6 +35,7 @@ proc/floor(A) as num
 proc/fract(n) as num
 proc/ftime(File, IsCreationTime = 0) as num
 proc/generator(type, A, B, rand) as /generator
+proc/get_step_away(Ref, Trg, Max=0)
 proc/get_step_to(Ref, Trg, Min=0) as num
 proc/get_steps_to(Ref, Trg, Min=0) as /list
 proc/gradient(A, index)
@@ -136,7 +137,7 @@ proc/viewers(Depth, Center = usr) as /list
 proc/walk(Ref, Dir, Lag = 0, Speed = 0)
 proc/walk_rand(Ref,Lag = 0,Speed = 0)
 proc/walk_to(Ref, Trg, Min = 0, Lag = 0, Speed = 0)
-proc/walk_away(Ref,Trg,Max=5,Lag=0,Speed=0)
+proc/walk_away(Ref,Trg,Max=0,Lag=0,Speed=0)
 proc/walk_towards(Ref,Trg,Lag=0,Speed=0)
 proc/winclone(player, window_name, clone_name)
 proc/winexists(player, control_id) as text
@@ -183,33 +184,20 @@ proc/winset(player, control_id, params)
 	
 	return Ref.Move(NewLoc, Dir)
 
-/proc/step_away(atom/movable/Ref as /atom/movable, /atom/Trg, Max=5, Speed=0) as num
-    return Ref.Move(get_step_away(Ref, Trg, Max), turn(get_dir(Ref, Trg), 180))
+/proc/step_away(atom/movable/Ref as /atom/movable, /atom/Trg, Max=0, Speed=0) as num
+    return Ref.Move(get_step_away(Ref, Trg, Max), get_dir(Trg, Ref))
 
 /proc/step_to(atom/movable/Ref, atom/Trg, Min = 0, Speed = 0) as num
 	//TODO: Consider obstacles
 
 	var/dist = get_dist(Ref, Trg)
-	if (dist <= Min) return
+	if (dist <= Min) return 0
 
 	var/step_dir = get_dir(Ref, Trg)
 	return step(Ref, step_dir, Speed)
 
-proc/get_dist(atom/Loc1, atom/Loc2) as num
-	if (!istype(Loc1) || !istype(Loc2)) return 127
-	if (Loc1 == Loc2) return -1
-
-	var/distX = Loc2.x - Loc1.x
-	var/distY = Loc2.y - Loc1.y
-	return round(sqrt(distX ** 2 + distY ** 2))
-
 proc/get_step_towards(atom/movable/Ref, /atom/Trg)
 	var/dir = get_dir(Ref, Trg)
-
-	return get_step(Ref, dir)
-
-proc/get_step_away(atom/movable/Ref, /atom/Trg, Max = 5)
-	var/dir = turn(get_dir(Ref, Trg), 180)
 
 	return get_step(Ref, dir)
 

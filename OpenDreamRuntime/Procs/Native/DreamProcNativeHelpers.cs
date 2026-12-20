@@ -918,6 +918,40 @@ internal static partial class DreamProcNativeHelpers {
     }
 
     /// <summary>
+    /// get_dist(): the larger of the x and y distances between two atoms, whatever z-levels they're on.<br/>
+    /// -1 for the same value twice, even when it's no atom. Infinity when either one isn't on the map, which includes areas.
+    /// </summary>
+    public static float GetDist(DreamValue loc1, DreamValue loc2) {
+        if (loc1 == loc2)
+            return -1;
+        if (GetTurf(loc1) is not { } turf1 || GetTurf(loc2) is not { } turf2)
+            return float.PositiveInfinity;
+
+        return Math.Max(Math.Abs(turf1.X - turf2.X), Math.Abs(turf1.Y - turf2.Y));
+    }
+
+    /// <summary>
+    /// The turf that something is on, through whatever contains it. Null when it isn't on the map.
+    /// </summary>
+    private static DreamObjectTurf? GetTurf(DreamValue value) {
+        if (!value.TryGetValueAsDreamObject<DreamObjectAtom>(out var atom))
+            return null;
+
+        while (atom is DreamObjectMovable movable)
+            atom = movable.Loc;
+
+        return atom as DreamObjectTurf;
+    }
+
+    /// <summary>
+    /// How far something can be for get_step_away(), step_away() and walk_away() to still move it.
+    /// A Max below 1 stands for one tile more than world.view.
+    /// </summary>
+    public static int GetAwayRange(DreamManager dreamManager, int max) {
+        return (max >= 1) ? max : dreamManager.WorldInstance.DefaultView.BiggestAxis / 2 + 1;
+    }
+
+    /// <summary>
     /// Gets the turf 1 step away from an atom in the given direction
     /// </summary>
     public static DreamObjectTurf? GetStep(AtomManager atomManager, IDreamMapManager mapManager, DreamObjectAtom loc,

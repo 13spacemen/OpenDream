@@ -414,6 +414,11 @@ internal class DMExpressionBuilder(ExpressionContext ctx, DMExpressionBuilder.Sc
                     BuildExpression(getDir.LHS, inferredPath),
                     BuildExpression(getDir.RHS, inferredPath));
                 break;
+            case DMASTGetDist getDist:
+                result = new GetDist(getDist.Location,
+                    BuildExpression(getDist.LHS, inferredPath),
+                    BuildExpression(getDist.RHS, inferredPath));
+                break;
             case DMASTProb prob:
                 result = new Prob(prob.Location,
                     BuildExpression(prob.Value, inferredPath));
