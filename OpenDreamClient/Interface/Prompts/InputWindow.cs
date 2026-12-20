@@ -6,12 +6,15 @@ namespace OpenDreamClient.Interface.Prompts;
 
 [Virtual]
 internal class InputWindow : PromptWindow {
+    internal override bool CanCancel { get; }
+
     private Control? _focusControl;
 
     protected InputWindow(string title, string message, bool canCancel,
         Action<DreamValueType, object?>? onClose) : base(title, message, onClose) {
         CreateButton("Ok", true);
-        if (canCancel) CreateButton("Cancel", false);
+        if (canCancel) CreateButton(CancelButton, false);
+        CanCancel = canCancel;
     }
 
     /// <summary>

@@ -28,6 +28,8 @@ public abstract class PromptWindow : Control {
     /// </summary>
     internal PromptHostWindow? Host;
 
+    protected const string CancelButton = "Cancel";
+
     protected readonly Control InputControl;
     protected string DefaultButton;
 
@@ -54,10 +56,11 @@ public abstract class PromptWindow : Control {
         _buttonPanel.VerticalAlignment = VAlignment.Bottom;
 
         InputControl = new Control {
-            VerticalExpand = true
+            VerticalExpand = true,
+            RectClipContent = true // In a window that's too small, a list would be drawn over the rest
         };
 
-        var dockPanel = new BoxContainer();
+        var dockPanel = new ButtonsFirstContainer();
         dockPanel.Orientation = BoxContainer.LayoutOrientation.Vertical;
         dockPanel.Margin = new Thickness(5);
         dockPanel.Children.Add(messageScroll);
@@ -103,6 +106,16 @@ public abstract class PromptWindow : Control {
     }
 
     /// <summary>
+    /// Whether this has a Cancel button. Closing the window and Escape do the same as that button, or nothing without one.
+    /// </summary>
+    internal virtual bool CanCancel => false;
+
+    internal void Cancel() {
+        if (CanCancel)
+            ButtonClicked(CancelButton);
+    }
+
+    /// <summary>
     /// Called once the prompt's window is visible
     /// </summary>
     protected internal virtual void Shown() {
@@ -110,6 +123,25 @@ public abstract class PromptWindow : Control {
 
     internal void OnClosed() {
         Closed?.Invoke();
+    }
+
+    /// <summary>
+    /// A vertical <see cref="BoxContainer"/> whose last child, the buttons, gets its room first, and then the one above it.
+    /// The window can be smaller than it was asked to be, as the window manager has the last word. The buttons would
+    /// be outside of it then, or get no room at all.
+    /// </summary>
+    private sealed class ButtonsFirstContainer : BoxContainer {
+        protected override Vector2 MeasureOverride(Vector2 availableSize) {
+            var size = Vector2.Zero;
+
+            for (var i = ChildCount - 1; i >= 0; i--) {
+                var child = GetChild(i);
+                child.Measure(availableSize with { Y = Math.Max(0, availableSize.Y - size.Y) });
+                size = new Vector2(Math.Max(size.X, child.DesiredSize.X), size.Y + child.DesiredSize.Y);
+            }
+
+            return size;
+        }
     }
 
     private void Close() {
