@@ -8,6 +8,17 @@ namespace OpenDreamClient.Interface.Prompts;
 /// What's in a prompt's window. The window itself is a <see cref="PromptHostWindow"/>.
 /// </summary>
 public abstract class PromptWindow : Control {
+    /// <summary>
+    /// How wide the message can be before it goes on to the next line.
+    /// That's about 57 characters, as in BYOND's text prompt: its message is 280 pixels wide, in a smaller font.
+    /// </summary>
+    private const float MaxMessageWidth = 450;
+
+    /// <summary>
+    /// How high the message can be before it scrolls, so that the buttons below it stay on the screen
+    /// </summary>
+    private const float MaxMessageHeight = 300;
+
     public event Action? Closed;
 
     public readonly string Title;
@@ -30,9 +41,11 @@ public abstract class PromptWindow : Control {
 
         Title = !string.IsNullOrEmpty(title) ? title : "OpenDream";
 
-        Label messageLabel = new Label();
+        var messageLabel = new PromptLabel(message, MaxMessageWidth);
         messageLabel.Margin = new Thickness(5);
-        messageLabel.Text = message;
+
+        var messageScroll = new MessageScrollContainer();
+        messageScroll.AddChild(messageLabel);
 
         _buttonPanel = new BoxContainer();
         _buttonPanel.Margin = new Thickness(5);
@@ -47,7 +60,7 @@ public abstract class PromptWindow : Control {
         var dockPanel = new BoxContainer();
         dockPanel.Orientation = BoxContainer.LayoutOrientation.Vertical;
         dockPanel.Margin = new Thickness(5);
-        dockPanel.Children.Add(messageLabel);
+        dockPanel.Children.Add(messageScroll);
         dockPanel.Children.Add(InputControl);
         dockPanel.Children.Add(_buttonPanel);
 
@@ -60,7 +73,7 @@ public abstract class PromptWindow : Control {
     protected void CreateButton(string text, bool isDefault) {
         Button button = new Button() {
             Margin = new Thickness(15, 0, 0, 0),
-            Children = { new Label { Text = text, Margin = new Thickness(5, 2, 5, 2) } }
+            Children = { new PromptLabel(text, MaxMessageWidth) { Margin = new Thickness(5, 2, 5, 2) } }
         };
 
         if (isDefault)
@@ -103,5 +116,18 @@ public abstract class PromptWindow : Control {
         //Don't allow closing if there hasn't been a response to the prompt
         if (_promptFinished)
             Host?.HidePrompt();
+    }
+
+    private sealed class MessageScrollContainer : ScrollContainer {
+        public MessageScrollContainer() {
+            HScrollEnabled = false;
+            ReturnMeasure = true;
+            MaxHeight = MaxMessageHeight;
+        }
+
+        protected override Vector2 MeasureOverride(Vector2 availableSize) {
+            // The message wraps by itself. With a limited width, room for the scroll bar is taken from it, also without one.
+            return base.MeasureOverride(availableSize with { X = float.PositiveInfinity });
+        }
     }
 }

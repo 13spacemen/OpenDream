@@ -200,14 +200,14 @@ public sealed class PromptTests : ContentUnitTest {
     /// <summary>
     /// A list prompt, laid out as in its window, with characters 10 pixels wide
     /// </summary>
-    private ListPrompt CreateListPrompt(string[] entries, string defaultValue = "", string message = "Message") {
-        var prompt = new ListPrompt("Title", message, defaultValue, true, entries, (type, value) => _answers.Add((type, value))) {
-            Stylesheet = new Stylesheet([
-                StylesheetHelpers.Element().Prop("font", new TestFont()),
-                StylesheetHelpers.Element<VScrollBar>().Prop(ScrollBar.StylePropertyGrabber, CreateScrollBarStyle()),
-                StylesheetHelpers.Element<HScrollBar>().Prop(ScrollBar.StylePropertyGrabber, CreateScrollBarStyle())
-            ])
-        };
+    private ListPrompt CreateListPrompt(string[] entries, string defaultValue = "", string message = "Message") =>
+        LayOut(new ListPrompt("Title", message, defaultValue, true, entries, (type, value) => _answers.Add((type, value))));
+
+    /// <summary>
+    /// Lays out a prompt as in its window, with characters 10 pixels wide
+    /// </summary>
+    private static T LayOut<T>(T prompt) where T : PromptWindow {
+        prompt.Stylesheet = CreateStylesheet();
 
         // As PromptHostWindow does it
         prompt.Measure(Vector2Helpers.Infinity);
@@ -221,6 +221,14 @@ public sealed class PromptTests : ContentUnitTest {
         root.AddChild(prompt);
         UpdateFrame();
         return prompt;
+    }
+
+    private static Stylesheet CreateStylesheet() {
+        return new Stylesheet([
+            StylesheetHelpers.Element().Prop("font", new TestFont()),
+            StylesheetHelpers.Element<VScrollBar>().Prop(ScrollBar.StylePropertyGrabber, CreateScrollBarStyle()),
+            StylesheetHelpers.Element<HScrollBar>().Prop(ScrollBar.StylePropertyGrabber, CreateScrollBarStyle())
+        ]);
 
         StyleBox CreateScrollBarStyle() => new StyleBoxFlat { ContentMarginLeftOverride = 10, ContentMarginTopOverride = 10 };
     }
@@ -236,7 +244,7 @@ public sealed class PromptTests : ContentUnitTest {
     }
 
     private static ItemList GetList(PromptWindow prompt) => Descendants(prompt).OfType<ItemList>().Single();
-    private static VScrollBar GetVerticalBar(PromptWindow prompt) => Descendants(prompt).OfType<VScrollBar>().Single();
+    private static VScrollBar GetVerticalBar(PromptWindow prompt) => GetList(prompt).Children.OfType<VScrollBar>().Single();
 
     private static HScrollBar? GetHorizontalBar(PromptWindow prompt) =>
         Descendants(prompt).OfType<HScrollBar>().SingleOrDefault(bar => bar.Visible);
@@ -349,8 +357,10 @@ public sealed class PromptTests : ContentUnitTest {
         Assert.That(GetList(prompt).Width, Is.EqualTo(prompt.Width - 10));
 
         // Nor does one that only fits because the message made the window wider
-        var height = GetList(CreateListPrompt(["Zero", "One", "Two"], message: LongEntry + LongEntry)).Height;
-        prompt = CreateListPrompt([LongEntry, "One", "Two"], message: LongEntry + LongEntry);
+        var entry = LongEntry[..35];
+        Assert.That(GetHorizontalBar(CreateListPrompt([entry, "One", "Two"])), Is.Not.Null);
+        var height = GetList(CreateListPrompt(["Zero", "One", "Two"], message: LongEntry)).Height;
+        prompt = CreateListPrompt([entry, "One", "Two"], message: LongEntry);
         Assert.That(GetHorizontalBar(prompt), Is.Null);
         Assert.That(GetList(prompt).Height, Is.EqualTo(height));
     }
@@ -619,6 +629,136 @@ public sealed class PromptTests : ContentUnitTest {
                 .Invoke(uiManager, [new WindowFocusedEventArgs(value, _promptWindow)]);
             UpdateFrame();
         }
+    }
+
+    private const string TransmissionMessage =
+        "Please choose a message to transmit to [ABNORMAL ROUTING CORDINATES] via quantum entanglement.  Please be aware " +
+        "that this process is very expensive, and abuse will lead to... termination.  Transmission does not guarantee a " +
+        "response. There is a 30 second delay before you may send another message, be clear, full and concise.";
+
+    private static readonly Func<string, PromptWindow>[] PromptTypes = [
+        message => new AlertWindow("Title", message, "Yes", "No", null, null),
+        message => new TextPrompt("Title", message, "", true, null),
+        message => new MessagePrompt("Title", message, "", true, null),
+        message => new NumberPrompt("Title", message, "1", true, null),
+        message => new ListPrompt("Title", message, "", true, ["Zero", "One"], null)
+    ];
+
+    private static Label GetMessage(PromptWindow prompt) => Descendants(prompt).OfType<Label>().First();
+
+    private static void AssertButtonsAreShown(PromptWindow prompt) {
+        foreach (var button in Descendants(prompt).OfType<Button>()) {
+            Assert.That(button.Size, Is.EqualTo(button.DesiredSize - button.Margin.Inflate(Vector2.Zero)));
+            Assert.That(button.GlobalRect.Left, Is.GreaterThanOrEqualTo(prompt.GlobalRect.Left));
+            Assert.That(button.GlobalRect.Right, Is.LessThanOrEqualTo(prompt.GlobalRect.Right));
+            Assert.That(button.GlobalRect.Bottom, Is.LessThanOrEqualTo(prompt.GlobalRect.Bottom));
+        }
+    }
+
+    /// <summary>
+    /// vgstation13's Communications Console made a window wider than the screen, with its buttons outside of it
+    /// </summary>
+    [Test]
+    public void LongMessageWraps([ValueSource(nameof(PromptTypes))] Func<string, PromptWindow> create) {
+        var oneLine = LayOut(create("Message"));
+        var prompt = LayOut(create(TransmissionMessage));
+
+        var lines = GetMessage(prompt).Text!.Split('\n');
+        Assert.That(lines.Length, Is.GreaterThan(7));
+        Assert.That(lines.Select(line => line.Length), Is.All.LessThanOrEqualTo(45));
+        Assert.That(string.Concat(lines).Replace(" ", ""), Is.EqualTo(TransmissionMessage.Replace(" ", "")));
+        Assert.That(lines, Has.None.StartsWith(" ").And.None.EndsWith(" "));
+
+        Assert.That(oneLine.DesiredSize.X, Is.EqualTo(300));
+        Assert.That(prompt.DesiredSize.X, Is.EqualTo(lines.Max(line => line.Length) * 10 + 20));
+        Assert.That(GetMessage(prompt).Width, Is.EqualTo(prompt.Width - 20));
+        Assert.That(GetMessage(prompt).Height, Is.EqualTo(lines.Length * TestFont.Height));
+        AssertButtonsAreShown(oneLine);
+        AssertButtonsAreShown(prompt);
+    }
+
+    [TestCase("", "")]
+    [TestCase("Message", "Message")]
+    [TestCase("[b]Bold[/b] <b>\n\n  Indented", "[b]Bold[/b] <b>\n\n  Indented")]
+    [TestCase("123456789012345678901234567890123456789012345", "123456789012345678901234567890123456789012345")]
+    [TestCase("123456789012345678901234567890123456789012345  ", "123456789012345678901234567890123456789012345")]
+    [TestCase("12345678901234567890123456789012345678 012345 ", "12345678901234567890123456789012345678 012345")]
+    [TestCase("123456789012345678901234567890123456789012345  6", "123456789012345678901234567890123456789012345\n6")]
+    [TestCase("12345678901234567890123456789012345678901 34 6", "12345678901234567890123456789012345678901 34\n6")]
+    [TestCase("12345678901234567890123456789012345678901 3456", "12345678901234567890123456789012345678901\n3456")]
+    [TestCase("1234567890123456789012345678901234567890123456", "123456789012345678901234567890123456789012345\n6")]
+    [TestCase("/obj 123456789012345678901234567890123456789012345", "/obj\n123456789012345678901234567890123456789012345")]
+    [TestCase("  123456789012345678901234567890123456789012345", "  1234567890123456789012345678901234567890123\n45")]
+    public void MessageLines(string message, string expected) {
+        var prompt = LayOut(new TextPrompt("Title", message, "", true, null));
+
+        Assert.That(GetMessage(prompt).Text, Is.EqualTo(expected));
+        Assert.That(prompt.DesiredSize.X, Is.LessThanOrEqualTo(470));
+    }
+
+    [Test]
+    public void NothingElseWidensTheWindow() {
+        var text = string.Concat(Enumerable.Repeat(LongEntry, 20));
+
+        foreach (var create in PromptTypes)
+            Assert.That(LayOut(create(text)).DesiredSize.X, Is.EqualTo(480), "The scroll bar is 10 wide");
+
+        Assert.That(LayOut(new TextPrompt(text, "Message", text, true, null)).DesiredSize.X, Is.EqualTo(300));
+        Assert.That(LayOut(new MessagePrompt(text, "Message", text, true, null)).DesiredSize.X, Is.EqualTo(300));
+
+        var alert = LayOut(new AlertWindow("Title", "Message", text, null, null, (type, value) => _answers.Add((type, value))));
+        Assert.That(alert.DesiredSize.X, Is.LessThanOrEqualTo(500));
+        Call(alert, "ButtonClicked", text);
+        Assert.That(_answers, Is.EqualTo(new[] { (DreamValueType.Text, (object)text) }));
+    }
+
+    [Test]
+    public void MessageOfManyLinesScrolls([ValueSource(nameof(PromptTypes))] Func<string, PromptWindow> create) {
+        var message = string.Join('\n', Enumerable.Repeat(LongEntry[..45], 100));
+        var prompt = LayOut(create(message));
+        var scroll = Descendants(prompt).OfType<ScrollContainer>().First();
+        var bar = scroll.Children.OfType<VScrollBar>().Single();
+
+        Assert.That(scroll.Height, Is.EqualTo(300));
+        Assert.That(prompt.DesiredSize.Y, Is.LessThan(600));
+        Assert.That(bar.Visible);
+        Assert.That(GetMessage(prompt).GlobalRect.Right, Is.LessThanOrEqualTo(bar.GlobalRect.Left));
+        AssertButtonsAreShown(prompt);
+
+        Scroll(bar, bar.MaxValue);
+        Assert.That(GetMessage(prompt).GlobalRect.Bottom, Is.LessThanOrEqualTo(scroll.GlobalRect.Bottom));
+
+        prompt = LayOut(create("Message"));
+        Assert.That(Descendants(prompt).OfType<ScrollContainer>().First().Children.OfType<ScrollBar>().Select(b => b.Visible), Is.All.False);
+    }
+
+    [Test]
+    public void ReusedWindowTakesTheSizeOfItsPrompt() {
+        var window = new Mock<IClydeWindow>();
+        window.SetupGet(mock => mock.Id).Returns(new WindowId(1000));
+        window.SetupGet(mock => mock.RenderTarget.Size).Returns(new Vector2i(1000, 1000));
+        window.SetupGet(mock => mock.ContentScale).Returns(Vector2.One);
+        window.SetupProperty(mock => mock.Size);
+        _promptWindow = window.Object;
+
+        var clyde = new Mock<IClyde>();
+        clyde.Setup(mock => mock.CreateWindow(It.IsAny<WindowCreateParameters>())).Returns(_promptWindow);
+        var host = new PromptHostWindow(new Mock<IClydeWindow>().Object);
+        typeof(OSWindow).GetField("_clyde", BindingFlags.Instance | BindingFlags.NonPublic)!.SetValue(host, clyde.Object);
+
+        var sizes = new List<Vector2i>();
+        foreach (var message in new[] { "Message", TransmissionMessage, "Message", TransmissionMessage }) {
+            var prompt = new TextPrompt("Title", message, "", false, null) { Stylesheet = CreateStylesheet() };
+            host.ShowPrompt(prompt);
+            UpdateFrame();
+            sizes.Add(_promptWindow.Size);
+            prompt.Dismiss();
+        }
+
+        Assert.That(sizes[1].X, Is.GreaterThan(sizes[0].X).And.LessThanOrEqualTo(470));
+        Assert.That(sizes[1].Y, Is.GreaterThan(sizes[0].Y));
+        Assert.That(sizes[2], Is.EqualTo(sizes[0]));
+        Assert.That(sizes[3], Is.EqualTo(sizes[1]));
     }
 
     private sealed class TestFont : Font {
