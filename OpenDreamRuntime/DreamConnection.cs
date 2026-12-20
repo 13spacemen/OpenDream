@@ -310,7 +310,7 @@ public sealed partial class DreamConnection {
         // PARITY NOTE: BYOND excludes certain sound datum vars like "volume" for no better reason than "it isn't tracked"
         // Well we track it so we send those vars too under the assumption that more info won't break anything
 
-        if (!_promptEvents.TryGetValue(message.PromptId, out var promptEvent)) {
+        if (!_promptEvents.TryGetValue(message.PromptId, out var promptEvent) || _filePrompts.ContainsKey(message.PromptId)) {
             _sawmill.Warning($"{message.MsgChannel}: Received MsgSoundQueryResponse for prompt {message.PromptId} which does not exist.");
             return;
         }
@@ -515,7 +515,7 @@ public sealed partial class DreamConnection {
     }
 
     public void HandleMsgMeasureTextResponse(MsgMeasureTextResponse message) {
-        if (!_promptEvents.TryGetValue(message.PromptId, out var promptEvent)) {
+        if (!_promptEvents.TryGetValue(message.PromptId, out var promptEvent) || _filePrompts.ContainsKey(message.PromptId)) {
             _sawmill.Warning($"{message.MsgChannel}: Received MsgMeasureTextResponse for prompt {message.PromptId} which does not exist.");
             return;
         }

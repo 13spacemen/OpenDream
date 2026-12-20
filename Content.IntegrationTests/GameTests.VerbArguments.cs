@@ -234,7 +234,12 @@ public sealed partial class GameTests {
             void Answer(MsgPrompt prompt) {
                 Assert.That(prompt.Types, Is.EqualTo(DreamValueType.Null | DreamValueType.Icon));
 
-                _client.ResolveDependency<IClientNetManager>().ClientSendMessage(new MsgPromptResponse {
+                // Answers to other questions, which are ignored
+                var netManager = _client.ResolveDependency<IClientNetManager>();
+                netManager.ClientSendMessage(new MsgMeasureTextResponse { PromptId = prompt.PromptId, Width = 5, Height = 5 });
+                netManager.ClientSendMessage(new MsgSoundQueryResponse { PromptId = prompt.PromptId, Sounds = [] });
+
+                netManager.ClientSendMessage(new MsgPromptResponse {
                     PromptId = prompt.PromptId, Type = type, Value = getAnswer()
                 });
             }
