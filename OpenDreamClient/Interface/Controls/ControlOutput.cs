@@ -51,11 +51,20 @@ public sealed partial class ControlOutput(ControlDescriptor controlDescriptor, C
 
         if (href.StartsWith("byond://?", StringComparison.OrdinalIgnoreCase)) {
             InterfaceManager.RunCommand(href);
-        } else if (Uri.TryCreate(href, UriKind.Absolute, out var uri) && uri.Scheme is "http" or "https") {
-            _uriOpener.OpenUri(uri);
-        } else {
-            _logManager.GetSawmill("opendream.interface").Warning($"Ignoring a link to \"{href}\"");
+            return;
         }
+
+        try {
+            var uri = new Uri(href);
+            if (uri.Scheme is "http" or "https") {
+                _uriOpener.OpenUri(uri);
+                return;
+            }
+        } catch (Exception) {
+            // Not an address
+        }
+
+        _logManager.GetSawmill("opendream.interface").Warning($"Ignoring a link to \"{href}\"");
     }
 
     /// <summary>
