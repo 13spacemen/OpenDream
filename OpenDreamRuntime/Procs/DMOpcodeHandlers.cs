@@ -2759,26 +2759,30 @@ namespace OpenDreamRuntime.Procs {
             using var receiverStack = state.Pop();
 
             if (!value.TryGetValueAsDreamResource(out var file)) {
-                if (state.Proc.DreamResourceManager.TryLoadIcon(value, out var icon)) {
-                    file = icon;
-                } else {
-                    throw new NotImplementedException();
-                }
+                // Text isn't a file here, even if it's the path of one. BYOND checks this before the receiver.
+                if (value.Type == DreamValue.DreamValueType.String || !state.Proc.DreamResourceManager.TryLoadIcon(value, out var icon))
+                    throw new DMException("bad resource file");
+
+                file = icon;
             }
 
             if (!receiverStack.TryGetValueAsDreamObject<DreamObject>(out var receiver))
                 return ProcStatus.Continue;
 
-            DreamConnection? connection;
+            if (!filename.TryGetValueAsString(out var name))
+                name = Path.GetFileName(file.ResourcePath);
+            if (name == null)
+                return ProcStatus.Continue; // An icon made at runtime has no name of its own
+
             if (receiver is DreamObjectMob receiverMob) {
-                connection = receiverMob.Connection;
+                receiverMob.Connection?.BrowseResource(file, name);
             } else if (receiver is DreamObjectClient receiverClient) {
-                connection = receiverClient.Connection;
-            } else {
-                throw new DMException("Invalid browse_rsc() recipient");
+                receiverClient.Connection.BrowseResource(file, name);
+            } else if (receiver == state.DreamManager.WorldInstance) {
+                foreach (DreamConnection connection in state.DreamManager.Connections)
+                    connection.BrowseResource(file, name);
             }
 
-            connection?.BrowseResource(file, filename.IsNull ? Path.GetFileName(file.ResourcePath) : filename.GetValueAsString());
             return ProcStatus.Continue;
         }
 
