@@ -1,25 +1,32 @@
-using System.Text;
-
 namespace OpenDreamShared.Dream;
 
 public static class StringFormatDecoder {
     /// <summary>
     /// Refer to DMCompiler.Bytecode.StringFormatEncoder for documentation (can't cref cross-project)
     /// </summary>
-    private static readonly ushort FormatPrefix = 0xFF00;
+    private const ushort FormatPrefix = 0xFF00;
 
-    private static readonly StringBuilder UnformattedStringBuilder = new();
-
-    /// <returns>A new version of the string, with all formatting characters removed.</returns>
+    /// <remarks>Safe to call from any thread: the client and server call it on their own threads</remarks>
+    /// <returns>The string with all formatting characters removed: the same string if it has none</returns>
     public static string RemoveFormatting(string input) {
-        UnformattedStringBuilder.Clear();
-        UnformattedStringBuilder.EnsureCapacity(input.Length); // Trying to keep it to one malloc here
-        foreach(char c in input) {
-            ushort bytes = c;
-            if((bytes & FormatPrefix) != FormatPrefix)
-                UnformattedStringBuilder.Append(c);
+        var kept = 0;
+        foreach (char c in input) {
+            if (!IsFormatting(c))
+                kept++;
         }
 
-        return UnformattedStringBuilder.ToString();
+        if (kept == input.Length)
+            return input;
+
+        var unformatted = new char[kept];
+        var i = 0;
+        foreach (char c in input) {
+            if (!IsFormatting(c))
+                unformatted[i++] = c;
+        }
+
+        return new string(unformatted);
     }
+
+    private static bool IsFormatting(char c) => (c & FormatPrefix) == FormatPrefix;
 }
