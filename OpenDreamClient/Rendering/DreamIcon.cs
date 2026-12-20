@@ -156,6 +156,7 @@ internal sealed class DreamIcon(RenderTargetPool renderTargetPool, IDreamInterfa
         if (frame == null) {
             CachedTexture = null;
         } else if (!NeedsFullRender(iconMetaData)) {
+            CachedTexture = null; // It had filters or a color matrix before, such as those of an animate() that ended
             TextureRenderOffset = Vector2.Zero;
             if (textureOverride != null)
                 iconMetaData.DrawnLayers = iconMetaData.OverrideLayers;
