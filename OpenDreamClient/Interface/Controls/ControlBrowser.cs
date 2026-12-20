@@ -95,14 +95,37 @@ internal sealed partial class ControlBrowser : InterfaceControl {
 
     private bool _isShutDown;
     private bool _wasFocused;
+    private bool _refocusOnReturn;
+
+    /// <summary>
+    /// Takes the focus from what has it in the page, as a browser does when it loses the focus. Text fields act on
+    /// losing it: tgui's renaming fields keep the new name then.
+    /// </summary>
+    private const string UnfocusScript = "(function () { var el = document.activeElement;" +
+        "if (el && el !== document.body) { window.opendreamFocused = el; el.blur(); } })()";
+
+    /// <summary>
+    /// Gives the focus back to what <see cref="UnfocusScript"/> took it from, unless the page gave it to something else
+    /// </summary>
+    private const string RefocusScript = "(function () { var el = window.opendreamFocused; window.opendreamFocused = null;" +
+        "if (el && el.isConnected && document.activeElement === document.body) el.focus(); })()";
 
     /// <summary>
     /// RT doesn't tell CEF when the player turns to another control or window, which would close an open drop-down list
+    /// and take the focus from the page's text fields
     /// </summary>
     private void CheckFocus() {
-        var isFocused = _webView.HasKeyboardFocus() && _webView.Root?.Window?.IsFocused != false;
-        if (_wasFocused && !isFocused && !_isShutDown)
-            _webView.ExecuteJavaScript(BrowserDropDowns.CloseScript);
+        var hasControlFocus = _webView.HasKeyboardFocus();
+        var isFocused = hasControlFocus && _webView.Root?.Window?.IsFocused != false;
+        if (_wasFocused && !isFocused && !_isShutDown) {
+            _webView.ExecuteJavaScript(BrowserDropDowns.CloseScript + ";" + UnfocusScript);
+            _refocusOnReturn = hasControlFocus; // Only its window lost the focus, which a browser gets back on its return
+        } else if (!_wasFocused && isFocused && _refocusOnReturn && !_isShutDown) {
+            _webView.ExecuteJavaScript(RefocusScript);
+        }
+
+        if (isFocused || !hasControlFocus)
+            _refocusOnReturn = false;
 
         _wasFocused = isFocused;
     }
@@ -392,6 +415,39 @@ internal sealed partial class ControlBrowser : InterfaceControl {
         "window.addEventListener('blur', function () { for (var flag in held) held[flag] = false; }, true);" +
         "})();</script>";
 
+    /// <summary>
+    /// Does what a browser does with the Enter key, see <see cref="AddScripts"/>. RT gives a page Enter's key press but
+    /// not the character it types, and browsers act on that character: Enter didn't send forms, press buttons or start
+    /// new lines. Once the key is released without that character arriving, this does it, unless the page prevented it.
+    /// </summary>
+    private const string EnterKeyScript = "<script>(function () {" +
+        "var down = null;" +
+        "function act(e) {" +
+            "var el = document.activeElement;" +
+            "if (!el || e.defaultPrevented || e.isComposing || e.ctrlKey || e.altKey || e.metaKey) return;" +
+            "if (el instanceof HTMLTextAreaElement || el.isContentEditable) {" +
+                "if (!el.readOnly && !el.disabled) document.execCommand(el.isContentEditable && !e.shiftKey ? 'insertParagraph' : 'insertLineBreak');" +
+                "return;" +
+            "}" +
+            "if (el instanceof HTMLButtonElement || (el instanceof HTMLInputElement && /^(submit|reset|button|image)$/.test(el.type))) { el.click(); return; }" +
+            "if (!(el instanceof HTMLInputElement) || !el.form || /^(hidden|file|range|color)$/.test(el.type)) return;" +
+            // A form sends itself when Enter is pressed in one of its fields: by its first submit button, or without
+            // one if it has only one field to type in
+            "var fields = 0, all = el.form.elements;" +
+            "for (var i = 0; i < all.length; i++) {" +
+                "if ((all[i] instanceof HTMLButtonElement || all[i] instanceof HTMLInputElement) && /^(submit|image)$/.test(all[i].type)) {" +
+                    "if (!all[i].disabled) all[i].click();" +
+                    "return;" +
+                "}" +
+                "if (all[i] instanceof HTMLInputElement && /^(text|search|url|tel|email|password|number|date|month|week|time|datetime-local)$/.test(all[i].type)) fields++;" +
+            "}" +
+            "if (fields <= 1) el.form.requestSubmit();" +
+        "}" +
+        "window.addEventListener('keydown', function (e) { if (down) act(down); down = e.isTrusted && e.key === 'Enter' ? e : null; }, true);" +
+        "window.addEventListener('keypress', function (e) { if (e.key === 'Enter') down = null; }, true);" +
+        "window.addEventListener('keyup', function (e) { if (e.key !== 'Enter' || !down) return; var d = down; down = null; act(d); }, true);" +
+        "})();</script>";
+
     private const string AutoplayRequestPath = "/opendream-autoplay";
 
     /// <summary>
@@ -451,7 +507,7 @@ internal sealed partial class ControlBrowser : InterfaceControl {
     }
 
     /// <summary>
-    /// Puts <see cref="_screenScript"/>, <see cref="ModifierKeysScript"/>, <see cref="BrowserDropDowns"/> and <see cref="PageLoadedScript"/> at the top of a page.
+    /// Puts <see cref="_screenScript"/>, <see cref="ModifierKeysScript"/>, <see cref="EnterKeyScript"/>, <see cref="BrowserDropDowns"/> and <see cref="PageLoadedScript"/> at the top of a page.
     /// CEF draws pages off-screen and only knows the size of this control, so without it a page takes that
     /// for the whole screen. tgui keeps its windows inside the screen, so every tgui window stayed as small
     /// as the window browse() first opened.
@@ -487,7 +543,7 @@ internal sealed partial class ControlBrowser : InterfaceControl {
             break;
         }
 
-        return html.Insert(insertAt, script + ModifierKeysScript + BrowserDropDowns.PageScript + PageLoadedScript);
+        return html.Insert(insertAt, script + ModifierKeysScript + EnterKeyScript + BrowserDropDowns.PageScript + PageLoadedScript);
     }
 
     /// <summary>
