@@ -46,6 +46,9 @@ public sealed partial class ServerAppearanceSystem : SharedAppearanceSystem {
     private readonly Dictionary<(int X, int Y, int Z), SpriteAnimations> _turfAnimations = new();
     private uint _animateCallCount;
 
+    /// <summary>What to flick() on clients' screens once this tick's DM code has run</summary>
+    private readonly List<(DreamObjectMovable ScreenObject, FlickEvent Event)> _screenFlicks = new();
+
     [Dependency] private DreamManager _dreamManager = default!;
     [Dependency] private AtomManager _atomManager = default!;
     [Dependency] private IPlayerManager _playerManager = default!;
@@ -252,14 +255,46 @@ public sealed partial class ServerAppearanceSystem : SharedAppearanceSystem {
         RaiseNetworkEvent(animateEvent, Filter.Pvs(new MapCoordinates(turf.X, turf.Y, new(turf.Z))));
     }
 
+    /// <summary>
+    /// Has clients that see an atom show an icon's animation on it once
+    /// </summary>
     public void Flick(DreamObjectAtom atom, int iconId, string? iconState) {
-        var position = _atomManager.GetAtomPosition(atom);
-        var mapCoords = new MapCoordinates(position.X, position.Y, new(position.Z));
         var clientRef = _dreamManager.GetClientReference(atom);
         var flickEvent = new FlickEvent(clientRef, iconId, iconState);
         _replayRecorder.AddResource(iconId);
 
-        RaiseNetworkEvent(flickEvent, Filter.Pvs(mapCoords));
+        // A screen object may only be added to client.screen after the flick()
+        if (atom is DreamObjectMovable { SpriteComponent.ScreenLocation: not null } movable)
+            _screenFlicks.Add((movable, flickEvent));
+        else
+            RaiseNetworkEvent(flickEvent, FilterNear(atom));
+    }
+
+    /// <summary>
+    /// Sends the flicks of screen objects to the clients that have them in client.screen, or see them on the map.
+    /// Called after DM code runs each tick.
+    /// </summary>
+    public void SendScreenFlicks() {
+        foreach (var (screenObject, flickEvent) in _screenFlicks) {
+            if (screenObject.Deleted)
+                continue;
+
+            var filter = FilterNear(screenObject);
+            foreach (var connection in _dreamManager.Connections) {
+                if (connection.Session != null && connection.Client?.Screen.ContainsKey(new(screenObject)) is true)
+                    filter.AddPlayer(connection.Session);
+            }
+
+            RaiseNetworkEvent(flickEvent, filter);
+        }
+
+        _screenFlicks.Clear();
+    }
+
+    private Filter FilterNear(DreamObjectAtom atom) {
+        var position = _atomManager.GetAtomPosition(atom);
+
+        return Filter.Pvs(new MapCoordinates(position.X, position.Y, new(position.Z)));
     }
 }
 
