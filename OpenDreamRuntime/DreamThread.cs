@@ -331,7 +331,7 @@ namespace OpenDreamRuntime {
                         HandleException(dmError);
                         status = ProcStatus.Cancelled;
                     } catch (Exception exception) {
-                        if (TryCatchException(exception)) continue;
+                        if (TryCatchException(exception, untilState)) continue;
                         HandleException(exception);
                         status = ProcStatus.Returned;
                     }
@@ -546,6 +546,12 @@ namespace OpenDreamRuntime {
                 return;
             }
 
+            // TryCatchException() left it to us, so this is in an operator overload. BYOND doesn't report it either.
+            if (InspectStack().Any(x => x.IsCatching())) {
+                Logger.GetSawmill("opendream").Warning($"Ignoring a runtime error in an operator used in a try: {exception.Message}");
+                return;
+            }
+
             ErrorMessageBuilder.Clear();
             ErrorMessageBuilder.AppendLine($"Exception occurred: {exception.Message}");
 
@@ -595,8 +601,10 @@ namespace OpenDreamRuntime {
             return CurrentlyExecuting.Value!.Concat(CurrentlyExecuting.Values.SelectMany(x => x));
         }
 
-        private bool TryCatchException(Exception exception) {
-            if (!InspectStack().Any(x => x.IsCatching())) return false;
+        private bool TryCatchException(Exception exception, ProcState? untilState) {
+            // An error in an operator overload doesn't reach the proc that used the operator, as in BYOND.
+            // That proc is still in the middle of an opcode, so its catch couldn't run here anyway.
+            if (!InspectStack().TakeWhile(x => x != untilState).Any(x => x.IsCatching())) return false;
 
             // The /exception gets the source of the error, so grab it before unwinding to the catch
             var (file, line) = GetCurrentSource();
