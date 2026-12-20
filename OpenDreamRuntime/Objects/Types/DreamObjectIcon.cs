@@ -58,10 +58,9 @@ public sealed class DreamObjectIcon : DreamObject {
     }
 
     public DreamObjectIcon Clone() {
-        var newIcon = new DreamObjectIcon(ObjectDefinition) {
-            Icon = Icon //TODO: actually clone the icon
-        };
+        var newIcon = new DreamObjectIcon(ObjectDefinition);
 
+        newIcon.Icon.CopyFrom(Icon);
         return newIcon;
     }
 
