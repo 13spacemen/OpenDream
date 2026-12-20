@@ -145,8 +145,10 @@ internal sealed partial class MouseInputSystem : SharedMouseInputSystem {
         if (sprites.Count == 0 || sprites is [{ LetsMouseThrough: false }])
             return null;
 
-        var stack = new List<AtomAtMouse>(sprites.Count);
+        var stack = new List<AtomAtMouse>(Math.Min(sprites.Count, MaxStackSize));
         foreach (var (sprite, letsMouseThrough) in sprites) {
+            if (stack.Count == MaxStackSize) // What's in front matters most
+                break;
             if (GetAtom(sprite, mouse.Map) is { } found)
                 stack.Add(new(found.Atom, found.IconPosition.X, found.IconPosition.Y, letsMouseThrough));
         }

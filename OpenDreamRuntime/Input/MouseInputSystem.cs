@@ -119,7 +119,7 @@ internal sealed partial class MouseInputSystem : SharedMouseInputSystem {
         if (over.Stack == null)
             return over;
 
-        foreach (var found in over.Stack) {
+        foreach (var found in over.Stack.AsSpan(0, Math.Min(over.Stack.Length, MaxStackSize))) {
             // The client can't tell which pixels of a hidden one would catch the mouse. With mouse_opacity = 2 they all do.
             if (!CatchesMouse(connection, found.Atom, onlyOpaque: found.LetsMouseThrough))
                 continue;

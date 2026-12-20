@@ -9,6 +9,11 @@ namespace OpenDreamShared.Input;
 
 [Virtual]
 public class SharedMouseInputSystem : EntitySystem {
+    /// <summary>
+    /// How many atoms of a <see cref="MouseOver.Stack"/> count. There are only a few, unless a modified client sends more.
+    /// </summary>
+    public const int MaxStackSize = 64;
+
     protected interface IAtomMouseEvent {
         public ClickParams Params { get; }
     }
@@ -32,7 +37,7 @@ public class SharedMouseInputSystem : EntitySystem {
     /// <param name="controlId">The map control it's over, as in "mapwindow.map". Null if it left the control.</param>
     /// <param name="stack">
     /// What's there from front to back: the atom, what's behind it, and the screen objects that let the mouse through. The
-    /// server takes the first that catches the mouse by now. Null if there's only the atom.
+    /// server takes the first that catches the mouse by now, out of <see cref="MaxStackSize"/>. Null if there's only the atom.
     /// </param>
     [Serializable, NetSerializable]
     public struct MouseOver(ClientObjectReference? atom, string? controlId, ClickParams clickParams, AtomAtMouse[]? stack = null) {

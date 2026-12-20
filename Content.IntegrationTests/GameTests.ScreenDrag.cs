@@ -9,6 +9,7 @@ using OpenDreamRuntime.Map;
 using OpenDreamRuntime.Objects;
 using OpenDreamRuntime.Objects.Types;
 using OpenDreamShared.Dream;
+using OpenDreamShared.Input;
 using Robust.Shared.GameObjects;
 using Robust.Shared.Map;
 using Robust.Shared.Maths;
@@ -113,6 +114,42 @@ public sealed partial class GameTests {
 
             await AssertScreenDrag("down click ", (4, 3), null);
         } finally {
+            await EndScreenDrag();
+        }
+    }
+
+    /// <summary>
+    /// The server doesn't go on forever through a list that a modified client made very long
+    /// </summary>
+    [TestCase(63, true, TestName = "LooksAtMouseStackUpToLimit_Last")]
+    [TestCase(64, false, TestName = "LooksAtMouseStackUpToLimit_OneMore")]
+    public async Task LooksAtMouseStackUpToLimit(int inFront, bool isFound) {
+        await StartScreenDrag();
+        try {
+            await ScreenDragMouse(MouseAction.Press, 4, 3);
+            await RunTicksSync(_client, _server, 10);
+
+            ClientObjectReference source = default;
+            await _server.WaitPost(() => {
+                using var active = _screenDragItem.GetVariable("active");
+                source = _server.ResolveDependency<DreamManager>().GetClientReference((DreamObjectMovable)active.MustGetValueAsDreamObject());
+            });
+            await _client.WaitPost(() => {
+                var nothing = new ClientObjectReference(new Vector2i(-1, -1), 1);
+                var stack = Enumerable.Repeat(nothing, inFront).Append(new(new Vector2i(5, 4), 1))
+                    .Select(atom => new SharedMouseInputSystem.AtomAtMouse(atom, 1, 1, false)).ToArray();
+                var clickParams = new SharedMouseInputSystem.ClickParams(new(0, 0, 32), false, false, false, false, false, 1, 1);
+                var over = new SharedMouseInputSystem.MouseOver(new(new Vector2i(1, 1), 1), "map", clickParams, stack);
+
+                _client.ResolveDependency<IEntityManager>().EntityNetManager
+                    .SendSystemNetworkMessage(new SharedMouseInputSystem.AtomDraggedEvent(source, "map", over, true));
+            });
+            await RunTicksSync(_client, _server, 10);
+
+            await AssertScreenDrag("down drop ", (4, 3), isFound ? (5, 4) : (1, 1));
+        } finally {
+            await ScreenDragMouse(MouseAction.Release, 4, 3);
+            await RunTicksSync(_client, _server, 10);
             await EndScreenDrag();
         }
     }
