@@ -113,6 +113,7 @@ public sealed partial class DreamConnection {
     private DreamObjectMob? _mob;
 
     private readonly ISawmill _sawmill = Logger.GetSawmill("opendream.connection");
+    private readonly HashSet<int> _unplayableSounds = new(); // Those already warned about, by resource ID
 
     public string? SelectedStatPanel {
         get => _selectedStatPanel;
@@ -360,14 +361,11 @@ public sealed partial class DreamConnection {
                 Position = GetSoundPosition(sound)
             };
 
+            // In BYOND, the file of a sound() given anything but an existing file is null
             var file = sound.File;
-            if (!file.TryGetValueAsDreamResource(out var soundResource)) {
-                if (file.TryGetValueAsString(out var soundPath)) {
-                    soundResource = _resourceManager.LoadResource(soundPath);
-                } else if (!file.IsNull) {
-                    throw new ArgumentException($"Cannot output {value}", nameof(value));
-                }
-            }
+            if (!file.TryGetValueAsDreamResource(out var soundResource) &&
+                file.TryGetValueAsString(out var soundPath) && _resourceManager.DoesFileExist(soundPath))
+                soundResource = _resourceManager.LoadResource(soundPath);
 
             SendSound(msg, soundResource);
             return;
@@ -387,19 +385,28 @@ public sealed partial class DreamConnection {
     }
 
     /// <param name="msg">The message, with everything but its file</param>
-    /// <param name="resource">The sound's file. Without one, it stops the sound on its channel.</param>
+    /// <param name="resource">The sound's file. Without one that can be played, it stops the sound on its channel.</param>
     private void SendSound(MsgSound msg, DreamResource? resource) {
-        var resourcePath = resource?.ResourcePath;
-        if (resourcePath != null) {
-            msg.Format = Path.GetExtension(resourcePath).ToLowerInvariant() switch {
+        if (resource != null) {
+            msg.Format = Path.GetExtension(resource.ResourcePath)?.ToLowerInvariant() switch {
                 ".ogg" => MsgSound.FormatType.Ogg,
                 ".wav" => MsgSound.FormatType.Wav,
-                _ => throw new Exception($"Sound {resourcePath} is not a supported file type")
+                _ => null // TODO: BYOND also plays .mid, .mod, .it, .s3m, .xm, .oxm, .mp3, .raw, .wma and .aiff files
             };
+
+            if (msg.Format == null) {
+                if (_unplayableSounds.Add(resource.Id))
+                    _sawmill.Warning($"{resource} isn't played: it's not an .ogg or .wav file");
+
+                resource = null; // It would have replaced the sound on its channel, so stop that one
+            }
         }
 
+        if (resource == null && msg.SoundData.Channel == 0)
+            return; // Nothing to play, and no channel to stop. TODO: BYOND may stop every channel
+
         msg.ResourceId = resource?.Id;
-        msg.SoundData.File = resourcePath ?? string.Empty;
+        msg.SoundData.File = resource?.ResourcePath ?? string.Empty;
 
         _replayRecorder.RecordSound(Session, msg);
         Session?.Channel.SendMessage(msg);
