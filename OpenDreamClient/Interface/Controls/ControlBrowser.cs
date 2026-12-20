@@ -43,11 +43,18 @@ internal sealed partial class ControlBrowser : InterfaceControl {
     [Dependency] private IDreamResourceManager _dreamResource = default!;
     [Dependency] private IClyde _clyde = default!;
     [Dependency] private ITaskManager _taskManager = default!;
+    [Dependency] private IGameTiming _gameTiming = default!;
 
     private readonly ISawmill _sawmill = Logger.GetSawmill("opendream.browser");
 
     private PanelContainer _panel = default!;
     private WebViewControl _webView = default!;
+
+    /// <summary>
+    /// The <see cref="IGameTiming.RealTime"/> when the game or the page itself put this on screen.
+    /// Null while it's hidden, and for a browser that the skin has on screen from the start.
+    /// </summary>
+    public TimeSpan? ShownAt { get; private set; }
 
     public ControlBrowser(ControlDescriptor controlDescriptor, ControlWindow window)
         : base(controlDescriptor, window) {
@@ -63,6 +70,7 @@ internal sealed partial class ControlBrowser : InterfaceControl {
 
         _webView.AddResourceRequestHandler(RequestHandler);
         _webView.AddBeforeBrowseHandler(BeforeBrowseHandler);
+        _panel.OnVisibilityChanged += _ => ShownAt = _panel.VisibleInTree ? ShownAt ?? _gameTiming.RealTime : null;
 
         return _panel;
     }

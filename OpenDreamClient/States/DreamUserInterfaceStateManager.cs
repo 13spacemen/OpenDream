@@ -37,6 +37,7 @@ public sealed partial class DreamUserInterfaceStateManager {
                 case ClientRunLevel.Connected:
                 case ClientRunLevel.SinglePlayerGame:
                     _reconnectingTo = null;
+                    StopRejoin();
                     _stateManager.RequestStateChange<InGameState>();
                     break;
 
@@ -53,13 +54,14 @@ public sealed partial class DreamUserInterfaceStateManager {
                 case ClientRunLevel.Initialize when args.OldLevel >= ClientRunLevel.Connected:
                     // TODO: Reconnect without returning to the launcher
                     // The client currently believes its still connected at this point and will refuse
-                    if (TryRedial())
-                        break;
+                    if (TryStayAfterDisconnect())
+                        break; // FrameUpdate() leaves once there's nothing to wait for
 
                     _stateManager.RequestStateChange<MainMenuState>();
                     break;
 
                 case ClientRunLevel.Connecting:
+                    StopRejoin();
                     _stateManager.RequestStateChange<ConnectingState>();
                     break;
             }
@@ -69,12 +71,15 @@ public sealed partial class DreamUserInterfaceStateManager {
     /// <summary>
     /// Has the launcher start a new client on the server in place of this one, if a launcher that can do so started this one
     /// </summary>
-    private bool TryRedial() {
-        if (_gameController.LaunchState is not { FromLauncher: true, Ss14Address: { } address })
+    /// <param name="address">The server, or null for the one this client was started on</param>
+    /// <param name="reason">Why, for the launcher and the log</param>
+    private bool TryRedial(string? address = null, string reason = "Connection lost; attempting reconnect") {
+        address ??= _gameController.LaunchState.Ss14Address;
+        if (!_gameController.LaunchState.FromLauncher || address == null)
             return false;
 
         try {
-            _gameController.Redial(address, "Connection lost; attempting reconnect");
+            _gameController.Redial(address, reason);
             return true;
         } catch (Exception e) { // The launcher is too old, or failed to
             Logger.GetSawmill("opendream").Error($"Failed to redial: {e}");
@@ -89,6 +94,11 @@ public sealed partial class DreamUserInterfaceStateManager {
     public void Reconnect() {
         // The command can come from a message the server sent or from the menu that's about to be removed, so let that finish
         Timer.Spawn(0, () => {
+            if (_rejoin != null) {
+                FinishRejoin();
+                return;
+            }
+
             if (_netManager.ServerChannel is not { IsConnected: true } server)
                 return; // In a replay, or already reconnecting
 

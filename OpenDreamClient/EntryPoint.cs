@@ -31,6 +31,7 @@ public sealed partial class EntryPoint : GameClient {
     [Dependency] private DreamReplayManager _replayManager = default!;
     [Dependency] private IDreamSoundEngine _soundEngine = default!;
 
+    private DreamUserInterfaceStateManager _uiStateManager = default!;
     private readonly StateApplyTiming _stateApplyTiming = new();
 
     private const string IEUserAgent =
@@ -81,7 +82,8 @@ public sealed partial class EntryPoint : GameClient {
         // RT's replay_load command needs a rooted replay folder, and throws "Path must be rooted" with the default "replays"
         _configurationManager.OverrideDefault(CVars.ReplayDirectory, "/replays");
 
-        IoCManager.Resolve<DreamUserInterfaceStateManager>().Initialize();
+        _uiStateManager = IoCManager.Resolve<DreamUserInterfaceStateManager>();
+        _uiStateManager.Initialize();
 
         componentFactory.GenerateNetIds();
 
@@ -119,6 +121,7 @@ public sealed partial class EntryPoint : GameClient {
         switch (level) {
             case ModUpdateLevel.FramePostEngine:
                 _dreamInterface.FrameUpdate(frameEventArgs);
+                _uiStateManager.FrameUpdate();
                 _particleManager.FrameUpdate(frameEventArgs); //TODO remove when particles RT PR is merged
                 _replayManager.FrameUpdate();
                 _soundEngine.FrameUpdate();
