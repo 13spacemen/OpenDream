@@ -904,6 +904,11 @@ internal sealed partial class DreamViewOverlay : Overlay {
 
                     var plane = Planes[planeIndex];
 
+                    if (plane.BlendsWithScene) {
+                        plane.DrawOntoScene(this, handle, worldAABB, target, skipShadowMasked);
+                        continue;
+                    }
+
                     plane.Draw(this, handle, worldAABB, skipShadowMasked);
 
                     if (plane.Master != null) {
@@ -914,9 +919,7 @@ internal sealed partial class DreamViewOverlay : Overlay {
                         plane.Master.TextureOverride = plane.RenderTarget.Texture;
                         DrawIcon(handle, target.Size, plane.Master, Vector2.Zero);
                     } else {
-                        handle.UseShader(null);
-                        handle.SetTransform(CreateRenderTargetFlipMatrix(target.Size, Vector2.Zero));
-                        handle.DrawTextureRect(plane.RenderTarget.Texture, Box2.FromTwoPoints(Vector2.Zero, target.Size));
+                        DrawPlaneTexture(handle, plane.RenderTarget.Texture, target.Size);
                     }
                 }
 
@@ -924,6 +927,15 @@ internal sealed partial class DreamViewOverlay : Overlay {
                     DrawWorld3DPlane(handle, worldAABB, target, skipShadowMasked);
             }, new Color());
         }
+    }
+
+    /// <summary>
+    /// Draws a plane without a plane master onto the current render target, once its sprites are on its own
+    /// </summary>
+    public static void DrawPlaneTexture(DrawingHandleWorld handle, Texture texture, Vector2i targetSize) {
+        handle.UseShader(null);
+        handle.SetTransform(CreateRenderTargetFlipMatrix(targetSize, Vector2.Zero));
+        handle.DrawTextureRect(texture, Box2.FromTwoPoints(Vector2.Zero, targetSize));
     }
 
     /// <summary>
