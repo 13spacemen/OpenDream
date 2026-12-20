@@ -941,11 +941,11 @@ public sealed class DreamIconOperationSetIntensity(float intensityR, float inten
             for (int x = bounds.Left; x < bounds.Right; x++) {
                 int dstPixelPosition = (y * imageSpan) + x;
 
-                // Assumes that RGB are positive floats
+                // Assumes that RGB are positive floats. BYOND rounds halves up.
                 ref var pixelData = ref pixels[dstPixelPosition];
-                pixelData.R = (byte)Math.Min(MathF.Round(pixelData.R * intensityR), byte.MaxValue);
-                pixelData.G = (byte)Math.Min(MathF.Round(pixelData.G * intensityG), byte.MaxValue);
-                pixelData.B = (byte)Math.Min(MathF.Round(pixelData.B * intensityB), byte.MaxValue);
+                pixelData.R = (byte)Math.Min(MathF.Floor(pixelData.R * intensityR + 0.5f), byte.MaxValue);
+                pixelData.G = (byte)Math.Min(MathF.Floor(pixelData.G * intensityG + 0.5f), byte.MaxValue);
+                pixelData.B = (byte)Math.Min(MathF.Floor(pixelData.B * intensityB + 0.5f), byte.MaxValue);
             }
         }
     }

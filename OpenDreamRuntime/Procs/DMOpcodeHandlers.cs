@@ -827,8 +827,11 @@ namespace OpenDreamRuntime.Procs {
 
             if (first.IsNull) {
                 output = second;
-            } else if (first.TryGetValueAsDreamResource(out _) || first.TryGetValueAsDreamObject<DreamObjectIcon>(out _)) {
-                output = IconOperation(state, BlendType.Add, first, second);
+            } else if (first.TryGetValueAsDreamResource(out var firstResource)) {
+                using var result = IconOperation(state, BlendType.Add, firstResource, second);
+
+                state.Push(result);
+                return ProcStatus.Continue;
             } else if (first.TryGetValueAsType(out _) || first.TryGetValueAsProc(out _)) {
                 output = default; // Always errors
             } else if (second.IsNull) {
@@ -884,12 +887,12 @@ namespace OpenDreamRuntime.Procs {
             using var first = state.GetReferenceValue(reference, peek: true);
 
             DreamValue result;
-            if (first.TryGetValueAsDreamResource(out _) || first.TryGetValueAsDreamObject<DreamObjectIcon>(out _)) {
-                result = IconOperation(state, BlendType.Add, first, second);
+            if (first.TryGetValueAsDreamResource(out var firstResource)) {
+                result = IconOperation(state, BlendType.Add, firstResource, second);
             } else if (first.TryGetValueAsDreamObject(out var firstObj)) {
                 if (firstObj != null) {
                     // Datums overloading operator+= or operator+ get the result assigned to the var
-                    if (firstObj is IDreamList || !firstObj.TryOperatorAppendOverload(second, state, out result)) {
+                    if (firstObj is IDreamList or DreamObjectIcon || !firstObj.TryOperatorAppendOverload(second, state, out result)) {
                         state.PopReference(reference);
                         return firstObj.OperatorAppend(second);
                     }
@@ -954,7 +957,13 @@ namespace OpenDreamRuntime.Procs {
             } else if(first.IsNull) { // null just ignores the right hand
                 state.Push(new(0));
             } else if (first.TryGetValueAsDreamObject<DreamObject>(out var dreamObject)) {
-                state.Push(dreamObject.OperatorAnd(second, state));
+                using var result = dreamObject.OperatorAnd(second, state);
+
+                state.Push(result);
+            } else if (first.TryGetValueAsDreamResource(out var firstResource)) {
+                using var result = IconOperation(state, BlendType.And, firstResource, second);
+
+                state.Push(result);
             } else {
                 throw new DMException($"invalid operation {first} & {second}");
             }
@@ -990,6 +999,10 @@ namespace OpenDreamRuntime.Procs {
                 } else {
                     state.Push(DreamValue.Null);
                 }
+            } else if (first.TryGetValueAsDreamResource(out var firstResource)) {
+                using var result = IconOperation(state, BlendType.Or, firstResource, second);
+
+                state.Push(result);
             } else if (!second.IsNull) {                                      // Non-Object | y
                 switch (first.Type) {
                     case DreamValue.DreamValueType.Float when second.Type == DreamValue.DreamValueType.Float:
@@ -1180,6 +1193,12 @@ namespace OpenDreamRuntime.Procs {
                 } else {
                     result = second;
                 }
+            } else if (first.TryGetValueAsDreamResource(out var firstResource)) {
+                using var iconResult = IconOperation(state, BlendType.Or, firstResource, second);
+
+                state.AssignReference(reference, iconResult);
+                state.Push(iconResult);
+                return ProcStatus.Continue;
             } else if (!second.IsNull) {
                 if (first.TryGetValueAsInteger(out var firstInt) && second.TryGetValueAsInteger(out var secondInt)) {
                     result = new DreamValue(firstInt | secondInt);
@@ -1223,6 +1242,10 @@ namespace OpenDreamRuntime.Procs {
                     state.Push(result);
                     result.Dispose();
                     break;
+                case DreamValue.DreamValueType.DreamResource:
+                    using (var iconResult = IconOperation(state, BlendType.Multiply, first.MustGetValueAsDreamResource(), DreamObjectIcon.GetDivisor(second)))
+                        state.Push(iconResult);
+                    break;
                 default:
                     throw new DMException($"Invalid divide operation on {first} and {second}");
             }
@@ -1245,6 +1268,11 @@ namespace OpenDreamRuntime.Procs {
 
                 state.AssignReference(reference, result);
                 state.Push(result);
+            } else if (first.TryGetValueAsDreamResource(out var firstResource)) {
+                using var result = IconOperation(state, BlendType.Multiply, firstResource, DreamObjectIcon.GetDivisor(second));
+
+                state.AssignReference(reference, result);
+                state.Push(result);
             } else {
                 throw new DMException($"Invalid divide operation on {first} and {second}");
             }
@@ -1264,6 +1292,13 @@ namespace OpenDreamRuntime.Procs {
 
                     state.PopReference(reference);
                     state.Push(opResult);
+                    return ProcStatus.Continue;
+                }
+                case DreamValue.DreamValueType.DreamResource: {
+                    using var iconResult = IconOperation(state, BlendType.And, first.MustGetValueAsDreamResource(), second);
+
+                    state.AssignReference(reference, iconResult);
+                    state.Push(iconResult);
                     return ProcStatus.Continue;
                 }
                 case DreamValue.DreamValueType.DreamObject: // null
@@ -1333,6 +1368,10 @@ namespace OpenDreamRuntime.Procs {
                 using var result = firstDreamObject.OperatorMultiply(second, state);
 
                 state.Push(result);
+            } else if (first.TryGetValueAsDreamResource(out var firstResource)) {
+                using var result = IconOperation(state, BlendType.Multiply, firstResource, second);
+
+                state.Push(result);
             } else {
                 throw new DMException($"Invalid multiply operation on {first} and {second}");
             }
@@ -1350,8 +1389,8 @@ namespace OpenDreamRuntime.Procs {
                 var secondFloat = second.UnsafeGetValueAsFloat(); // Non-numbers are always treated as 0 here
 
                 result = new DreamValue(firstFloat * secondFloat);
-            } else if (first.TryGetValueAsDreamResource(out _) || first.TryGetValueAsDreamObject<DreamObjectIcon>(out _)) {
-                result = IconOperation(state, BlendType.Multiply, first, second);
+            } else if (first.TryGetValueAsDreamResource(out var firstResource)) {
+                result = IconOperation(state, BlendType.Multiply, firstResource, second);
             } else if (first.TryGetValueAsDreamObject<DreamObject>(out var firstDreamObject)) {
                 result = firstDreamObject.OperatorMultiplyRef(second, state);
             } else {
@@ -1398,7 +1437,7 @@ namespace OpenDreamRuntime.Procs {
                     var firstObj = first.MustGetValueAsDreamObject()!;
 
                     // Datums overloading operator-= or operator- get the result assigned to the var
-                    if (firstObj is not IDreamList && firstObj.TryOperatorRemoveOverload(second, state, out result))
+                    if (firstObj is not (IDreamList or DreamObjectIcon) && firstObj.TryOperatorRemoveOverload(second, state, out result))
                         break;
 
                     using var opResult = firstObj.OperatorRemove(second);
@@ -1407,6 +1446,9 @@ namespace OpenDreamRuntime.Procs {
                     state.Push(opResult);
                     return ProcStatus.Continue;
                 }
+                case DreamValue.DreamValueType.DreamResource:
+                    result = IconOperation(state, BlendType.Subtract, first.MustGetValueAsDreamResource(), second);
+                    break;
                 case DreamValue.DreamValueType.DreamObject when first.IsNull: // null is treated as 0
                 case DreamValue.DreamValueType.Float:
                     if (second.Type != DreamValue.DreamValueType.Float && !second.IsNull)
@@ -1436,6 +1478,8 @@ namespace OpenDreamRuntime.Procs {
                 }
             } else if (first.TryGetValueAsDreamObject<DreamObject>(out var firstObject)) {
                 output = firstObject.OperatorSubtract(second, state);
+            } else if (first.TryGetValueAsDreamResource(out var firstResource)) {
+                output = IconOperation(state, BlendType.Subtract, firstResource, second);
             }
 
             if (output.Type != default) {
@@ -3333,17 +3377,21 @@ namespace OpenDreamRuntime.Procs {
             return new DreamValue(returnVal.ToHex().ToLower());
         }
 
-        private static DreamValue IconOperation(DMProcState state, BlendType blendType, DreamValue icon, DreamValue blend) {
-            // Create a new /icon and blend it
+        /// <summary>
+        /// An operator with an icon file on the left, like <c>'a.dmi' - "#ff0000"</c>. Gives a new /icon.
+        /// </summary>
+        [MustDisposeResource]
+        private static DreamValue IconOperation(DMProcState state, BlendType blendType, DreamResource file, DreamValue value) {
             // Note that BYOND creates something other than an /icon, but it behaves the same as one in most reasonable interactions
-            var iconObj = state.Proc.ObjectTree.CreateObject<DreamObjectIcon>(state.Proc.ObjectTree.Icon);
-            if (!state.Proc.DreamResourceManager.TryLoadIcon(icon, out var from)) {
-                iconObj.DecRef();
-                throw new DMException($"Failed to create an icon from {from}");
-            }
+            if (!state.Proc.DreamResourceManager.TryLoadIcon(new DreamValue(file), out var from))
+                throw new DMException($"Failed to create an icon from {file}");
 
-            iconObj.Icon.InsertStates(from, DreamValue.Null, DreamValue.Null, DreamValue.Null);
-            DreamProcNativeIcon.Blend(iconObj.Icon, blend, blendType, 1, 1); // Lined up, as Blend() is by default
+            var icon = new DreamIcon(state.Proc.DreamManager, state.Proc.DreamResourceManager);
+            icon.InsertStates(from, DreamValue.Null, DreamValue.Null, DreamValue.Null);
+            DreamObjectIcon.ApplyOperator(icon, blendType, value);
+
+            var iconObj = state.Proc.ObjectTree.CreateObject<DreamObjectIcon>(state.Proc.ObjectTree.Icon);
+            iconObj.Icon = icon;
             return new DreamValue(iconObj);
         }
 
