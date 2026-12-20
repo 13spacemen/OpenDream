@@ -32,6 +32,9 @@ internal sealed partial class MainWindowFocus : IPostInjectInit {
     /// </summary>
     private readonly Dictionary<OSWindow, (IClydeWindow Below, Control? Typing, bool GotFocus)> _prompts = new();
 
+    /// <summary>The control that gets the keyboard back once its window has the focus</summary>
+    private Control? _typing;
+
     void IPostInjectInit.PostInject() {
         _clyde.OnWindowFocused += OnWindowFocused;
     }
@@ -86,11 +89,9 @@ internal sealed partial class MainWindowFocus : IPostInjectInit {
             return;
         }
 
-        window.IsVisible = false;
-
         // The engine would do this, but the prompt took the keyboard before it heard that the window below lost the focus
-        if (state.Typing is { VisibleInTree: true } typing && typing.Root?.Window == state.Below)
-            typing.GrabKeyboardFocus();
+        _typing = state.Typing;
+        window.IsVisible = false;
     }
 
     /// <summary>
@@ -125,6 +126,13 @@ internal sealed partial class MainWindowFocus : IPostInjectInit {
     }
 
     private void OnWindowFocused(WindowFocusedEventArgs args) {
+        if (args.Focused) {
+            // If it's another window, the player or the window manager went there instead
+            if (_typing is { VisibleInTree: true } typing && typing.Root?.Window == args.Window)
+                typing.GrabKeyboardFocus();
+            _typing = null;
+        }
+
         foreach (var (prompt, state) in _prompts) {
             if (prompt.ClydeWindow != args.Window)
                 continue;

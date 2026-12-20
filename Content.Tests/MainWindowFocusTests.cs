@@ -161,7 +161,7 @@ public sealed class MainWindowFocusTests : ContentUnitTest {
     }
 
     [Test]
-    public void TypingGoesOnInThePromptBelow() {
+    public void TypingGoesOnInThePromptBelow([Values] bool isFocused) {
         var focus = IoCManager.Resolve<MainWindowFocus>();
         var uiManager = IoCManager.Resolve<IUserInterfaceManager>();
         var realClyde = IoCManager.Resolve<IClyde>();
@@ -182,7 +182,13 @@ public sealed class MainWindowFocusTests : ContentUnitTest {
             Assert.That(uiManager.KeyboardFocused?.Root?.Window, Is.EqualTo(secondHost.ClydeWindow));
 
             second.Dismiss();
-            Assert.That(uiManager.KeyboardFocused, Is.EqualTo(typing));
+            ChangeFocus(secondHost, false);
+            if (!isFocused)
+                ChangeFocus(Open("third").Item2, true); // Not where a window manager was expected to go
+            uiManager.ReleaseKeyboardFocus();
+
+            ChangeFocus(firstHost, true);
+            Assert.That(uiManager.KeyboardFocused, Is.EqualTo(isFocused ? typing : null));
         } finally {
             SetField(typeof(MainWindowFocus), focus, "_clyde", realClyde);
             uiManager.ReleaseKeyboardFocus();
