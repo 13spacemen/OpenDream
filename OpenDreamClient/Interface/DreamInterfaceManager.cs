@@ -487,11 +487,8 @@ internal sealed partial class DreamInterfaceManager : IDreamInterfaceManager {
         if (uri.Scheme is "http" or "https") {
             _uriOpener.OpenUri(message.Url);
         } else if (uri.Scheme is "ss14" or "ss14s" || (uri.Scheme == "byond" && !string.IsNullOrEmpty(uri.Host))) {
-            // A byond://host:port link connects to that server, like an ss14:// link
-            var address = uri.Scheme == "byond" ? $"ss14://{uri.Authority}" : message.Url;
-
             if (_gameController.LaunchState.FromLauncher)
-                _gameController.Redial(address, "link() used to connect to another server.");
+                _stateManager.FollowServerLink(uri);
             else
                 _sawmill.Warning("link() only supports connecting to other servers when utilizing the launcher. Ignoring.");
         } else {
