@@ -34,6 +34,13 @@ var/global/list/areas_by_type = list()
 /proc/ask_as_text(client/C, default_value)
 	return input(C, "Message", "Title", default_value) as text
 
+//Called by GameTests.Sounds.cs
+/proc/play_sound(client/C, file, channel, volume, repeat)
+	C << sound(file, repeat = repeat, wait = 0, channel = channel, volume = volume)
+
+/proc/stop_sound(client/C, channel)
+	C << sound(null, repeat = 0, wait = 0, channel = channel, volume = 0)
+
 //Used by GameTests.Verbs.cs. Each marks what it ran on.
 /mob/with_verb/verb/own_verb()
 	src.name = "used"
