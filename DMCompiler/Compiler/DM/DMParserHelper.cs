@@ -275,6 +275,18 @@ public partial class DMParser {
                                     if (CheckInterpolation(tokenLoc, hasSeenNonRefInterpolation, interpolationValues, "hers")) break;
                                     stringBuilder.Append(StringFormatEncoder.Encode(FormatSuffix.LowerPossessivePronoun));
                                     break;
+                                // Color macros: BYOND shows the rest of the message in that color, and eats one space after the macro
+                                case "red":
+                                case "blue":
+                                case "green":
+                                case "black":
+                                case "yellow":
+                                case "navy":
+                                case "teal":
+                                case "cyan":
+                                    stringBuilder.Append($"<font color={escapeSequence}>");
+                                    consumeSpaceCharacter = true;
+                                    break;
                                 //Plurals, ordinals, etc
                                 //(things that hug, as a suffix, the [] that they reference)
                                 case "s":
