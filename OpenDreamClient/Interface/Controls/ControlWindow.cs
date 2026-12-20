@@ -11,6 +11,7 @@ namespace OpenDreamClient.Interface.Controls;
 public sealed partial class ControlWindow : InterfaceControl {
     [Dependency] private IClyde _clyde = default!;
     [Dependency] private IUserInterfaceManager _uiMgr = default!;
+    [Dependency] private MainWindowFocus _mainWindowFocus = default!;
 
     private readonly ISawmill _sawmill = Logger.GetSawmill("opendream.window");
 
@@ -191,6 +192,7 @@ public sealed partial class ControlWindow : InterfaceControl {
         };
         window.StartupLocation = WindowStartupLocation.CenterOwner;
         window.Owner = _clyde.MainWindow;
+        _mainWindowFocus.ReturnAfterClosing(window);
 
         _myWindow = (window, _myWindow.clydeWindow);
         window.Create();
@@ -384,7 +386,10 @@ public sealed partial class ControlWindow : InterfaceControl {
         }
 
         if (osWindow != null && osWindow.ClydeWindow != null) {
-            osWindow.ClydeWindow.IsVisible = WindowDescriptor.IsVisible.Value;
+            if (WindowDescriptor.IsVisible.Value)
+                osWindow.ClydeWindow.IsVisible = true;
+            else
+                _mainWindowFocus.Hide(osWindow.ClydeWindow);
 
             if (osWindow.ClydeWindow.IsVisible && _sizeWhenShown is { } size) {
                 _sizeWhenShown = null;

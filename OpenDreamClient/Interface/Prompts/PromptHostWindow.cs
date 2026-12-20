@@ -8,7 +8,9 @@ namespace OpenDreamClient.Interface.Prompts;
 /// The window a prompt is shown in. It's hidden when the prompt closes, and the next prompt is shown in it:
 /// RobustToolbox never frees the graphics context of a window it destroys, which is several megabytes each time.
 /// </summary>
-internal sealed class PromptHostWindow : OSWindow {
+internal sealed partial class PromptHostWindow : OSWindow {
+    [Dependency] private MainWindowFocus _mainWindowFocus = default!;
+
     private readonly IClydeWindow _owner;
     private readonly Vector2i _ownerSize;
     private readonly Vector2 _ownerScale;
@@ -60,6 +62,7 @@ internal sealed class PromptHostWindow : OSWindow {
         _prompt = prompt;
         prompt.Host = this;
         Title = prompt.Title;
+        _mainWindowFocus.OpeningPrompt(this);
 
         if (ClydeWindow is { } window) {
             var size = MeasurePrompt(prompt);
@@ -71,6 +74,7 @@ internal sealed class PromptHostWindow : OSWindow {
 
             AddChild(prompt);
             Create();
+            _mainWindowFocus.Prepare();
             _firstSize = ScaledSize(_centeredSize);
         }
 
@@ -78,9 +82,7 @@ internal sealed class PromptHostWindow : OSWindow {
     }
 
     public void HidePrompt() {
-        if (ClydeWindow is { } window)
-            window.IsVisible = false;
-
+        _mainWindowFocus.HidePrompt(this);
         RemovePrompt();
     }
 

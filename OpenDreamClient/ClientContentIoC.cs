@@ -18,5 +18,6 @@ public static class ClientContentIoC {
         IoCManager.Register<DreamReplayManager>();
         IoCManager.Register<TextureMasks>();
         IoCManager.Register<FileUploadManager>();
+        IoCManager.Register<MainWindowFocus>();
     }
 }
