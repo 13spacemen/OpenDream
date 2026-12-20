@@ -230,7 +230,9 @@ internal static class DreamProcNativeWorld {
     public static DreamValue NativeProc_Reboot(NativeProc.Bundle bundle, DreamObject? src, DreamObject? usr) {
         var server = IoCManager.Resolve<IBaseServer>();
 
-        server.Shutdown("/world.Reboot() was called but restarting is very broken");
+        // The world can't be started again in this process. The server stops, whatever runs it (SS14.Watchdog or a script that
+        // loops) starts it again, and clients that the launcher started wait for it and rejoin, as they would in BYOND.
+        server.Shutdown("/world.Reboot() was called, so the server stops to be started again");
         return DreamValue.Null;
     }
 

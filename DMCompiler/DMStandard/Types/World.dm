@@ -75,8 +75,7 @@
 
 	proc/Error(exception)
 
-	proc/Reboot()
-		set opendream_unimplemented = TRUE
+	proc/Reboot() // Stops the server, for whatever runs it to start it again
 
 	proc/Repop()
 		set opendream_unimplemented = TRUE
