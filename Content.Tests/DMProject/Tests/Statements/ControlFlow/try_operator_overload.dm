@@ -1,6 +1,11 @@
-// An error in an operator overload only ends the overload. It doesn't reach the try of the proc that used the operator.
-/datum/throws/proc/Throw()
-	throw "called"
+// An error in an operator overload goes to the catch around the operator, in the same proc or in one that called it.
+// BYOND 516.1689 and older only ended the overload instead.
+/var/error_line
+
+/datum/throws/proc/Error()
+	var/datum/throws/nothing
+	error_line = __LINE__ + 1
+	nothing.Error()
 
 /datum/throws/proc/operator+=(value)
 	throw "append"
@@ -10,37 +15,52 @@
 	throw "add"
 
 /datum/throws/proc/operator-(value)
-	. = 7
-	Throw()
-	. = 8
+	Error()
 
 /datum/throws/proc/operator*(value)
 	try
-		Throw()
+		throw "multiply"
 	catch (var/error)
 		return error
 
 /var/steps = ""
 
-/proc/UseOperators()
+/proc/Append()
 	var/datum/throws/T = new
 	var/datum/throws/original = T
-	T += 1
+	try
+		T += 1
+		steps += "not reached"
+	catch (var/error)
+		steps += error
 	ASSERT(T == original)
-	steps += "a"
-	ASSERT(T + 1 == 7)
-	steps += "b"
-	ASSERT(T - 1 == 8)
-	steps += "c"
-	ASSERT(T * 1 == "called")
-	return "done"
+	steps += ";"
+
+/proc/AddWithoutTry()
+	var/datum/throws/T = new
+	. = T + 1
+	steps += "not reached"
+
+/proc/Add()
+	try
+		AddWithoutTry()
+		steps += "not reached"
+	catch (var/error)
+		steps += error
+	steps += ";"
 
 /proc/RunTest()
 	for (var/i in 1 to 3)
-		try
-			ASSERT(UseOperators() == "done")
-			steps += "d"
-		catch
-			steps += "!"
-		steps += "e"
-	ASSERT(steps == "abcdeabcdeabcde")
+		steps = ""
+		Append()
+		Add()
+		if (steps != "append;add;")
+			CRASH(steps)
+
+	var/datum/throws/T = new
+	ASSERT(T * 1 == "multiply")
+	try
+		T - 1
+		CRASH("not reached")
+	catch (var/exception/E)
+		ASSERT(E.line == error_line)

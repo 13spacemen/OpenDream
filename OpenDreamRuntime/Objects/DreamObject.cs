@@ -454,8 +454,8 @@ public class DreamObject {
     /// Returns the name of this object with no formatting evaluated.
     /// </summary>
     private string GetRawName(ProcState? state = null) {
-        // Try operator"".
-        if (state is { } parent && TryExecuteOperatorOverload(parent, "operator\"\"", new(), out var result)) {
+        // Try operator"". BYOND doesn't pass its errors on to the proc that uses it, unlike those of other operators.
+        if (state is { } parent && TryExecuteOperatorOverload(parent, "operator\"\"", new(), out var result, catchOutside: false)) {
             using var _ = result;
             if (result.TryGetValueAsString(out var name2)) {
                 return name2;
@@ -674,7 +674,8 @@ public class DreamObject {
         string operatorName,
         [HandlesResourceDisposal] DreamProcArguments arguments,
         [MustDisposeResource] out DreamValue procResult,
-        bool dotIsSrc = false) {
+        bool dotIsSrc = false,
+        bool catchOutside = true) {
         if (!TryGetProc(operatorName, out var proc)) {
             arguments.Dispose();
             procResult = default;
@@ -691,7 +692,7 @@ public class DreamObject {
             dmProcState.SetReturn(new DreamValue(this));
 
         thread.PushProcState(operatorProcState);
-        procResult = thread.ReentrantResume(parentState, out var resultStatus);
+        procResult = thread.ReentrantResume(parentState, out var resultStatus, catchOutside);
 
         switch (resultStatus) {
             case ProcStatus.Cancelled:
