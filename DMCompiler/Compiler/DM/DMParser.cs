@@ -2651,15 +2651,18 @@ namespace DMCompiler.Compiler.DM {
 
                     // 2 arguments
                     case "get_step":
-                    case "get_dir": {
+                    case "get_dir":
+                    case "get_dist": {
                         if (callParameters.Length != 2) {
                             Emit(WarningCode.InvalidArgumentCount, callLoc, $"{procName}() takes 2 arguments");
                             return new DMASTInvalidExpression(callLoc);
                         }
 
-                        return (procName == "get_step")
-                            ? new DMASTGetStep(callLoc, callParameters[0].Value, callParameters[1].Value)
-                            : new DMASTGetDir(callLoc, callParameters[0].Value, callParameters[1].Value);
+                        return procName switch {
+                            "get_step" => new DMASTGetStep(callLoc, callParameters[0].Value, callParameters[1].Value),
+                            "get_dir" => new DMASTGetDir(callLoc, callParameters[0].Value, callParameters[1].Value),
+                            _ => new DMASTGetDist(callLoc, callParameters[0].Value, callParameters[1].Value)
+                        };
                     }
 
                     case "input": {

@@ -1377,6 +1377,10 @@ internal sealed class DMProc {
         WriteOpcode(DreamProcOpcode.GetDir);
     }
 
+    public void GetDist() {
+        WriteOpcode(DreamProcOpcode.GetDist);
+    }
+
     public void LocateCoordinates() {
         WriteOpcode(DreamProcOpcode.LocateCoord);
     }

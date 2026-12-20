@@ -119,7 +119,7 @@ public sealed partial class WalkManager {
     }
 
     /// <summary>
-    /// Walk away from the target until at least Max steps from it. The walk keeps going, and resumes if the target closes in.
+    /// Walk away from the target until more than Max steps from it. The walk keeps going, and resumes if the target closes in.
     /// </summary>
     public void StartWalkAway(DreamObjectMovable movable, DreamObjectAtom target, int max, int lag, int speed) { // TODO: Implement speed. Speed=0 uses Ref.step_size
         StopWalks(movable);
@@ -144,7 +144,7 @@ public sealed partial class WalkManager {
                 var targetLoc = _atomManager.GetAtomPosition(target);
                 if (currentLoc.Z != targetLoc.Z)
                     continue;
-                if (Math.Max(Math.Abs(currentLoc.X - targetLoc.X), Math.Abs(currentLoc.Y - targetLoc.Y)) >= max)
+                if (Math.Max(Math.Abs(currentLoc.X - targetLoc.X), Math.Abs(currentLoc.Y - targetLoc.Y)) > max)
                     continue;
 
                 AtomDirection dir = DreamProcNativeHelpers.GetDir(targetLoc, currentLoc);

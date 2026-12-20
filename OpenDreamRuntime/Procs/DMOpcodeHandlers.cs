@@ -2039,6 +2039,14 @@ namespace OpenDreamRuntime.Procs {
             return ProcStatus.Continue;
         }
 
+        public static ProcStatus GetDist(DMProcState state) {
+            using var loc2 = state.Pop();
+            using var loc1 = state.Pop();
+
+            state.Push(new(DreamProcNativeHelpers.GetDist(loc1, loc2)));
+            return ProcStatus.Continue;
+        }
+
         public static ProcStatus Gradient(DMProcState state) {
             var argumentInfo = state.ReadProcArguments();
 

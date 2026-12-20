@@ -457,6 +457,18 @@ internal sealed class GetDir(Location location, DMExpression loc1, DMExpression 
     }
 }
 
+// get_dist(loc1, loc2)
+internal sealed class GetDist(Location location, DMExpression loc1, DMExpression loc2) : DMExpression(location) {
+    public override bool PathIsFuzzy => true;
+    public override DMComplexValueType ValType => DMValueType.Num;
+
+    public override void EmitPushValue(ExpressionContext ctx) {
+        loc1.EmitPushValue(ctx);
+        loc2.EmitPushValue(ctx);
+        ctx.Proc.GetDist();
+    }
+}
+
 // list(...)
 internal sealed class List : DMExpression {
     private readonly (DMExpression? Key, DMExpression Value)[] _values;

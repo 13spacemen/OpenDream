@@ -74,9 +74,8 @@ public partial class DreamMapManager {
         }
 
         while (toExplore.TryDequeue(out var node)) {
-            var distX = node.X - dest.X;
-            var distY = node.Y - dest.Y;
-            if ((int)Math.Sqrt(distX * distX + distY * distY) <= targetDistance) { // Path to the destination was found
+            var distance = Math.Max(Math.Abs(node.X - dest.X), Math.Abs(node.Y - dest.Y)); // As get_dist() counts it
+            if (distance <= targetDistance) { // Path to the destination was found
                 Stack<AtomDirection> path = new(node.NeededSteps);
 
                 while (node.Parent != null) {

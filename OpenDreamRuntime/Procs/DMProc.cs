@@ -342,6 +342,7 @@ public sealed class DMProcState : ProcState {
         {DreamProcOpcode.GetStep, DMOpcodeHandlers.GetStep},
         {DreamProcOpcode.Length, DMOpcodeHandlers.Length},
         {DreamProcOpcode.GetDir, DMOpcodeHandlers.GetDir},
+        {DreamProcOpcode.GetDist, DMOpcodeHandlers.GetDist},
         {DreamProcOpcode.DebuggerBreakpoint, DMOpcodeHandlers.DebuggerBreakpoint},
         {DreamProcOpcode.Rgb, DMOpcodeHandlers.Rgb},
         {DreamProcOpcode.Animate, DMOpcodeHandlers.Animate},
