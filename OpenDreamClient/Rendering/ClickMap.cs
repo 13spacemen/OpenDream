@@ -19,7 +19,7 @@ internal sealed class ClickMap {
     /// </summary>
     private const int ColorSpread = 0x9E3779, ColorUnspread = 0xB382C9;
 
-    private readonly List<RendererMetaData> _sprites = new();
+    private readonly List<(RendererMetaData Sprite, bool LetsMouseThrough)> _sprites = new();
     private readonly List<Quad> _quads = new();
 
     public void Clear() {
@@ -30,9 +30,10 @@ internal sealed class ClickMap {
     /// <summary>
     /// Adds a sprite, which has no shape yet
     /// </summary>
+    /// <param name="letsMouseThrough">It can't be clicked. Only <see cref="FindStack"/> gives it.</param>
     /// <returns>The color that stands for it, as the same code draws what's shown and what can be clicked. Black is none.</returns>
-    public Color AddSprite(RendererMetaData sprite) {
-        _sprites.Add(sprite);
+    public Color AddSprite(RendererMetaData sprite, bool letsMouseThrough = false) {
+        _sprites.Add((sprite, letsMouseThrough));
 
         var number = unchecked(_sprites.Count * ColorSpread);
         return new Color((byte)number, (byte)(number >> 8), (byte)(number >> 16));
@@ -44,7 +45,7 @@ internal sealed class ClickMap {
     public RendererMetaData? SpriteOf(Color color) {
         var index = IndexOf(color);
 
-        return index >= 0 && index < _sprites.Count ? _sprites[index] : null;
+        return index >= 0 && index < _sprites.Count ? _sprites[index].Sprite : null;
     }
 
     private static int IndexOf(Color color) {
@@ -83,9 +84,43 @@ internal sealed class ClickMap {
     /// <param name="inShadow">Whether it's in shadow</param>
     /// <param name="masks">Know what can be seen through</param>
     public RendererMetaData? Find(Vector2i pixel, bool inShadow, TextureMasks masks) {
+        for (var i = _quads.Count; FindNext(pixel, inShadow, masks, ref i, out var sprite, out var letsMouseThrough);) {
+            if (!letsMouseThrough)
+                return sprite;
+        }
+
+        return null;
+    }
+
+    /// <summary>
+    /// Finds the sprites on a pixel from front to back: the one that can be clicked, what's behind the atom it belongs to,
+    /// and those that let the mouse through
+    /// </summary>
+    public void FindStack(Vector2i pixel, bool inShadow, TextureMasks masks, List<(RendererMetaData Sprite, bool LetsMouseThrough)> result) {
+        EntityUid? front = null;
+
+        for (var i = _quads.Count; FindNext(pixel, inShadow, masks, ref i, out var sprite, out var letsMouseThrough);) {
+            if (sprite?.ClickTarget is not { } clicked)
+                return;
+            if (!letsMouseThrough && clicked.ClickUid == front) // Such as its overlay
+                continue;
+
+            result.Add((sprite, letsMouseThrough));
+            if (letsMouseThrough)
+                continue;
+            if (front != null || clicked.ClickUid == EntityUid.Invalid) // Turfs stay, so nothing behind one matters
+                return;
+            front = clicked.ClickUid;
+        }
+    }
+
+    /// <summary>
+    /// Finds the next shape on a pixel behind the one at <paramref name="i"/>
+    /// </summary>
+    private bool FindNext(Vector2i pixel, bool inShadow, TextureMasks masks, ref int i, out RendererMetaData? sprite, out bool letsMouseThrough) {
         var point = pixel + new Vector2(0.5f); // What's at its middle shows
 
-        for (var i = _quads.Count - 1; i >= 0; i--) {
+        while (--i >= 0) {
             var quad = _quads[i];
             var bounds = quad.Bounds;
             if (point.X < bounds.Left || point.X > bounds.Right || point.Y < bounds.Bottom || point.Y > bounds.Top)
@@ -95,17 +130,19 @@ internal sealed class ClickMap {
             if (!TryFindUV(point, quad.A, quad.B, quad.C, out var uv) && !TryFindUV(point, quad.A, quad.C, quad.D, out uv))
                 continue;
 
-            var sprite = quad.Sprite == -1 ? null : _sprites[quad.Sprite];
+            (sprite, letsMouseThrough) = quad.Sprite == -1 ? (null, false) : _sprites[quad.Sprite];
             if (quad.Texture != null) {
                 var layers = sprite?.DrawnTexture == quad.Texture ? sprite.DrawnLayers : null;
                 if (!masks.IsVisible(quad.Texture, layers, uv))
                     continue;
             }
 
-            return sprite;
+            return true;
         }
 
-        return null;
+        sprite = null;
+        letsMouseThrough = false;
+        return false;
     }
 
     /// <returns>False if the point isn't in the triangle</returns>

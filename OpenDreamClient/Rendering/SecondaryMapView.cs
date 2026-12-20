@@ -42,8 +42,10 @@ public sealed class SecondaryMapView(ControlMap control) {
 
             minX = Math.Min(minX, location.X);
             minY = Math.Min(minY, location.Y);
-            maxX = Math.Max(maxX, location.X + location.RepeatX - 1 + Math.Max(iconTiles.X, 1) - 1);
-            maxY = Math.Max(maxY, location.Y + location.RepeatY - 1 + Math.Max(iconTiles.Y, 1) - 1);
+            // The end of a range may also be relative to the view, which then only has to fit the rest
+            var repeat = location.GetRepeat(new ViewRange(1, 1));
+            maxX = Math.Max(maxX, location.X + repeat.X - 1 + Math.Max(iconTiles.X, 1) - 1);
+            maxY = Math.Max(maxY, location.Y + repeat.Y - 1 + Math.Max(iconTiles.Y, 1) - 1);
         }
 
         if (minX > maxX || minY > maxY)

@@ -45,6 +45,18 @@ internal sealed partial class MouseInputSystem : SharedMouseInputSystem {
         public ClientObjectReference? DragOver; // What was last under the mouse in the drag
     }
 
+    /// <summary>
+    /// Where the mouse is
+    /// </summary>
+    /// <param name="Screen">On the screen</param>
+    /// <param name="View">In the map control's view, in icon pixels down from its top-left. It may be outside of it.</param>
+    /// <param name="ViewSize">The size of the view, in icon pixels</param>
+    /// <param name="Map">On the map, as the 2D view shows it</param>
+    /// <param name="ControlId">The map control it's over, or null if it left the control</param>
+    internal readonly record struct MousePosition(ScreenCoordinates Screen, Vector2 View, Vector2i ViewSize, MapCoordinates Map, string? ControlId);
+
+    internal readonly record struct AtomUnderMouse(ClientObjectReference Atom, Vector2i IconPosition, bool IsScreen);
+
     public override void Initialize() {
         _sawmill = _logManager.GetSawmill("opendream.mouseinput");
 
@@ -67,28 +79,40 @@ internal sealed partial class MouseInputSystem : SharedMouseInputSystem {
     /// <summary>
     /// Follows the mouse while a button is held. As in BYOND, MouseDrag() is called when something else gets under the mouse.
     /// </summary>
-    public void HandleMouseDrag(ScalingViewport viewport, GUIMouseMoveEventArgs args, ClientObjectReference? overAtom, Vector2i iconPos, string controlId) {
+    public void HandleMouseDrag(ScalingViewport viewport, GUIMouseMoveEventArgs args, AtomUnderMouse? underMouse, string controlId) {
         if (_selectedEntity == null)
             return;
 
+        if (Drag(GetMousePosition(viewport, args.RelativePixelPosition, args.GlobalPixelPosition, controlId), underMouse))
+            UpdateMouseCursor(viewport, underMouse?.Atom ?? _selectedEntity.Atom);
+    }
+
+    /// <summary>
+    /// The mouse moved while a button is held
+    /// </summary>
+    /// <returns>Whether that made the press a drag</returns>
+    internal bool Drag(MousePosition mouse, AtomUnderMouse? underMouse) {
+        if (_selectedEntity == null)
+            return false;
+
+        var started = false;
         if (_selectedEntity.IsDrag) {
-            if (Nullable.Equals(_selectedEntity.DragOver, overAtom))
-                return;
-        } else if (IsDragStart(_selectedEntity, args.GlobalPixelPosition, overAtom)) {
-            _selectedEntity.IsDrag = true;
-            UpdateMouseCursor(viewport, overAtom ?? _selectedEntity.Atom);
+            if (Nullable.Equals(_selectedEntity.DragOver, underMouse?.Atom))
+                return false;
+        } else if (IsDragStart(_selectedEntity, mouse.Screen, underMouse?.Atom)) {
+            _selectedEntity.IsDrag = started = true;
         } else {
-            return;
+            return false;
         }
 
-        _selectedEntity.DragOver = overAtom;
+        _selectedEntity.DragOver = underMouse?.Atom;
         if (_replaySystem.Replaying)
-            return;
+            return started;
 
         var pressed = _selectedEntity.ClickParams;
-        var dragParams = CreateClickParams(viewport, args.RelativePixelPosition, iconPos, pressed.Right, pressed.Middle);
         RaiseNetworkEventInOrder(new AtomDraggedEvent(_selectedEntity.Atom, _selectedEntity.ControlId,
-            GetMouseOver(viewport, args.RelativePixelPosition, overAtom, dragParams, controlId), false));
+            GetMouseOver(mouse, underMouse, pressed.Right, pressed.Middle), false));
+        return started;
     }
 
     /// <summary>
@@ -96,13 +120,44 @@ internal sealed partial class MouseInputSystem : SharedMouseInputSystem {
     /// Moving within what was pressed is still a click, and so is slipping a few pixels off it.
     /// </summary>
     private static bool IsDragStart(EntityClickInformation pressed, ScreenCoordinates mousePos, ClientObjectReference? overAtom) {
-        return !pressed.Atom.Equals(overAtom) && (mousePos.Position - pressed.InitialMousePos.Position).Length() > 3f;
+        return !pressed.Atom.Equals(overAtom) && HasMoved(pressed, mousePos);
     }
 
-    private static MouseOver GetMouseOver(ScalingViewport viewport, Vector2 relativePos, ClientObjectReference? overAtom, ClickParams clickParams, string controlId) {
-        var isInControl = relativePos.X >= 0 && relativePos.Y >= 0 && relativePos.X < viewport.PixelWidth && relativePos.Y < viewport.PixelHeight;
+    private static bool HasMoved(EntityClickInformation pressed, ScreenCoordinates mousePos) {
+        return (mousePos.Position - pressed.InitialMousePos.Position).Length() > 3f;
+    }
 
-        return new(overAtom, isInControl ? controlId : null, clickParams);
+    private MouseOver GetMouseOver(MousePosition mouse, AtomUnderMouse? underMouse, bool right, bool middle) {
+        var clickParams = CreateClickParams(mouse, underMouse?.IconPosition ?? Vector2i.Zero, right, middle);
+
+        return new(underMouse?.Atom, mouse.ControlId, clickParams, GetStackUnderMouse(mouse));
+    }
+
+    /// <summary>
+    /// What's under the mouse, for the server to take what is by now (<see cref="SharedMouseInputSystem.MouseOver"/>)
+    /// </summary>
+    private AtomAtMouse[]? GetStackUnderMouse(MousePosition mouse) {
+        if (!IsInView(mouse))
+            return null;
+
+        _dreamViewOverlay ??= _overlayManager.GetOverlay<DreamViewOverlay>();
+        var sprites = _dreamViewOverlay.FindSpriteStackAt(mouse.View);
+        if (sprites.Count == 0 || sprites is [{ LetsMouseThrough: false }])
+            return null;
+
+        var stack = new List<AtomAtMouse>(Math.Min(sprites.Count, MaxStackSize));
+        foreach (var (sprite, letsMouseThrough) in sprites) {
+            if (stack.Count == MaxStackSize) // What's in front matters most
+                break;
+            if (GetAtom(sprite, mouse.Map) is { } found)
+                stack.Add(new(found.Atom, found.IconPosition.X, found.IconPosition.Y, letsMouseThrough));
+        }
+
+        return stack.ToArray();
+    }
+
+    private static bool IsInView(MousePosition mouse) {
+        return mouse.View.X >= 0 && mouse.View.Y >= 0 && mouse.View.X < mouse.ViewSize.X && mouse.View.Y < mouse.ViewSize.Y;
     }
 
     public void HandleStatClick(string atomRef, bool isRight, bool isMiddle) {
@@ -157,23 +212,32 @@ internal sealed partial class MouseInputSystem : SharedMouseInputSystem {
         RaiseNetworkEvent(new MouseWheelEvent(underMouse?.Atom, delta, controlId, clickParams));
     }
 
-    public (ClientObjectReference Atom, Vector2i IconPosition, bool IsScreen)? GetAtomUnderMouse(ScalingViewport viewport, Vector2 relativePos, ScreenCoordinates globalPos) {
-        _dreamViewOverlay ??= _overlayManager.GetOverlay<DreamViewOverlay>();
-        var viewportBox = viewport.GetDrawBox();
-        if (!viewportBox.Contains((int)relativePos.X, (int)relativePos.Y))
+    public AtomUnderMouse? GetAtomUnderMouse(ScalingViewport viewport, Vector2 relativePos, ScreenCoordinates globalPos) {
+        if (!viewport.GetDrawBox().Contains((int)relativePos.X, (int)relativePos.Y))
             return null; // Was outside of the viewport
 
-        var mapCoords = viewport.ScreenToMap(globalPos.Position);
-        var mousePos = (relativePos - viewportBox.TopLeft) / viewportBox.Size * viewport.ViewportSize;
-        if (mousePos.X >= viewport.ViewportSize.X || mousePos.Y >= viewport.ViewportSize.Y)
+        return GetAtomUnderMouse(GetMousePosition(viewport, relativePos, globalPos, null));
+    }
+
+    internal AtomUnderMouse? GetAtomUnderMouse(MousePosition mouse) {
+        _dreamViewOverlay ??= _overlayManager.GetOverlay<DreamViewOverlay>();
+        if (!IsInView(mouse))
             return null;
 
-        var underMouse = _dreamViewOverlay.FindSpriteAt(mousePos);
+        return GetAtom(_dreamViewOverlay.FindSpriteAt(mouse.View), mouse.Map);
+    }
+
+    /// <summary>
+    /// The atom that clicks on a sprite go to
+    /// </summary>
+    /// <param name="underMouse">The sprite under the mouse</param>
+    /// <param name="mapCoords">Where the mouse is on the map, as the 2D view shows it</param>
+    private AtomUnderMouse? GetAtom(RendererMetaData? underMouse, MapCoordinates mapCoords) {
         if (underMouse?.ClickTarget is not { } clicked)
             return null;
 
         // In the 3D view (opendream.view3d) the point under the mouse isn't where it is on the 2D map
-        var pointOnSprite = _dreamViewOverlay.View3DUnproject(underMouse, mapCoords.Position);
+        var pointOnSprite = _dreamViewOverlay!.View3DUnproject(underMouse, mapCoords.Position);
 
         if (clicked.ClickUid == EntityUid.Invalid) { // A turf
             var turfCoords = mapCoords;
@@ -188,12 +252,12 @@ internal sealed partial class MouseInputSystem : SharedMouseInputSystem {
             if (turf == null)
                 return null;
 
-            return (turf.Value.Atom, turf.Value.IconPosition, false);
+            return new(turf.Value.Atom, turf.Value.IconPosition, false);
         } else {
             var iconPosition = (Vector2i) ((pointOnSprite - underMouse.Position) * _dreamInterfaceManager.IconSize);
             var reference = new ClientObjectReference(_entityManager.GetNetEntity(clicked.ClickUid));
 
-            return (reference, iconPosition, clicked.IsScreen);
+            return new(reference, iconPosition, clicked.IsScreen);
         }
     }
 
@@ -237,15 +301,22 @@ internal sealed partial class MouseInputSystem : SharedMouseInputSystem {
         if (underMouse == null)
             return false;
 
-        var atom = underMouse.Value.Atom;
-        var clickParams = CreateClickParams(viewport, args, underMouse.Value.IconPosition); // If client.show_popup_menu is disabled, this will handle sending right clicks
-
-        _selectedEntity = new(atom, args.PointerLocation, clickParams, controlId);
-        _lastCursor = (viewport, atom);
-        if (!_replaySystem.Replaying)
-            RaiseNetworkEventInOrder(new AtomPressedEvent(atom, controlId, clickParams));
-
+        // If client.show_popup_menu is disabled, this will handle sending right clicks
+        Press(GetMousePosition(viewport, args.RelativePixelPosition, args.PointerLocation, controlId), underMouse.Value, controlId,
+            args.Function == EngineKeyFunctions.UIRightClick, args.Function == OpenDreamKeyFunctions.MouseMiddle);
+        _lastCursor = (viewport, underMouse.Value.Atom);
         return true;
+    }
+
+    /// <summary>
+    /// A button was pressed over an atom
+    /// </summary>
+    internal void Press(MousePosition mouse, AtomUnderMouse underMouse, string controlId, bool right, bool middle) {
+        var clickParams = CreateClickParams(mouse, underMouse.IconPosition, right, middle);
+
+        _selectedEntity = new(underMouse.Atom, mouse.Screen, clickParams, controlId);
+        if (!_replaySystem.Replaying)
+            RaiseNetworkEventInOrder(new AtomPressedEvent(underMouse.Atom, controlId, clickParams));
     }
 
     private bool OnRelease(ScalingViewport viewport, GUIBoundKeyEventArgs args, string controlId) {
@@ -255,21 +326,39 @@ internal sealed partial class MouseInputSystem : SharedMouseInputSystem {
         }
 
         var overAtom = GetAtomUnderMouse(viewport, args.RelativePixelPosition, args.PointerLocation);
-        var releaseParams = CreateClickParams(viewport, args, overAtom?.IconPosition ?? Vector2i.Zero);
-        var release = GetMouseOver(viewport, args.RelativePixelPosition, overAtom?.Atom, releaseParams, controlId);
-        var isDrag = _selectedEntity.IsDrag || IsDragStart(_selectedEntity, args.PointerLocation, overAtom?.Atom);
-        if (_replaySystem.Replaying) { // Clicking something in a replay follows it
-            if (!isDrag)
-                _replaySystem.AtomClicked(_selectedEntity.Atom);
-        } else if (!isDrag) {
-            RaiseNetworkEventInOrder(new AtomClickedEvent(_selectedEntity.Atom, _selectedEntity.ClickParams, release));
-        } else {
-            RaiseNetworkEventInOrder(new AtomDraggedEvent(_selectedEntity.Atom, _selectedEntity.ControlId, release, true));
-        }
-
-        _selectedEntity = null;
+        Release(GetMousePosition(viewport, args.RelativePixelPosition, args.PointerLocation, controlId), overAtom,
+            args.Function == EngineKeyFunctions.UIRightClick, args.Function == OpenDreamKeyFunctions.MouseMiddle);
         UpdateMouseCursor(viewport, overAtom?.Atom);
         return true;
+    }
+
+    /// <summary>
+    /// The button was let go of
+    /// </summary>
+    internal void Release(MousePosition mouse, AtomUnderMouse? underMouse, bool right, bool middle) {
+        if (_selectedEntity == null)
+            return;
+
+        var pressed = _selectedEntity;
+        var isDrag = pressed.IsDrag || IsDragStart(pressed, mouse.Screen, underMouse?.Atom);
+        _selectedEntity = null;
+
+        if (_replaySystem.Replaying) { // Clicking something in a replay follows it
+            if (!isDrag)
+                _replaySystem.AtomClicked(pressed.Atom);
+            return;
+        }
+
+        var release = GetMouseOver(mouse, underMouse, right, middle);
+        if (!isDrag) {
+            RaiseNetworkEventInOrder(new AtomClickedEvent(pressed.Atom, pressed.ClickParams, release, HasMoved(pressed, mouse.Screen)));
+            return;
+        }
+
+        // The mouse may have stopped before something else got under it. There's a MouseDrag() before any MouseDrop().
+        if (!pressed.IsDrag)
+            RaiseNetworkEventInOrder(new AtomDraggedEvent(pressed.Atom, pressed.ControlId, release, false));
+        RaiseNetworkEventInOrder(new AtomDraggedEvent(pressed.Atom, pressed.ControlId, release, true));
     }
 
     /// <summary>
@@ -331,26 +420,27 @@ internal sealed partial class MouseInputSystem : SharedMouseInputSystem {
             _clyde.SetCursor(viewport.CustomCursorShape);
     }
 
-    private ClickParams CreateClickParams(ScalingViewport viewport, GUIBoundKeyEventArgs args, Vector2i iconPos) {
-        return CreateClickParams(viewport, args.RelativePixelPosition, iconPos,
-            args.Function == EngineKeyFunctions.UIRightClick, args.Function == OpenDreamKeyFunctions.MouseMiddle);
+    private static MousePosition GetMousePosition(ScalingViewport viewport, Vector2 relativePos, ScreenCoordinates globalPos, string? controlId) {
+        var viewportBox = viewport.GetDrawBox();
+        var viewPos = (relativePos - viewportBox.TopLeft) / viewportBox.Size * viewport.ViewportSize;
+        var isInControl = relativePos.X >= 0 && relativePos.Y >= 0 && relativePos.X < viewport.PixelWidth && relativePos.Y < viewport.PixelHeight;
+
+        return new(globalPos, viewPos, viewport.ViewportSize, viewport.ScreenToMap(globalPos.Position), isInControl ? controlId : null);
     }
 
-    private ClickParams CreateClickParams(ScalingViewport viewport, Vector2 relativePos, Vector2i iconPos, bool right, bool middle) {
+    private ClickParams CreateClickParams(MousePosition mouse, Vector2i iconPos, bool right, bool middle) {
         bool shift = _inputManager.IsKeyDown(Keyboard.Key.Shift);
         bool ctrl = _inputManager.IsKeyDown(Keyboard.Key.Control);
         bool alt = _inputManager.IsKeyDown(Keyboard.Key.Alt);
-        UIBox2i viewportBox = viewport.GetDrawBox();
-        Vector2 screenLocPos = (relativePos - viewportBox.TopLeft) / viewportBox.Size * viewport.ViewportSize;
-        float screenLocY = viewport.ViewportSize.Y - screenLocPos.Y; // Flip the Y
-        ScreenLocation screenLoc = new ScreenLocation((int)screenLocPos.X, (int)screenLocY, 32); // TODO: icon_size other than 32
+        float screenLocY = mouse.ViewSize.Y - mouse.View.Y; // Flip the Y
+        ScreenLocation screenLoc = new ScreenLocation((int)mouse.View.X, (int)screenLocY, 32); // TODO: icon_size other than 32
 
         // TODO: Take icon transformations into account for iconPos
         return new(screenLoc, right, middle, shift, ctrl, alt, iconPos.X, iconPos.Y);
     }
 
     /// <summary>
-    /// <see cref="CreateClickParams(OpenDreamClient.Interface.Controls.UI.ScalingViewport,Robust.Client.UserInterface.GUIBoundKeyEventArgs,Robust.Shared.Maths.Vector2i)"/>
+    /// <see cref="CreateClickParams(OpenDreamClient.Input.MouseInputSystem.MousePosition,Robust.Shared.Maths.Vector2i,bool,bool)"/>
     /// but without information about mouse/keyboard buttons
     /// </summary>
     private ClickParams CreateClickParams(ScalingViewport viewport, Vector2 relativePos, Vector2i iconPos) {

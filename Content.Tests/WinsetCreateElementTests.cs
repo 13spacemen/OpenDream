@@ -145,6 +145,12 @@ public sealed class WinsetCreateElementTests : ContentUnitTest {
             (new ScreenLocation("map1:5:16,5"), Vector2i.One)
         ]), Is.EqualTo((new Vector2i(2, 1), new Vector2i(3, 4))));
 
+        // The end of a range may be the view's edge, which depends on the rest
+        Assert.That(SecondaryMapViewExtent([
+            (new ScreenLocation("map1:1,1 to 7,5"), Vector2i.One),
+            (new ScreenLocation("map1:WEST,SOUTH to EAST,NORTH"), Vector2i.One)
+        ]), Is.EqualTo((Vector2i.Zero, new Vector2i(7, 5))));
+
         // Nothing to fit
         Assert.That(SecondaryMapViewExtent([(new ScreenLocation("map1:CENTER"), Vector2i.One)]), Is.EqualTo((Vector2i.Zero, Vector2i.One)));
     }

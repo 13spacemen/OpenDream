@@ -310,6 +310,25 @@ internal sealed class RendererMetaData : IComparable<RendererMetaData> {
     /// </summary>
     public RendererMetaData? ClickTarget => ShouldPassMouse ? PassMouseTo : this;
 
+    /// <summary>
+    /// The size of what can be clicked, or null if nothing can. That's what was drawn. With mouse_opacity = 2, an icon that
+    /// has nothing to draw for its icon_state still catches the mouse: vgstation13 covers the screen with one to start a drag.
+    /// </summary>
+    public Vector2i? ClickSize => MouseOpacity == MouseOpacity.Opaque ? OpaqueClickSize : DrawnTexture?.Size;
+
+    /// <summary>
+    /// What <see cref="ClickSize"/> is with mouse_opacity = 2
+    /// </summary>
+    public Vector2i? OpaqueClickSize => DrawnTexture?.Size ?? _emptyIconSize;
+
+    /// <summary>
+    /// A screen object that lets the mouse through. The server may have changed that, which the client hasn't heard of yet.
+    /// </summary>
+    public bool IsHiddenFromMouse => MouseOpacity == MouseOpacity.Transparent && IsScreen && !IsPlaneMaster && AttachedAs == AttachedOrder.Itself;
+
+    /// <summary>The size of an atom's icon that had nothing to draw</summary>
+    private Vector2i? _emptyIconSize;
+
     public RendererMetaData() {
         Reset();
     }
@@ -349,6 +368,7 @@ internal sealed class RendererMetaData : IComparable<RendererMetaData> {
         OverrideLayers = null;
         DrawnTexture = null;
         DrawnLayers = null;
+        _emptyIconSize = null;
         DrawnOffset = Vector2.Zero;
         Maptext = null;
         MaptextSize = null;
@@ -403,6 +423,10 @@ internal sealed class RendererMetaData : IComparable<RendererMetaData> {
         MainIcon.LastRenderedTexture = texture;
         DrawnTexture = texture;
         DrawnOffset = MainIcon.TextureRenderOffset;
+
+        // Not an overlay's or underlay's: the atom it's on catches the mouse
+        var isAtom = AttachedAs is AttachedOrder.Itself or AttachedOrder.VisContent or AttachedOrder.VisUnderlay;
+        _emptyIconSize = texture == null && isAtom && !HasRenderSource ? MainIcon.DMI?.IconSize : null;
         return texture;
     }
 

@@ -27,6 +27,12 @@ internal sealed partial class DreamViewOverlay {
     /// <summary>What can be clicked is going on <see cref="_clickMap"/>, so nothing is to be drawn</summary>
     private bool _fillingClickMap;
 
+    /// <summary>
+    /// Whether the screen objects that let the mouse through go on <see cref="_clickMap"/> too. They're only needed while a
+    /// button is held, and there may be many.
+    /// </summary>
+    public bool FindsHiddenFromMouse { get; private set; }
+
     private Texture? _clickableWhite;
 
     /// <summary>
@@ -59,16 +65,38 @@ internal sealed partial class DreamViewOverlay {
             return null;
 
         if (!_clickMapFilled)
-            FillClickMap(view.Size, view.WorldAABB);
+            FillClickMap(view.Size, view.WorldAABB, false);
 
-        // OpenGL ES can't read textures back
-        _textureMasks.CanReadBack = !_configurationManager.GetCVar(CVars.DisplayCompat);
-        return _clickMap.Find((viewPosition * ViewScale).Floored(), _shadowMaskActive && IsInShadow(viewPosition.Floored(), view.Size), _textureMasks);
+        return _clickMap.Find((viewPosition * ViewScale).Floored(), PrepareClick(viewPosition, view.Size), _textureMasks);
     }
 
-    private void FillClickMap(Vector2i size, Box2 worldAABB) {
+    /// <summary>
+    /// The sprites at a point of the view that clicks go to or may go to by now, from front to back (<see cref="ClickMap.FindStack"/>)
+    /// </summary>
+    /// <param name="viewPosition">In icon pixels, down from the view's top-left</param>
+    public List<(RendererMetaData Sprite, bool LetsMouseThrough)> FindSpriteStackAt(Vector2 viewPosition) {
+        List<(RendererMetaData, bool)> stack = new();
+        if (_clickableView is not { } view)
+            return stack;
+
+        if (!_clickMapFilled || !FindsHiddenFromMouse)
+            FillClickMap(view.Size, view.WorldAABB, true);
+
+        _clickMap.FindStack((viewPosition * ViewScale).Floored(), PrepareClick(viewPosition, view.Size), _textureMasks, stack);
+        return stack;
+    }
+
+    /// <returns>Whether the point is in shadow</returns>
+    private bool PrepareClick(Vector2 viewPosition, Vector2i viewSize) {
+        // OpenGL ES can't read textures back
+        _textureMasks.CanReadBack = !_configurationManager.GetCVar(CVars.DisplayCompat);
+        return _shadowMaskActive && IsInShadow(viewPosition.Floored(), viewSize);
+    }
+
+    private void FillClickMap(Vector2i size, Box2 worldAABB, bool withHidden) {
         using var _ = _prof.Group("fill click map");
 
+        FindsHiddenFromMouse = withHidden;
         _clickMapFilled = true;
         _clickMap.Clear();
         _clickableWhite = GetSourceTexture(Texture.White, out var _);
@@ -107,8 +135,8 @@ internal sealed partial class DreamViewOverlay {
     /// <summary>
     /// The color to draw a sprite in for it to be clicked
     /// </summary>
-    public Color GetClickColor(RendererMetaData sprite) {
-        return _clickMap.AddSprite(sprite);
+    public Color GetClickColor(RendererMetaData sprite, bool letsMouseThrough) {
+        return _clickMap.AddSprite(sprite, letsMouseThrough);
     }
 
     /// <summary>
