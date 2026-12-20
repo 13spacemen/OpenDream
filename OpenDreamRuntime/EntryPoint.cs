@@ -3,7 +3,9 @@ using OpenDreamRuntime.Procs.DebugAdapter;
 using OpenDreamRuntime.Rendering;
 using OpenDreamRuntime.Replays;
 using OpenDreamShared;
+using Robust.Server;
 using Robust.Shared;
+using Robust.Shared.Asynchronous;
 using Robust.Shared.Configuration;
 using Robust.Shared.ContentPack;
 using Robust.Shared.Timing;
@@ -11,6 +13,7 @@ using Robust.Shared.Prototypes;
 using Robust.Shared.Utility;
 using System.IO;
 using System.Linq;
+using System.Threading;
 
 [module: System.Runtime.CompilerServices.SkipLocalsInit]
 
@@ -23,10 +26,13 @@ namespace OpenDreamRuntime {
         [Dependency] private IDreamDebugManager _debugManager = default!;
         [Dependency] private ServerInfoManager _serverInfoManager = default!;
         [Dependency] private DreamReplayRecorder _replayRecorder = default!;
+        [Dependency] private ITaskManager _taskManager = default!;
+        [Dependency] private IBaseServer _baseServer = default!;
 
         private ServerVerbSystem? _serverVerbSystem;
         private ServerAppearanceSystem? _appearanceSystem;
         private DMISpriteSystem? _spriteSystem;
+        private StopSignal? _stopSignal;
 
         public override void Init() {
             IComponentFactory componentFactory = IoCManager.Resolve<IComponentFactory>();
@@ -79,13 +85,25 @@ namespace OpenDreamRuntime {
                 // The debug manager is responsible for running _dreamManager.PreInitialize() and .StartWorld()
                 _debugManager.Initialize(debugAdapterPort);
             }
+
+            // Until now there's nothing to save, so a SIGTERM just ends the process. In tests it's the test runner's.
+            if (TestingCallbacks.Count == 0)
+                _stopSignal = StopSignal.Register(_taskManager, Logger.GetSawmill("opendream"), SaveAndExit);
         }
 
         protected override void Dispose(bool disposing) {
-            // Finish a replay recording while the world it needs is still there
-            _replayRecorder.Shutdown();
+            Save();
 
-            // Write every savefile to disk
+            _dreamManager.Shutdown();
+            _debugManager.Shutdown();
+            ByondApi.ByondApi.Shutdown();
+        }
+
+        /// <summary>
+        /// Writes what would be lost if the process ended now
+        /// </summary>
+        private void Save() {
+            // Every savefile
             foreach (var savefile in DreamObjectSavefile.Savefiles.ToArray()) { //ToArray() to avoid modifying the collection while iterating over it
                 try {
                     savefile.Close();
@@ -94,9 +112,34 @@ namespace OpenDreamRuntime {
                 }
             }
 
-            _dreamManager.Shutdown();
-            _debugManager.Shutdown();
-            ByondApi.ByondApi.Shutdown();
+            // A replay recording, while the world it needs is still there
+            try {
+                _replayRecorder.Shutdown();
+            } catch (Exception e) {
+                Logger.GetSawmill("opendream").Error($"Exception while finishing the replay: {e}");
+            }
+        }
+
+        /// <summary>
+        /// Saves the round and ends the process, without shutting down the network
+        /// </summary>
+        /// <remarks>
+        /// Deliberately not the usual shutdown after <see cref="IBaseServer.Shutdown"/>. That tells the clients the server is
+        /// gone, and they go back to their launcher at once to connect again. The launcher tries only once, so it finds
+        /// no server until the next one has loaded its world, and the players are left there. Clients that are told
+        /// nothing do the same when their connection times out (net.connection_timeout, 25 seconds), by which time
+        /// the next server is usually up. Until the process ends they stay connected, so saving doesn't use up that time.
+        /// </remarks>
+        private void SaveAndExit() {
+            try {
+                Save();
+                _replayRecorder.WaitForFile();
+            } finally {
+                Logger.GetSawmill("opendream").Info("Saved everything, ending the process");
+                _baseServer.Shutdown("Got SIGTERM"); // Or RobustToolbox's ProcessExit handler waits 10 seconds for it
+                Thread.Sleep(100); // The console log is written by a timer, every millisecond or so
+                Environment.Exit(0);
+            }
         }
 
         public override void Update(ModUpdateLevel level, FrameEventArgs frameEventArgs) {

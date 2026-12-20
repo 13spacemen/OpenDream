@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using System.IO;
 using System.IO.Compression;
 using System.Linq;
@@ -39,6 +40,11 @@ public sealed partial class DreamReplayRecorder {
     /// </summary>
     private const int ResourcePackSize = 16 * 1024 * 1024;
 
+    /// <summary>
+    /// How long to wait for a finished recording to be on disk
+    /// </summary>
+    private static readonly TimeSpan FileTimeout = TimeSpan.FromSeconds(45);
+
     private ISawmill _sawmill = default!;
 
     /// <summary>
@@ -54,6 +60,7 @@ public sealed partial class DreamReplayRecorder {
     private readonly Dictionary<SoundKey, int> _pendingSounds = new();
 
     private bool _roundRecordingStarted;
+    private ReplayRecordingFinished? _lastFinished;
 
     /// <summary>
     /// Whether a replay is being recorded. Everything else here does nothing while it isn't.
@@ -93,6 +100,44 @@ public sealed partial class DreamReplayRecorder {
 
         Flush();
         _replay.StopRecording();
+    }
+
+    /// <summary>
+    /// Waits until the recording that was stopped last is completely on disk, for when the process is about to end.
+    /// </summary>
+    /// <remarks>
+    /// RobustToolbox writes the file on a thread of its own. Its IReplayRecordingManager.WaitWriteTasks() is meant for
+    /// this, but returns at once, as nothing adds that thread's task to the ones it waits for. So look at the file.
+    /// </remarks>
+    public void WaitForFile() {
+        if (_lastFinished is not { } replay)
+            return;
+
+        var waited = Stopwatch.StartNew();
+        long size;
+        while (!IsComplete(replay, out size)) {
+            if (waited.Elapsed > FileTimeout) {
+                _sawmill.Error($"{replay.Path.Filename} still isn't completely written after {FileTimeout.TotalSeconds} seconds");
+                return;
+            }
+
+            Thread.Sleep(20);
+        }
+
+        _sawmill.Info($"{replay.Path.Filename} is complete ({size / (1024f * 1024f):F1} MB)");
+    }
+
+    private static bool IsComplete(ReplayRecordingFinished replay, out long size) {
+        size = 0;
+        try {
+            // Can't be opened while it's being written, and isn't a zip until its directory is written at the end
+            using var file = replay.Directory.Open(replay.Path, FileMode.Open, FileAccess.Read, FileShare.Read);
+            using var zip = new ZipArchive(file, ZipArchiveMode.Read);
+            size = file.Length;
+            return zip.GetEntry((ReplayConstants.ReplayZipFolder / ReplayConstants.FileMetaFinal).ToString()) != null;
+        } catch (Exception e) when (e is IOException or InvalidDataException) {
+            return false;
+        }
     }
 
     public void RecordOutput(ICommonSession? session, string value, string? control) {
@@ -320,10 +365,20 @@ public sealed partial class DreamReplayRecorder {
         return name ?? string.Empty;
     }
 
+    private void OnRecordingStopped(ReplayRecordingStopped args) {
+        // An exception here would keep RobustToolbox from writing the rest of what a replay needs to be opened
+        try {
+            WriteResources(args);
+            args.Metadata[OpenDreamReplay.MetaKeyWorldName] = new ValueDataNode(WorldName()); // The world may have named itself since
+        } catch (Exception e) {
+            _sawmill.Error($"Couldn't write all of the replay's resources: {e}");
+        }
+    }
+
     /// <summary>
     /// Writes the resources the recording used into the replay
     /// </summary>
-    private void OnRecordingStopped(ReplayRecordingStopped args) {
+    private void WriteResources(ReplayRecordingStopped args) {
         Flush();
 
         int[] resourceIds;
@@ -392,11 +447,11 @@ public sealed partial class DreamReplayRecorder {
         args.Writer.WriteBytes(args.Writer.BaseReplayPath / OpenDreamReplay.ResourceIndexFile, index.ToArray());
 
         args.Metadata[OpenDreamReplay.MetaKeyResourceCount] = new ValueDataNode(written.ToString());
-        args.Metadata[OpenDreamReplay.MetaKeyWorldName] = new ValueDataNode(WorldName()); // The world may have named itself since
         _sawmill.Info($"Put {written} resources ({totalSize / (1024f * 1024f):F1} MB) into the replay");
     }
 
     private void OnRecordingFinished(ReplayRecordingFinished args) {
+        _lastFinished = args;
         _sawmill.Info($"Replay saved as {args.Path.Filename}, in {_cfg.GetCVar(CVars.ReplayDirectory)} in the server's data folder");
     }
 
