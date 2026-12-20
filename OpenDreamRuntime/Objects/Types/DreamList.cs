@@ -1179,17 +1179,12 @@ public sealed class DreamOverlaysList(DreamObjectDefinition listDef, DreamObject
         isUnderlays ? appearance.Underlays : appearance.Overlays;
 
     public static MutableAppearance? CreateOverlayAppearance(AtomManager atomManager, DreamValue value, int? defaultIcon) {
-        MutableAppearance overlay;
-
-        if (value.TryGetValueAsString(out var iconState)) {
-            overlay = MutableAppearance.Get();
-            overlay.IconState = iconState;
-            overlay.Icon ??= defaultIcon;
-        } else if (atomManager.TryCreateAppearanceFrom(value, out var overlayAppearance)) {
-            overlay = overlayAppearance;
-        } else {
+        if (!atomManager.TryCreateAppearanceFrom(value, out var overlay))
             return null; // Not a valid overlay
-        }
+
+        // An icon state without an icon is one of the icon of what it's on, whether it's overlays += "state" or an image
+        if (value.Type == DreamValue.DreamValueType.String || !string.IsNullOrEmpty(overlay.IconState))
+            overlay.Icon ??= defaultIcon;
 
         return overlay;
     }
