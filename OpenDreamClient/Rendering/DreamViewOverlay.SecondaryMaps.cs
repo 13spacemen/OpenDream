@@ -110,10 +110,10 @@ internal sealed partial class DreamViewOverlay {
             if (!_spriteSystem.IsVisible(sprite, null, seeVis, null))
                 continue;
 
+            var flick = _appearanceSystem.GetMovableFlick(uid);
             Vector2i dmiIconSize = sprite.Icon.DMI?.IconSize ?? new(IconSize, IconSize);
             Vector2 position = location.GetViewPosition(viewOffset, viewRange, IconSize, dmiIconSize);
             Vector2 iconSize = sprite.Icon.DMI == null ? Vector2.Zero : sprite.Icon.DMI.IconSize / (float)IconSize;
-            var flick = _appearanceSystem.GetMovableFlick(uid);
             for (int x = 0; x < location.RepeatX; x++) {
                 for (int y = 0; y < location.RepeatY; y++) {
                     int tValue = 0;
