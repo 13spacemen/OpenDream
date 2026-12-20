@@ -1,6 +1,8 @@
 using System.ComponentModel;
 using Robust.Client.Graphics;
+using Robust.Client.Input;
 using Robust.Client.UserInterface.Controls;
+using Robust.Shared.Timing;
 
 namespace OpenDreamClient.Interface.Prompts;
 
@@ -17,6 +19,16 @@ internal sealed class PromptHostWindow : OSWindow {
     private Vector2i _firstSize;
     private PromptWindow? _prompt;
     private bool _discarding;
+
+    /// <summary>
+    /// How long after a prompt was shown the player can close it with the window's X or Escape.
+    /// A double click on the X, or a key held down, would otherwise cancel the next prompt along with this one.
+    /// </summary>
+    private static readonly TimeSpan CancelDelay = TimeSpan.FromSeconds(0.5);
+
+    private readonly IInputManager _inputManager = IoCManager.Resolve<IInputManager>();
+    private readonly IGameTiming _timing = IoCManager.Resolve<IGameTiming>();
+    private TimeSpan _shownAt;
 
     public PromptHostWindow(IClydeWindow owner) {
         Owner = _owner = owner;
@@ -74,7 +86,12 @@ internal sealed class PromptHostWindow : OSWindow {
             _firstSize = ScaledSize(_centeredSize);
         }
 
+        // It was only for deciding the window's size. If the window ends up smaller, its contents have to fit in it.
+        prompt.MinSize = Vector2.Zero;
+
         Show();
+        _shownAt = _timing.RealTime;
+        _inputManager.FirstChanceOnKeyEvent += CancelOnEscape;
     }
 
     public void HidePrompt() {
@@ -113,6 +130,7 @@ internal sealed class PromptHostWindow : OSWindow {
             return;
 
         _prompt = null;
+        _inputManager.FirstChanceOnKeyEvent -= CancelOnEscape;
         prompt.Host = null;
         prompt.Visible = false; // Or the window gives the next prompt's keyboard focus to this one, if it had it last
         prompt.Orphan();
@@ -120,7 +138,29 @@ internal sealed class PromptHostWindow : OSWindow {
     }
 
     private void OnClosing(CancelEventArgs e) {
-        // The player can't close a prompt without answering it
-        e.Cancel = !_discarding;
+        if (_discarding)
+            return;
+
+        e.Cancel = true; // The window is only hidden, and the next prompt is shown in it
+        CancelPrompt();
+    }
+
+    private void CancelOnEscape(KeyEventArgs args, KeyEventType type) {
+        if (args.Key != Keyboard.Key.Escape || type == KeyEventType.Up)
+            return;
+        if (_prompt is not { CanCancel: true } || ClydeWindow is not { IsFocused: true })
+            return;
+
+        args.Handle();
+        if (type == KeyEventType.Down)
+            CancelPrompt();
+    }
+
+    /// <summary>
+    /// Answers the prompt as its Cancel button does. BYOND doesn't let the player close an alert() without answering it.
+    /// </summary>
+    private void CancelPrompt() {
+        if (_timing.RealTime - _shownAt >= CancelDelay)
+            _prompt?.Cancel();
     }
 }
