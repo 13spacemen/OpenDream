@@ -5,5 +5,6 @@
 	return TRUE // Not reached if the output is a runtime error
 
 /proc/RunTest()
-	for (var/file in list("", "missing.ogg", 5))
+	// Not with "": BYOND logs an error about its cache
+	for (var/file in list("missing.ogg", 5))
 		world << sound(file)

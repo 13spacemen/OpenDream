@@ -50,20 +50,22 @@ public sealed partial class DMTests {
                 return sent.OfType<MsgSound>().ToArray();
             }
 
-            // Not a file, so the same as sound(null): it stops what plays on its channel, if it has one
-            foreach (var file in new DreamValue[] { new(""), new("missing.ogg"), new(5f), new(client) }) {
+            // Not a file, so the same as sound(null), which is here too: it stops what plays on its channel, if it has one
+            foreach (var file in new[] { DreamValue.Null, new(""), new("missing.ogg"), new(5f), new(client) }) {
                 Assert.That(Output(file, 0), Is.Empty, $"sound({file}) was sent to the client");
+                var stop = Output(file, 5).Single();
+                Assert.That((stop.ResourceId, (int)stop.SoundData.Channel), Is.EqualTo(((int?)null, 5)));
+            }
+
+            // A file that OpenDream can't play: it isn't sent, but it still replaces what plays on its channel
+            foreach (var path in new[] { "song.mid", "icon.dmi", "LICENSE", null }) {
+                var file = new DreamValue(new DreamResource(7, null, path));
+                Assert.That(Output(file, 0), Is.Empty, $"'{path}' was sent to the client");
                 Assert.That(Output(file, 5).Single().ResourceId, Is.Null);
             }
 
-            // A file that OpenDream can't play
-            foreach (var path in new[] { "song.mid", "icon.dmi", "LICENSE", null })
-                Assert.That(Output(new(new DreamResource(7, null, path)), 5), Is.Empty, $"'{path}' was sent to the client");
-
             var played = Output(new(new DreamResource(7, null, "bwoink.ogg")), 5).Single();
             Assert.That((played.ResourceId, played.Format, (int)played.SoundData.Channel), Is.EqualTo(((int?)7, (MsgSound.FormatType?)MsgSound.FormatType.Ogg, 5)));
-            var stop = Output(DreamValue.Null, 5).Single();
-            Assert.That((stop.ResourceId, (int)stop.SoundData.Channel), Is.EqualTo(((int?)null, 5)));
         } finally {
             client?.Delete();
             GC.Collect();

@@ -356,9 +356,6 @@ public sealed partial class DreamConnection {
                 file.TryGetValueAsString(out var soundPath) && _resourceManager.DoesFileExist(soundPath))
                 soundResource = _resourceManager.LoadResource(soundPath);
 
-            if (soundResource == null && !file.IsNull && sound.Channel == 0)
-                return; // Nothing to play, and no channel to stop
-
             SendSound(msg, soundResource);
             return;
         }
@@ -377,7 +374,7 @@ public sealed partial class DreamConnection {
     }
 
     /// <param name="msg">The message, with everything but its file</param>
-    /// <param name="resource">The sound's file. Without one, it stops the sound on its channel.</param>
+    /// <param name="resource">The sound's file. Without one that can be played, it stops the sound on its channel.</param>
     private void SendSound(MsgSound msg, DreamResource? resource) {
         if (resource != null) {
             msg.Format = Path.GetExtension(resource.ResourcePath)?.ToLowerInvariant() switch {
@@ -389,9 +386,13 @@ public sealed partial class DreamConnection {
             if (msg.Format == null) {
                 if (_unplayableSounds.Add(resource.Id))
                     _sawmill.Warning($"{resource} isn't played: it's not an .ogg or .wav file");
-                return;
+
+                resource = null; // It would have replaced the sound on its channel, so stop that one
             }
         }
+
+        if (resource == null && msg.SoundData.Channel == 0)
+            return; // Nothing to play, and no channel to stop. TODO: BYOND may stop every channel
 
         msg.ResourceId = resource?.Id;
         msg.SoundData.File = resource?.ResourcePath ?? string.Empty;
