@@ -1,26 +1,37 @@
+using System;
 using System.Collections.Generic;
 using System.Linq;
 using System.Numerics;
+using System.Reflection;
+using Moq;
 using NUnit.Framework;
 using OpenDreamClient.Interface;
 using OpenDreamClient.Interface.Controls;
+using OpenDreamClient.Interface.Controls.UI;
+using OpenDreamClient.Interface.Html;
 using OpenDreamClient.Rendering;
 using OpenDreamShared.Dream;
 using OpenDreamShared.Interface.DMF;
+using Robust.Client.Graphics;
+using Robust.Client.Input;
+using Robust.Client.ResourceManagement;
 using Robust.Client.UserInterface;
 using Robust.Client.UserInterface.Controls;
 using Robust.Client.UserInterface.RichText;
+using Robust.Shared.Input;
 using Robust.Shared.IoC;
+using Robust.Shared.Map;
 using Robust.Shared.Maths;
 using Robust.Shared.Prototypes;
 using Robust.Shared.Serialization.Manager;
+using Robust.Shared.Timing;
 using Robust.Shared.Utility;
 using Robust.UnitTesting;
 
 namespace Content.Tests;
 
 /// <summary>
-/// The colors and fonts of HTML in an output control, such as the admin messages in vgstation13's Special tab
+/// The colors, fonts and links of HTML in an output control, such as the admin messages in vgstation13's Special tab
 /// </summary>
 [TestFixture]
 public sealed class OutputTextTests : ContentUnitTest {
@@ -31,7 +42,14 @@ public sealed class OutputTextTests : ContentUnitTest {
 
         // The real one needs a running client
         IoCManager.Register<IDreamInterfaceManager, DummyDreamInterfaceManager>(overwrite: true);
+
+        var uriOpener = new Mock<IUriOpener>();
+        uriOpener.Setup(opener => opener.OpenUri(It.IsAny<Uri>())).Callback<Uri>(uri => _opened.Add(uri.AbsoluteUri));
+        IoCManager.RegisterInstance<IUriOpener>(uriOpener.Object, overwrite: true);
     }
+
+    /// <summary>What clicks did: the commands that ran and the websites that were opened</summary>
+    private readonly List<string> _opened = new();
 
     [OneTimeSetUp]
     public void Setup() {
@@ -52,6 +70,13 @@ public sealed class OutputTextTests : ContentUnitTest {
 
         var uiManager = IoCManager.Resolve<IUserInterfaceManager>();
         uiManager.GetType().GetMethod("InitializeTesting")!.Invoke(uiManager, null);
+
+        ((DummyDreamInterfaceManager)IoCManager.Resolve<IDreamInterfaceManager>()).CommandRun += _opened.Add;
+    }
+
+    [SetUp]
+    public void ForgetClicks() {
+        _opened.Clear();
     }
 
     // vgstation13's Special tab. It gives it the style when a player connects, in a quote it never closes.
@@ -76,7 +101,9 @@ public sealed class OutputTextTests : ContentUnitTest {
                                  ;
                                  """;
 
-    private static RichTextLabel Output(string html) {
+    private static RichTextLabel Output(string html, string style = Style) => Descendants(CreateOutput(html, style)).OfType<RichTextLabel>().Single();
+
+    private static Control CreateOutput(string html, string style) {
         var serialization = IoCManager.Resolve<ISerializationManager>();
         var parser = new DMFParser(new DMFLexer(Skin), serialization);
         var window = new ControlWindow(parser.Interface().WindowDescriptors.Single());
@@ -84,13 +111,13 @@ public sealed class OutputTextTests : ContentUnitTest {
         window.CreateChildControls();
 
         var output = window.ChildControls.OfType<ControlOutput>().Single();
-        var (key, value) = ParamsHelpers.EnumerateWinsetParams(Style).Single();
+        var (key, value) = ParamsHelpers.EnumerateWinsetParams(style).Single();
         var winset = DMFParser.GlobalWinSet(key, value, serialization)!;
         Assert.That(winset.Element, Is.EqualTo("window1.msay_output"));
         output.SetProperty(winset.Attribute, winset.Value, manualWinset: true);
 
         output.Output(html, null);
-        return Descendants(output.UIElement).OfType<RichTextLabel>().Single();
+        return output.UIElement;
     }
 
     private static IEnumerable<Control> Descendants(Control control) =>
@@ -172,7 +199,210 @@ public sealed class OutputTextTests : ContentUnitTest {
 
     private static float Width(string html) {
         var label = Output(html);
+        label.Stylesheet = CreateStylesheet();
+        label.ForceRunStyleUpdate();
         label.Measure(new Vector2(1000, 1000));
         return label.DesiredSize.X;
+    }
+
+    /// <summary>The default font in the game. Its height is also that of a label's first line.</summary>
+    private static Stylesheet CreateStylesheet() {
+        var font = new VectorFont(IoCManager.Resolve<IResourceCache>().GetResource<FontResource>("/Fonts/NotoSans-Regular.ttf"), 12);
+
+        return new Stylesheet([StylesheetHelpers.Element().Prop("font", font)]);
+    }
+
+    /// <summary>Puts the text in a window of this width, and draws it</summary>
+    private static LinkLabel Show(string html, float width = 1000, float scale = 1, string style = Style) {
+        var root = IoCManager.Resolve<IUserInterfaceManager>().RootControl;
+        root.GetType().GetProperty("UIScaleSet", BindingFlags.Instance | BindingFlags.NonPublic)!.SetValue(root, scale);
+
+        var output = CreateOutput(html, style);
+        output.Orphan(); // From the window of the skin
+        output.SetSize = new Vector2(width, 400);
+        output.HorizontalAlignment = Control.HAlignment.Left;
+        output.VerticalAlignment = Control.VAlignment.Top;
+        output.Stylesheet = CreateStylesheet();
+
+        foreach (var previous in root.Children.OfType<OutputControl>().ToArray())
+            previous.Orphan();
+        root.AddChild(output);
+        CallManager("FrameUpdate", new FrameEventArgs(0.01f));
+
+        var label = Descendants(output).OfType<LinkLabel>().Single();
+        Draw(label);
+        return label;
+    }
+
+    /// <summary>Draws the label, and returns its underlines, in pixels</summary>
+    private static List<(UIBox2 Box, Color Color)> Draw(RichTextLabel label) {
+        var underlines = new List<(UIBox2, Color)>();
+        var handle = new Mock<DrawingHandleScreen>(Texture.Transparent);
+        handle.Setup(mock => mock.DrawRect(It.IsAny<UIBox2>(), It.IsAny<Color>(), It.IsAny<bool>()))
+            .Callback<UIBox2, Color, bool>((box, color, _) => underlines.Add((box, color)));
+
+        label.GetType().GetMethod("Draw", BindingFlags.Instance | BindingFlags.NonPublic, [typeof(DrawingHandleScreen)])!.Invoke(label, [handle.Object]);
+        return underlines;
+    }
+
+    private static object? CallManager(string method, params object?[] arguments) {
+        var uiManager = IoCManager.Resolve<IUserInterfaceManager>();
+        return uiManager.GetType().GetMethods().Single(candidate => candidate.Name == method).Invoke(uiManager, arguments);
+    }
+
+    private static ScreenCoordinates Pointer(Vector2 position) =>
+        new(position, IoCManager.Resolve<IUserInterfaceManager>().RootControl.Window.Id);
+
+    /// <summary>Does what the input manager does when the mouse button goes down here and up there, in pixels</summary>
+    private static void Drag(Vector2 from, Vector2 to) {
+        CallManager("HandleCanFocusDown", Pointer(from), null);
+        CallManager("KeyBindDown", new BoundKeyEventArgs(EngineKeyFunctions.UIClick, BoundKeyState.Down, Pointer(from), true));
+        CallManager("KeyBindUp", new BoundKeyEventArgs(EngineKeyFunctions.UIClick, BoundKeyState.Up, Pointer(to), true));
+        CallManager("HandleCanFocusUp");
+    }
+
+    /// <summary>Just above the middle of an underline, in the window</summary>
+    private static Vector2 Above(LinkLabel label, UIBox2 underline) => label.GlobalPixelPosition + new Vector2(underline.Center.X, underline.Top - 4);
+
+    [TestCase(1f)]
+    [TestCase(1.5f)]
+    public void LinksAreClicked(float scale) {
+        // An admin's copy of a PM
+        var label = Show("<span class='notice'>PM:<a href='?priv_msg=[0x2100001]'>Bob</a>(<A HREF='?src=[0x2100002];adminmoreinfo=[0x3000003]'>?</A>)</span>", scale: scale);
+        var underlines = Draw(label);
+
+        Assert.That(underlines.Select(underline => underline.Color), Is.EqualTo(new[] { Color.Blue, Color.Blue }));
+        if (scale == 1) {
+            Assert.That(underlines[0].Box.Left, Is.EqualTo(Width("<span class='notice'>PM:</span>")).Within(1));
+            Assert.That(underlines[0].Box.Right, Is.EqualTo(Width("<span class='notice'>PM:Bob</span>")).Within(1));
+        }
+
+        var bob = Above(label, underlines[0].Box);
+        var info = Above(label, underlines[1].Box);
+        Drag(bob, bob);
+        Assert.That(_opened, Is.EqualTo(new[] { "byond://?priv_msg=[0x2100001]" }));
+        Drag(info, info);
+        Assert.That(_opened[1..], Is.EqualTo(new[] { "byond://?src=[0x2100002];adminmoreinfo=[0x3000003]" }));
+
+        // Only a click that starts and ends on the same link follows it
+        _opened.Clear();
+        var plain = bob with { X = label.GlobalPixelPosition.X + 3 };
+        Drag(plain, plain);
+        Drag(plain, bob);
+        Drag(bob, plain);
+        Drag(bob, info);
+        Drag(bob, bob + new Vector2(0, 200));
+        Assert.That(_opened, Is.Empty);
+
+        // The mouse only changes over a link, and the rest of the text lets it through
+        var uiManager = IoCManager.Resolve<IUserInterfaceManager>();
+        Assert.That(uiManager.MouseGetControl(Pointer(bob)), Is.SameAs(label));
+        Assert.That(label.DefaultCursorShape, Is.EqualTo(Control.CursorShape.Hand));
+        Assert.That(uiManager.MouseGetControl(Pointer(plain)), Is.Not.SameAs(label));
+    }
+
+    // The first five were clicked in BYOND 516.1689. Nothing but Topic() and websites is opened.
+    [TestCase("<a href='?x=1;y=[0x3000000]'>link</a>", "byond://?x=1;y=[0x3000000]")]
+    [TestCase("<a href='byond://?x=2'>link</a>", "byond://?x=2")]
+    [TestCase("<A HREF=\"?x=3&amp;z=4\">link</A>", "byond://?x=3&z=4")]
+    [TestCase("<b><a href='?x=8'>link</a></b>", "byond://?x=8")]
+    [TestCase("<a href=''>link</a>", null)]
+    [TestCase("<a href=?x=1>link</a>", "byond://?x=1")]
+    [TestCase("<a href='?x=%2541&amp;amp;b'>link</a>", "byond://?x=%2541&amp;b")]
+    [TestCase("<a href='https://wiki.example/index.php?title=A&amp;b=c'>link</a>", "https://wiki.example/index.php?title=A&b=c")]
+    [TestCase("<a href=http://wiki.example/a/>link</a>", "http://wiki.example/a/")]
+    [TestCase("<a href='file:///C:/Windows/System32/calc.exe'>link</a>", null)]
+    [TestCase("<a href='C:\\Windows\\System32\\calc.exe'>link</a>", null)]
+    [TestCase("<a href='\\\\server\\share\\a.exe'>link</a>", null)]
+    [TestCase("<a href='ms-settings:'>link</a>", null)]
+    [TestCase("<a href='javascript:alert(1)'>link</a>", null)]
+    [TestCase("<a href='.quit'>link</a>", null)]
+    [TestCase("<a href='byond://winset?command=.quit'>link</a>", null)]
+    [TestCase("<a href='byond://other.example:1234'>link</a>", null)]
+    [TestCase("<a href='ss14://other.example'>link</a>", null)]
+    [TestCase("<a href='/wiki'>link</a>", null)]
+    public void OnlyTopicsAndWebsitesAreOpened(string html, string? opened) {
+        var label = Show(html);
+        var link = Above(label, Draw(label).Single().Box);
+
+        Drag(link, link);
+        Assert.That(_opened, Is.EqualTo(opened == null ? [] : new[] { opened }));
+    }
+
+    [TestCase(1f)]
+    [TestCase(1.5f)]
+    public void LinksWrap(float scale) {
+        var label = Show("PM <a href='?x=1'>a link that is <b>much</b> longer than the window is wide</a> and <a href='?x=2'>another</a>", width: 130, scale: scale);
+        var underlines = Draw(label);
+        var lines = underlines.GroupBy(underline => underline.Box.Top).ToList();
+
+        Assert.That(lines, Has.Count.GreaterThan(2));
+        foreach (var (box, _) in underlines)
+            Drag(Above(label, box), Above(label, box));
+
+        Assert.That(_opened, Has.Count.EqualTo(underlines.Count));
+        Assert.That(_opened.Distinct(), Is.EqualTo(new[] { "byond://?x=1", "byond://?x=2" }));
+
+        // It can be pressed on one line and released on the next
+        _opened.Clear();
+        Drag(Above(label, lines[0].First().Box), Above(label, lines[1].First().Box));
+        Assert.That(_opened, Is.EqualTo(new[] { "byond://?x=1" }));
+    }
+
+    [Test]
+    public void ScrollsWithTheMouseOverALink() {
+        var label = Show("<a href='?x=1'>link</a>" + string.Concat(Enumerable.Repeat("<br>line", 100)));
+        var link = Above(label, Draw(label).Single().Box);
+        ScrollContainer? scroll = null;
+        for (Control? parent = label; scroll == null; parent = parent!.Parent)
+            scroll = parent as ScrollContainer;
+
+        CallManager("MouseWheel", new MouseWheelEventArgs(new Vector2(0, -1), Pointer(link)));
+        CallManager("FrameUpdate", new FrameEventArgs(1));
+        Assert.That(scroll.GetScrollValue().Y, Is.GreaterThan(0));
+        Assert.That(_opened, Is.Empty);
+    }
+
+    /// <summary>As BYOND 516.1689 draws them, apart from the style sheet's color</summary>
+    [Test]
+    public void LinkColors() {
+        Assert.That(UnderlineColors("<font color=red><a href='?x=5'>in red</a></font>"), Is.EqualTo(new[] { Color.Blue }));
+        Assert.That(UnderlineColors("<a href='?x=6'><font color=green>green</font>rest</a>"), Is.EqualTo(new[] { Color.Green, Color.Blue }));
+        Assert.That(UnderlineColors("<a href='?x=1'>link</a><a name='q'>no href</a>"), Is.EqualTo(new[] { Color.Blue }));
+
+        Assert.That(UnderlineColors("<a href='?x=1'>link</a>", "window1.msay_output.link-color=#123456"), Is.EqualTo(new[] { Color.FromHex("#123456") }));
+        Assert.That(UnderlineColors("<a href='?x=1'>link</a>", "window1.msay_output.style=\"a, a:link {color: #654321;} a:hover, .motd a {color: red;}\""),
+            Is.EqualTo(new[] { Color.FromHex("#654321") }));
+
+        static IEnumerable<Color> UnderlineColors(string html, string style = Style) => Draw(Show(html, style: style)).Select(underline => underline.Color);
+    }
+
+    /// <summary>The text of a link is the size it'd be without it, and text without links has nothing of them</summary>
+    [Test]
+    public void LinksKeepTheirFonts() {
+        Assert.That(Width("<font size=4><a href='?x=1'>big</a></font>"), Is.EqualTo(Width("<font size=4>big</font>")));
+        Assert.That(Width("<font size=4><a href='?x=1'><b>big</b></a></font>"), Is.EqualTo(Width("<font size=4><b>big</b></font>")));
+        Assert.That(Width("<a href='?x=1'><font size=4>big</font></a>"), Is.EqualTo(Width("<font size=4>big</font>")));
+
+        Assert.That(Output("<a href='?x=1'>link</a>"), Is.TypeOf<LinkLabel>());
+        Assert.That(Output("<a name='x'>anchor</a>"), Is.TypeOf<RichTextLabel>());
+    }
+
+    /// <summary>An icon is a control in the label, which its font doesn't draw</summary>
+    [Test]
+    public void IconsInLinks() {
+        var icon = (char)StringFormatting.Icon + "\0\u0005";
+        var message = new FormattedMessage();
+        HtmlParser.ParseForLabel($"{icon}<a href='?x=1'>{icon}</a>{icon}", message, linkColor: Color.Blue);
+        Assert.That(message.Nodes.Where(node => node is { Name: "icon", Closing: false }).Select(node => node.Attributes.GetValueOrDefault("href").StringValue),
+            Is.EqualTo(new[] { null, "?x=1", null }));
+
+        var label = Show("<a href='?x=2'>link</a>");
+        var control = new Control { SetSize = new Vector2(32, 32) };
+        control.SetValue(LinkLabel.HrefProperty, "?x=1");
+        label.AddChild(control);
+        control.Arrange(UIBox2.FromDimensions(100, 0, 32, 32));
+        Assert.That(label.GetLinkAt(new Vector2(110, 10)), Is.EqualTo("?x=1"));
+        Assert.That(label.GetLinkAt(new Vector2(90, 10)), Is.Null);
     }
 }

@@ -32,25 +32,32 @@ public static class HtmlParser {
 
     /// <summary>
     /// Parses HTML for a RichTextLabel: every tag and class becomes a <see cref="TagFont"/> with the font and color inside it.
-    /// Sizes only come from &lt;font size&gt;, and links are plain text.
+    /// Sizes only come from &lt;font size&gt;.
     /// </summary>
     /// <param name="styleSheet">The control's style parameter, for the classes in the text</param>
-    public static void ParseForLabel(string text, FormattedMessage appendTo, StyleSheet? styleSheet = null) {
+    /// <param name="linkColor">The color of links, if the style sheet has none. Without it, links are plain text.</param>
+    /// <returns>Whether there are links, which only a <see cref="Controls.UI.LinkLabel"/> can show. Their tags have an "href".</returns>
+    public static bool ParseForLabel(string text, FormattedMessage appendTo, StyleSheet? styleSheet = null, Color? linkColor = null) {
         var parsed = new FormattedMessage();
         Parse(text, parsed, styleSheet);
 
+        if (linkColor != null && styleSheet?.LinkColor is { } cssColor && TryParseColor(cssColor, out var styleLinkColor))
+            linkColor = styleLinkColor;
+
+        var hasLinks = false;
+        MarkupParameter? href = null;
         var style = new MapTextStyle { Family = "sans-serif", SizePx = 16 };
-        var outerStyles = new Stack<MapTextStyle>();
+        var outerTags = new Stack<(MapTextStyle Style, MarkupParameter? Href)>();
         foreach (var node in parsed) {
             if (node.Name == null) {
                 appendTo.PushTag(node);
             } else if (node.Closing) {
                 appendTo.Pop();
-                style = outerStyles.Pop();
+                (style, href) = outerTags.Pop();
             } else {
-                outerStyles.Push(style);
+                outerTags.Push((style, href));
                 if (node.Name == "icon") {
-                    appendTo.PushTag(node);
+                    appendTo.PushTag(href is { } iconHref ? new MarkupNode("icon", node.Value, new() { ["href"] = iconHref }) : node);
                     continue;
                 }
 
@@ -62,11 +69,22 @@ public static class HtmlParser {
                 if (node.Attributes.TryGetValue("color", out var color))
                     attributes["color"] = color;
 
+                if (linkColor != null && node.Name == "a" && node.Attributes.TryGetValue("href", out var newHref)) {
+                    hasLinks = true;
+                    href = newHref;
+                    attributes.TryAdd("color", new(linkColor));
+                }
+
+                if (href != null)
+                    attributes["href"] = href.Value;
+
                 // At 16 pixels, as maptext has no real bold face for small text
                 var font = MapTextFonts.Select(style with { SizePx = 16 }).Path;
                 appendTo.PushTag(new MarkupNode("font", new(font), attributes));
             }
         }
+
+        return hasLinks;
     }
 
     /// <param name="styleSheet">The control's style parameter, for the classes in the text</param>
@@ -158,7 +176,7 @@ public static class HtmlParser {
                     tagType = tagType.TrimEnd('/');
 
                     // remove self-closing slash at end of attributes, if present
-                    if (attributes.Length > 0) {
+                    if (attributes.Length > 0 && tagType != "a") {
                         attributes[^1] = attributes[^1].TrimEnd('/');
                     }
 
@@ -233,8 +251,10 @@ public static class HtmlParser {
     /// As in BYOND, a &lt; that doesn't start a tag is kept.
     /// </summary>
     public static string GetPlainText(string text) {
-        text = TagRegex.Replace(text, string.Empty);
+        return DecodeEntities(TagRegex.Replace(text, string.Empty));
+    }
 
+    private static string DecodeEntities(string text) {
         return EntityRegex.Replace(text, entity => {
             StringBuilder decoded = new();
 
@@ -277,6 +297,9 @@ public static class HtmlParser {
      * </summary>
      */
     private static bool IsSelfClosing(string tagType, string[] attributes) {
+        if (tagType == "a") // Browsers never close it themselves, and <a href=http://example.com/> has the slash in its address
+            return false;
+
         if (tagType.EndsWith("/") || attributes[^1].EndsWith("/")) {
             return true;
         }
@@ -340,6 +363,9 @@ public static class HtmlParser {
                     break;
                 case "face":
                     parameter = new(attributeTextValue);
+                    break;
+                case "href":
+                    parameter = new(DecodeEntities(attributeTextValue).Trim());
                     break;
                 case "valign":
                     parameter = new(attributeTextValue.Trim().ToLowerInvariant());

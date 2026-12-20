@@ -24,6 +24,9 @@ public sealed class TagIcon : IMarkupTagHandler {
             HorizontalAlignment = Control.HAlignment.Left
         };
 
+        if (node.Attributes.TryGetValue("href", out var href))
+            control.SetValue(LinkLabel.HrefProperty, href.StringValue);
+
         return true;
     }
 }
