@@ -6,7 +6,7 @@ namespace OpenDreamClient.Rendering.View3D;
 /// Draws the boxes that show their whole sprite on the top and on each side (<see cref="View3DBox.Wall"/>), and spreads
 /// lighting over those
 /// </summary>
-internal sealed class WallDrawer(QuadBatch batch, View3DRules rules, View3DTiles tiles, BoxSides sides,
+internal sealed class WallDrawer(QuadBatch batch, ClientView3DRulesManager rules, View3DTiles tiles, BoxSides sides,
     TileLighting lighting) {
     /// <summary>
     /// What's in the middle of a box's sprite is glass if it's less opaque than this
@@ -32,7 +32,7 @@ internal sealed class WallDrawer(QuadBatch batch, View3DRules rules, View3DTiles
         }
 
         for (var i = 0; i < 4; i++)
-            batch.World[i] = new Vector3(quad.Corners[i], rules.WallHeight);
+            batch.World[i] = new Vector3(quad.Corners[i], rules.Current.WallHeight);
 
         batch.QueueWhole(quad);
     }
@@ -70,7 +70,7 @@ internal sealed class WallDrawer(QuadBatch batch, View3DRules rules, View3DTiles
                 offset = new Vector2(0.5f + Vector2.Dot(middle, toRight), 0.5f - Vector2.Dot(middle, outward));
             }
 
-            batch.World[i] = new Vector3(left + (Vector2)toRight * offset.X, offset.Y * rules.WallHeight);
+            batch.World[i] = new Vector3(left + (Vector2)toRight * offset.X, offset.Y * rules.Current.WallHeight);
         }
 
         if (joined?.Frames[(Joins(-toRight) ? 1 : 0) | (Joins(toRight) ? 2 : 0)] is { } frame) {
@@ -109,7 +109,7 @@ internal sealed class WallDrawer(QuadBatch batch, View3DRules rules, View3DTiles
 
         var firstGround = OnSide(quad.Corners[first]);
         var secondGround = OnSide(quad.Corners[second]);
-        var up = new Vector3(0, 0, rules.WallHeight);
+        var up = new Vector3(0, 0, rules.Current.WallHeight);
         batch.SetCorner(0, firstGround, firstUV);
         batch.SetCorner(1, secondGround, secondUV);
         batch.SetCorner(2, secondGround + up, secondUV);

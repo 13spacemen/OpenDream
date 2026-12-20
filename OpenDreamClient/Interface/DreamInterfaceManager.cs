@@ -59,6 +59,7 @@ internal sealed partial class DreamInterfaceManager : IDreamInterfaceManager {
     [Dependency] private DreamUserInterfaceStateManager _stateManager = default!;
     [Dependency] private IResourceCache _resourceCache = default!;
     [Dependency] private IConfigurationManager _configurationManager = default!;
+    [Dependency] private ClientView3DRulesManager _view3DRules = default!;
 
     private readonly ISawmill _sawmill = Logger.GetSawmill("opendream.interface");
 
@@ -190,9 +191,8 @@ internal sealed partial class DreamInterfaceManager : IDreamInterfaceManager {
 
     public void Initialize() {
         SetupBaseDreamBinds();
-        _view3DMovement = new(verb => _entitySystemManager.TryGetEntitySystem(out ClientVerbSystem? verbSystem) &&
+        _view3DMovement = new(_view3DRules, verb => _entitySystemManager.TryGetEntitySystem(out ClientVerbSystem? verbSystem) &&
                                       verbSystem.FindVerbWithCommandName(verb.ToLowerInvariant()) != null);
-        _configurationManager.OnValueChanged(OpenDreamCVars.View3DTurnVerbs, _view3DMovement.SetVerbs, true);
         _inputManager.SetInputCommand(OpenDreamKeyFunctions.View3DToggle,
             InputCmdHandler.FromDelegate(_ => ToggleView3D(), handle: false));
         _inputManager.SetInputCommand(OpenDreamKeyFunctions.View3DTurnClockwise,

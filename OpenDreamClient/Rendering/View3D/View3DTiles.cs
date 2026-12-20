@@ -1,4 +1,5 @@
 using OpenDreamShared.Dream;
+using OpenDreamShared.Rendering;
 
 namespace OpenDreamClient.Rendering.View3D;
 

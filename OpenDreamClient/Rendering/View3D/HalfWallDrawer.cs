@@ -5,7 +5,7 @@ namespace OpenDreamClient.Rendering.View3D;
 /// <summary>
 /// Draws walls cut in half along a diagonal (<see cref="View3DBox.Half"/>), and the light on them
 /// </summary>
-internal sealed class HalfWallDrawer(QuadBatch batch, View3DCamera camera, View3DRules rules, View3DTiles tiles, BoxSides sides,
+internal sealed class HalfWallDrawer(QuadBatch batch, View3DCamera camera, ClientView3DRulesManager rules, View3DTiles tiles, BoxSides sides,
     TileLighting lighting) {
     /// <summary>
     /// How far into a half wall's sprite its cut side shows, from the diagonal, in pixels along its other sides
@@ -22,7 +22,7 @@ internal sealed class HalfWallDrawer(QuadBatch batch, View3DCamera camera, View3
         var light = sprite.View3D.Kind == View3DKind.BlockLight || sprite.Plane >= tiles.LightingPlane;
         var tile = sprite.View3D.AtomTile;
         var origin = sprite.View3D.AtomBase;
-        var height = rules.WallHeight;
+        var height = rules.Current.WallHeight;
         var pixel = 1f / camera.IconSize;
         var toCorner = new Vector2((sprite.View3D.HalfCorner & AtomDirection.East) != 0 ? 1 : -1,
             (sprite.View3D.HalfCorner & AtomDirection.North) != 0 ? 1 : -1);

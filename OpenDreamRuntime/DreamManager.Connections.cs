@@ -398,6 +398,7 @@ public sealed partial class DreamManager {
                 };
 
                 e.Session.Channel.SendMessage(msgLoadInterface);
+                _view3DRules.SendTo(e.Session.Channel);
                 break;
 
             case SessionStatus.InGame: {

@@ -14,7 +14,7 @@ namespace OpenDreamClient.Rendering.View3D;
 /// ground. So is what's hidden by something that isn't a box, such as smoke or a mech, as fog would stand up behind it.
 /// Space stays black, unless it's a gap among tiles the player can't see.
 /// </remarks>
-internal sealed class Fog(IView3DOverlay overlay, View3DCamera camera, View3DRules rules, View3DTiles tiles, View3DSight sight,
+internal sealed class Fog(IView3DOverlay overlay, View3DCamera camera, ClientView3DRulesManager rules, View3DTiles tiles, View3DSight sight,
     OpenTurfs openTurfs, TileLighting lighting) {
     /// <summary>
     /// The light of the fog, where there's nothing else to go by
@@ -233,10 +233,10 @@ internal sealed class Fog(IView3DOverlay overlay, View3DCamera camera, View3DRul
     /// Whether any fog on a tile may show: many more tiles are worked out than the camera sees
     /// </summary>
     private bool IsOnScreen(int right, int ahead) {
-        if (!camera.Project(new Vector3(Cover.CenterOf(right, ahead), rules.WallHeight / 2), out var shown, out var scale))
+        if (!camera.Project(new Vector3(Cover.CenterOf(right, ahead), rules.Current.WallHeight / 2), out var shown, out var scale))
             return false;
 
-        var margin = scale * (1f + rules.WallHeight / 2);
+        var margin = scale * (1f + rules.Current.WallHeight / 2);
         return MathF.Abs(shown.X - camera.ScreenCenter.X) <= camera.View.Width / 2 + margin &&
                MathF.Abs(shown.Y - camera.ScreenCenter.Y) <= camera.View.Height / 2 + margin;
     }

@@ -5,7 +5,7 @@ namespace OpenDreamClient.Rendering.View3D;
 /// lighting goes onto the boxes on its tile, cards that meet a box hang on it, what's on a table is lifted onto it, and
 /// everything gets its distance from the camera
 /// </summary>
-internal sealed class SpritePlacer(IView3DOverlay overlay, View3DCamera camera, View3DRules rules, View3DTiles tiles) {
+internal sealed class SpritePlacer(IView3DOverlay overlay, View3DCamera camera, ClientView3DRulesManager rules, View3DTiles tiles) {
     /// <summary>
     /// Further than anything in view is from anything else, see <see cref="View3DSeen"/>
     /// </summary>
@@ -95,7 +95,7 @@ internal sealed class SpritePlacer(IView3DOverlay overlay, View3DCamera camera, 
 
         placed.Depth = camera.DepthOf(placed.Ground);
         placed.Lateral = camera.LateralOf(placed.Ground);
-        if (placed.Atom is { } atom && rules.Curtains.Matches(atom))
+        if (placed.Atom is { } atom && rules.Current.Curtains.Match(atom))
             placed.Depth -= 0.001f; // In front of someone right on its middle, as in 2D
         else if (placed is { Kind: View3DKind.Block, Box: View3DBox.Door })
             placed.Depth -= 0.05f; // In front of what's in it: a counter with a shutter, and what's on that
@@ -139,7 +139,7 @@ internal sealed class SpritePlacer(IView3DOverlay overlay, View3DCamera camera, 
     /// they hold.
     /// </summary>
     private void CenterCard(RendererMetaData sprite) {
-        if (sprite.View3D.Atom is not { MainIcon: { DMI: { } dmi } icon } atom || atom.Plane != rules.UprightPlane ||
+        if (sprite.View3D.Atom is not { MainIcon: { DMI: { } dmi } icon } atom || atom.Plane != rules.Current.UprightPlane ||
             !atom.TransformToApply.IsIdentity)
             return;
 

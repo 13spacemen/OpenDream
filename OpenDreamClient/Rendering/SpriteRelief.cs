@@ -1,10 +1,11 @@
 using OpenDreamShared.Dream;
+using OpenDreamShared.Rendering;
 using SixLabors.ImageSharp.PixelFormats;
 
 namespace OpenDreamClient.Rendering;
 
 /// <summary>
-/// Gives a flat 2D sprite of a pipe or cable a shape with height, for the 3D view (opendream.view3d_pipes)
+/// Gives a flat 2D sprite of a pipe or cable a shape with height, for the 3D view (<see cref="View3DRules.Pipes"/>)
 /// </summary>
 /// <remarks>
 /// The sprite is seen from above, so each of its pixels is the top of a column. How high a column is comes from how wide the

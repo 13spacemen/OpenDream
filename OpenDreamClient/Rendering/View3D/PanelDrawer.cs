@@ -3,7 +3,7 @@ namespace OpenDreamClient.Rendering.View3D;
 /// <summary>
 /// Draws what stands along the edge of its tile (<see cref="View3DKind.Panel"/>): side windows, border firelocks
 /// </summary>
-internal sealed class PanelDrawer(IView3DOverlay overlay, QuadBatch batch, View3DCamera camera, View3DRules rules, View3DTiles tiles) {
+internal sealed class PanelDrawer(IView3DOverlay overlay, QuadBatch batch, View3DCamera camera, ClientView3DRulesManager rules, View3DTiles tiles) {
     /// <summary>
     /// Draws a box as tall as a wall, standing on the panel's footprint. Its top has the part of the sprite above it in 2D. A
     /// glass panel has that part along its foot too, and plain glass between. An opaque one (a barricade) has it again and again
@@ -14,7 +14,7 @@ internal sealed class PanelDrawer(IView3DOverlay overlay, QuadBatch batch, View3
         var box = sprite.View3D.PanelFootprint;
         var glass = sprite.View3D.PanelGlass?.Point;
         var boards = glass == null && sprite.View3D.Atom?.MainIcon?.Appearance?.Opacity == true
-            ? Math.Max(1, (int)MathF.Round(rules.WallHeight / MathF.Max(1f / camera.IconSize, MathF.Min(box.Width, box.Height))))
+            ? Math.Max(1, (int)MathF.Round(rules.Current.WallHeight / MathF.Max(1f / camera.IconSize, MathF.Min(box.Width, box.Height))))
             : 1;
 
         // The mouse map's colors say what was clicked, so they can't fade
@@ -39,7 +39,7 @@ internal sealed class PanelDrawer(IView3DOverlay overlay, QuadBatch batch, View3
                 QueueSide(box.BottomRight, box.TopRight, box.BottomLeft, box.TopLeft);
         }
 
-        QueueLevel(rules.WallHeight);
+        QueueLevel(rules.Current.WallHeight);
         return;
 
         void QueueLevel(float z) {
@@ -62,7 +62,7 @@ internal sealed class PanelDrawer(IView3DOverlay overlay, QuadBatch batch, View3
             }
 
             for (var i = 0; i < boards; i++) {
-                float bottom = rules.WallHeight * i / boards, top = rules.WallHeight * (i + 1) / boards;
+                float bottom = rules.Current.WallHeight * i / boards, top = rules.Current.WallHeight * (i + 1) / boards;
 
                 batch.SetCorner(0, new Vector3(left, bottom), quad.UVAt(glass ?? left));
                 batch.SetCorner(1, new Vector3(right, bottom), quad.UVAt(glass ?? right));

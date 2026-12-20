@@ -5,7 +5,7 @@ namespace OpenDreamClient.Rendering.View3D;
 /// <summary>
 /// Puts what's on a table or a bed on top of it
 /// </summary>
-internal sealed class Furniture(IView3DOverlay overlay, View3DCamera camera, View3DRules rules, View3DTiles tiles) {
+internal sealed class Furniture(IView3DOverlay overlay, View3DCamera camera, ClientView3DRulesManager rules, View3DTiles tiles) {
     /// <summary>
     /// The beds with someone lying on them
     /// </summary>
@@ -150,7 +150,7 @@ internal sealed class Furniture(IView3DOverlay overlay, View3DCamera camera, Vie
             return bed;
         }
 
-        height = rules.TableHeight;
+        height = rules.Current.TableHeight;
         return tiles.Tables.TryGetValue(atom.View3D.AtomTile, out var table) && IsAbove(table) ? table : null;
 
         bool IsAbove(RendererMetaData other) {
