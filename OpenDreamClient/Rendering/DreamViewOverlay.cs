@@ -104,6 +104,7 @@ internal sealed partial class DreamViewOverlay : Overlay {
     private IRenderTexture? _mouseMapRenderTarget;
     private IRenderTexture? _baseRenderTarget;
     private readonly RenderTargetPool _renderTargetPool;
+    private readonly KeepTogetherCache _keepTogetherCache;
     private readonly Stack<RendererMetaData> _rendererMetaDataRental = new();
     private readonly Stack<RendererMetaData> _rendererMetaDataToReturn = new();
     private readonly MapTextTextures _mapTextTextures;
@@ -135,6 +136,7 @@ internal sealed partial class DreamViewOverlay : Overlay {
         IoCManager.InjectDependencies(this);
         _cvars = _configurationManager.SubscribeMultiple();
         _renderTargetPool = renderTargetPool;
+        _keepTogetherCache = new(renderTargetPool);
         _transformSystem = _entitySystemManager.GetEntitySystem<TransformSystem>();
         _mapSystem = _entitySystemManager.GetEntitySystem<MapSystem>();
         _lookupSystem = _entitySystemManager.GetEntitySystem<EntityLookupSystem>();
@@ -220,6 +222,7 @@ internal sealed partial class DreamViewOverlay : Overlay {
         RenderSourceLayers.Clear();
 
         _mapTextTextures.EndFrame();
+        _keepTogetherCache.EndFrame();
         _renderTargetPool.HandleEndOfFrame();
 
         //RendererMetaData objects get reused instead of garbage collected
@@ -262,6 +265,7 @@ internal sealed partial class DreamViewOverlay : Overlay {
         using (_prof.Group("lookup")) {
             //TODO use a sprite tree.
             //the scaling is to attempt to prevent pop-in, by getting sprites that are *just* offscreen
+            EntitiesInView.Clear(); // The lookup only adds to it
             _lookupSystem.GetEntitiesIntersecting(args.MapId, lookupAABB, EntitiesInView, MapLookupFlags);
         }
 
@@ -1116,6 +1120,43 @@ internal sealed partial class DreamViewOverlay : Overlay {
     }
 
     /// <summary>
+    /// Works out what a keep-together group looks like, for <see cref="_keepTogetherCache"/> to find it by
+    /// </summary>
+    /// <param name="handle">Draws onto the current render target</param>
+    /// <param name="iconMetaData">The icon whose group this is</param>
+    /// <param name="sprites">Everything in the group, in the order it's drawn in</param>
+    /// <param name="size">The size of the group's texture</param>
+    /// <param name="margin">The room left around the icon</param>
+    /// <returns>False if it's made of more than frames of icons, so it has to be drawn again every frame</returns>
+    private bool TryGetKeepTogetherContents(DrawingHandleWorld handle, RendererMetaData iconMetaData, List<RendererMetaData> sprites, Vector2i size, Vector2i margin) {
+        const int positionScale = 256; // Coarse enough that how far an atom is from the map's corner makes no difference
+
+        if (_drawingCoverage)
+            return false;
+
+        var contents = _keepTogetherCache.Contents;
+        contents.Start(size, _groupKeepsColors);
+        foreach (var sprite in sprites) {
+            if (sprite.MainIcon == null || sprite.Maptext != null || sprite.Particles != null || sprite.TextureOverride != null ||
+                sprite.HasRenderSource || sprite.KeepTogetherGroup?.Count > 0 || sprite.MainIcon.NeedsFullRender(sprite))
+                return false;
+
+            var frame = sprite.GetTexture(this, handle);
+            if (frame == null) // Nothing to draw
+                continue;
+            if (frame is not AtlasTexture)
+                return false;
+
+            var position = (sprite.Position - iconMetaData.Position + sprite.RenderPosOffset) * IconSize + margin;
+            var color = sprite.ColorToApply;
+            color.A *= sprite.AlphaToApply;
+            contents.Add(new(frame, (Vector2i)Vector2.Round(position * positionScale), sprite.TransformToApply, color, sprite.BlendMode));
+        }
+
+        return true;
+    }
+
+    /// <summary>
     /// Collect all of an icon's keep-together group and render them into one texture.
     /// </summary>
     /// <param name="handle">Draws onto the current render target</param>
@@ -1159,29 +1200,21 @@ internal sealed partial class DreamViewOverlay : Overlay {
         iconMetaData.KeepTogetherGroup.Clear();
 
         ktItems.Sort();
-        layers = RentLayers();
-        var outerLayers = _drawnLayers;
-        _drawnLayers = layers;
 
-        //draw it onto an additional render target that we can return immediately for correction of transform
-        IRenderTexture tempTexture = _renderTargetPool.Rent(size);
+        Texture ktTexture;
+        var canCache = TryGetKeepTogetherContents(handle, iconMetaData, ktItems, size, margin);
+        if (canCache && _keepTogetherCache.Find() is { } cached) {
+            ktTexture = cached.Texture.Texture;
+            layers = cached.Layers;
+        } else {
+            var finished = DrawKeepTogether(handle, iconMetaData, ktItems, size, margin, layers = canCache ? new() : RentLayers());
 
-        handle.RenderInRenderTarget(tempTexture, () => {
-            foreach (RendererMetaData ktItem in ktItems) {
-                //BLEND_INSET_OVERLAY only shows where there's something behind it, so it needs to see that
-                if (ktItem.BlendMode == BlendMode.InsertOverlay)
-                    _groupBehind = CopyGroup(_groupCopyInstance);
-
-                //draw the icon in the centre of the KT render target, based on the main icon position
-                DrawIcon(handle, tempTexture.Size, ktItem, -iconMetaData.Position + (Vector2)margin / IconSize);
-                _groupBehind = null;
-            }
-        }, new Color()); // Not Color.Transparent, which is white and shows through anything see-through
-
-        //but keep the handle to the final KT group's render target so we don't override it later in the render cycle
-        var ktTexture = CopyGroup(_groupFinishInstance);
-
-        _renderTargetPool.ReturnAtEndOfFrame(tempTexture);
+            ktTexture = finished.Texture;
+            if (canCache)
+                _keepTogetherCache.Add(finished, layers);
+            else
+                _renderTargetPool.ReturnAtEndOfFrame(finished);
+        }
 
         //now restore the original color, alpha, blend, and transform so they can be applied to the render target as a whole
         iconMetaData.TransformToApply = ktParentTransform;
@@ -1193,11 +1226,51 @@ internal sealed partial class DreamViewOverlay : Overlay {
         iconMetaData.Kind3D = ktParentKind3D;
         _drawScale = drawScale;
         _groupKeepsColors = outerGroupKeepsColors;
-        _drawnLayers = outerLayers;
 
         return ktTexture;
+    }
 
-        Texture CopyGroup(ShaderInstance shader) {
+    /// <summary>
+    /// Draws a keep-together group
+    /// </summary>
+    /// <param name="handle">Draws onto the current render target</param>
+    /// <param name="iconMetaData">The icon whose group this is, without what's applied to the group as a whole</param>
+    /// <param name="sprites">Everything in the group, in the order it's drawn in</param>
+    /// <param name="size">The size of the texture</param>
+    /// <param name="margin">The room to leave around the icon</param>
+    /// <param name="layers">Gets what the texture is made of</param>
+    /// <returns>The finished group, to be returned to the pool</returns>
+    private IRenderTexture DrawKeepTogether(DrawingHandleWorld handle, RendererMetaData iconMetaData, List<RendererMetaData> sprites, Vector2i size, Vector2i margin, TextureLayers layers) {
+        var outerLayers = _drawnLayers;
+        _drawnLayers = layers;
+
+        //draw it onto an additional render target that we can return immediately for correction of transform
+        IRenderTexture tempTexture = _renderTargetPool.Rent(size);
+
+        handle.RenderInRenderTarget(tempTexture, () => {
+            foreach (RendererMetaData ktItem in sprites) {
+                //BLEND_INSET_OVERLAY only shows where there's something behind it, so it needs to see that
+                if (ktItem.BlendMode == BlendMode.InsertOverlay) {
+                    var behind = CopyGroup(_groupCopyInstance);
+
+                    _renderTargetPool.ReturnAtEndOfFrame(behind);
+                    _groupBehind = behind.Texture;
+                }
+
+                //draw the icon in the centre of the KT render target, based on the main icon position
+                DrawIcon(handle, tempTexture.Size, ktItem, -iconMetaData.Position + (Vector2)margin / IconSize);
+                _groupBehind = null;
+            }
+        }, new Color()); // Not Color.Transparent, which is white and shows through anything see-through
+
+        //but keep the handle to the final KT group's render target so we don't override it later in the render cycle
+        var finished = CopyGroup(_groupFinishInstance);
+
+        _renderTargetPool.ReturnAtEndOfFrame(tempTexture);
+        _drawnLayers = outerLayers;
+        return finished;
+
+        IRenderTexture CopyGroup(ShaderInstance shader) {
             var copy = _renderTargetPool.Rent(tempTexture.Size);
             handle.RenderInRenderTarget(copy, () => {
                 handle.UseShader(shader);
@@ -1205,8 +1278,7 @@ internal sealed partial class DreamViewOverlay : Overlay {
                 handle.DrawTextureRect(tempTexture.Texture, new Box2(Vector2.Zero, tempTexture.Size));
             }, new Color());
 
-            _renderTargetPool.ReturnAtEndOfFrame(copy);
-            return copy.Texture;
+            return copy;
         }
     }
 

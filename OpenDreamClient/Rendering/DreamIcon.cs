@@ -153,13 +153,9 @@ internal sealed class DreamIcon(RenderTargetPool renderTargetPool, IDreamInterfa
             frame = textureOverride;
         }
 
-        var canSkipFullRender = (iconMetaData.WithoutFilters || Appearance?.Filters.Length is 0 or null) &&
-                                    iconMetaData.ColorMatrixToApply.Equals(ColorMatrix.Identity) &&
-                                    iconMetaData.AlphaToApply.Equals(1.0f);
-
         if (frame == null) {
             CachedTexture = null;
-        } else if (canSkipFullRender) {
+        } else if (!NeedsFullRender(iconMetaData)) {
             TextureRenderOffset = Vector2.Zero;
             if (textureOverride != null)
                 iconMetaData.DrawnLayers = iconMetaData.OverrideLayers;
@@ -177,6 +173,15 @@ internal sealed class DreamIcon(RenderTargetPool renderTargetPool, IDreamInterfa
         }
 
         return CachedTexture?.Texture;
+    }
+
+    /// <summary>
+    /// Whether this has filters or a color matrix, and so is drawn onto a render target of its own first. Its color and alpha
+    /// don't need that. They're applied as it's drawn, and sprites of the same icon can be drawn all at once.
+    /// </summary>
+    public bool NeedsFullRender(RendererMetaData iconMetaData) {
+        return (!iconMetaData.WithoutFilters && Appearance?.Filters.Length > 0) ||
+               !iconMetaData.ColorMatrixToApply.Equals(ColorMatrix.Identity);
     }
 
     /// <summary>
