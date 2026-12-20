@@ -1,8 +1,10 @@
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using System.Numerics;
 using NUnit.Framework;
 using OpenDreamRuntime.Rendering;
+using OpenDreamShared.Dream;
 using OpenDreamShared.Rendering;
 using Robust.Shared.Maths;
 
@@ -52,7 +54,8 @@ public sealed class LightFieldTests {
             viewSize + new Vector2i(LightGrid.BounceMargin * 2, LightGrid.BounceMargin * 2));
         var lit = Box2.FromDimensions(new Vector2(margin - LightGrid.BounceMargin),
             viewSize + new Vector2i(LightGrid.BounceMargin * 2, LightGrid.BounceMargin * 2));
-        var direct = new Vector3[size.X * size.Y];
+        var direct = new Vector3[size.X * size.Y * 4];
+        var corners = new Vector3[(size.X + 1) * (size.Y + 1)];
         var bounced = new Vector3[size.X * size.Y];
         var depths = new float[LightGrid.Directions];
         foreach (var light in lights) {
@@ -65,30 +68,37 @@ public sealed class LightFieldTests {
 
             var tileReach = LightGrid.TileReach(range);
             var width = tileReach * 2 + 1;
-            var tiles = new float[width * width];
-            grid.Shine(position, range, depths, tiles);
+            var tiles = new float[width * width * 4];
+            var tileCorners = new float[(width + 1) * (width + 1)];
+            grid.Shine(position, range, depths, tiles, tileCorners);
 
             var corner = LightGrid.TileOf(position) - new Vector2i(tileReach, tileReach);
             for (var y = Math.Max(corner.Y, area.Top); y < Math.Min(corner.Y + width, area.Bottom); y++) {
-                for (var x = Math.Max(corner.X, area.Left); x < Math.Min(corner.X + width, area.Right); x++)
-                    direct[y * size.X + x] += light.Color * tiles[(y - corner.Y) * width + x - corner.X];
+                for (var x = Math.Max(corner.X, area.Left); x < Math.Min(corner.X + width, area.Right); x++) {
+                    for (var i = 0; i < 4; i++)
+                        direct[(y * size.X + x) * 4 + i] += light.Color * tiles[((y - corner.Y) * width + x - corner.X) * 4 + i];
+                }
+            }
+
+            for (var y = Math.Max(corner.Y, area.Top); y <= Math.Min(corner.Y + width, area.Bottom); y++) {
+                for (var x = Math.Max(corner.X, area.Left); x <= Math.Min(corner.X + width, area.Right); x++)
+                    corners[y * (size.X + 1) + x] += light.Color * tileCorners[(y - corner.Y) * (width + 1) + x - corner.X];
             }
         }
 
         var bounceSource = new Vector3[size.X * size.Y];
-        for (var i = 0; i < bounceSource.Length; i++)
-            bounceSource[i] = direct[i] + skyLight[i];
+        LightGrid.FindBounceSource(direct, skyLight, bounceSource);
 
         grid.Bounce(bounceSource, tints, Bounce, area, bounced);
-        for (var i = 0; i < bounced.Length; i++)
-            bounced[i] = LightGrid.Ambient(bounced[i], skyLight[i]);
+        var shadows = new Vector3[size.X * size.Y * 4];
+        grid.FindShadowLight(bounced, corners, UIBox2i.FromDimensions(new(margin, margin), viewSize), shadows);
 
         var result = new Vector3[viewSize.X, viewSize.Y];
         for (var y = 0; y < viewSize.Y; y++) {
             for (var x = 0; x < viewSize.X; x++) {
                 var tile = new Vector2i(x + margin, y + margin);
                 if (!grid.IsOpaque(tile))
-                    result[x, y] = LightGrid.Shown(direct[tile.Y * size.X + tile.X] + grid.SmoothedOnTile(bounced, tile));
+                    result[x, y] = LightGrid.Shown(grid.LightOn(direct, shadows, skyLight, tile));
             }
         }
 
@@ -159,6 +169,137 @@ public sealed class LightFieldTests {
         });
     }
 
+    /// <summary>
+    /// How bright vgstation13's own lighting makes a tile in BYOND: each light lights the corners of the clear tiles in view()
+    /// of it, and a tile is as bright as its four corners are on average
+    /// </summary>
+    private static float[,] ByondLight(bool[,] walls, List<Light> lights) {
+        var (width, height) = (walls.GetLength(0), walls.GetLength(1));
+        var corners = new float[width + 1, height + 1];
+        foreach (var light in lights) {
+            var middle = LightGrid.TileOf(light.Position);
+            var reach = (int)light.Range;
+            var view = new ViewAlgorithm.Tile?[reach * 2 + 1, reach * 2 + 1];
+            for (var x = -reach; x <= reach; x++) {
+                for (var y = -reach; y <= reach; y++) {
+                    var tile = middle + new Vector2i(x, y);
+                    if (tile.X >= 0 && tile.Y >= 0 && tile.X < width && tile.Y < height)
+                        view[x + reach, y + reach] = new() { DeltaX = x, DeltaY = y, Opaque = walls[tile.X, tile.Y] };
+                }
+            }
+
+            ViewAlgorithm.CalculateVisibility(view, ignoreLight: true);
+            var reached = new HashSet<Vector2i>();
+            foreach (var tile in view) {
+                if (tile is not { IsVisible: true, Opaque: false })
+                    continue;
+
+                for (var i = 0; i < 4; i++)
+                    reached.Add(middle + new Vector2i(tile.DeltaX + i % 2, tile.DeltaY + i / 2));
+            }
+
+            foreach (var corner in reached) {
+                var offset = corner - (middle + new Vector2(0.5f));
+                corners[corner.X, corner.Y] += LightGrid.Falloff(offset.LengthSquared(), light.Range) * light.Color.X;
+            }
+        }
+
+        var result = new float[width, height];
+        for (var x = 0; x < width; x++) {
+            for (var y = 0; y < height; y++)
+                result[x, y] = (corners[x, y] + corners[x + 1, y] + corners[x, y + 1] + corners[x + 1, y + 1]) / 4;
+        }
+
+        return result;
+    }
+
+    /// <summary>
+    /// Players must not see better here than in BYOND, so what's dark there has to be dark here. Nor may what's lit there be
+    /// black here, as it'd look like it's out of sight.
+    /// </summary>
+    [Test]
+    public void DarkWhereByondIsDark() {
+        const int size = 48;
+        var random = new Random(3);
+        var (dark, seenInTheDark, lit, unseenInTheLight, brighter, sumHere, sumByond) = (0, 0, 0, 0, 0, 0f, 0f);
+        for (var scene = 0; scene < 40; scene++) {
+            // Rooms of different sizes with doorways, and things in them that stop light
+            var walls = new bool[size, size];
+            var (roomWidth, roomHeight) = (random.Next(6, 17), random.Next(6, 17));
+            for (var x = 0; x < size; x++) {
+                for (var y = 0; y < size; y++) {
+                    var wall = x % roomWidth == 0 || y % roomHeight == 0;
+                    // Here light can get around a wall by the outside of the map, where BYOND has no tiles
+                    var edge = x is 0 or size - 1 || y is 0 or size - 1;
+
+                    walls[x, y] = edge || random.Next(100) < (wall ? 88 : 3);
+                }
+            }
+
+            var lights = new List<Light>();
+            for (var i = 0; i < 5; i++) {
+                var tile = new Vector2i(random.Next(1, size - 1), random.Next(1, size - 1));
+                if (!walls[tile.X, tile.Y])
+                    lights.Add(new(tile + new Vector2(0.5f), random.Next(2, 10), Vector3.One * (1 + random.NextSingle() * 3)));
+            }
+
+            var byond = ByondLight(walls, lights);
+            var field = new LightField(new(size, size), new TestTiles(tile => walls[tile.X, tile.Y], _ => Vector3.One), Bounce);
+            for (var i = 0; i < lights.Count; i++)
+                field.SetLight(i + 1, lights[i].Position, lights[i].Range, lights[i].Color);
+
+            for (var x = 0; x < size; x++) {
+                for (var y = 0; y < size; y++) {
+                    if (walls[x, y])
+                        continue;
+
+                    var here = field.LightAt(new(x, y));
+                    if (byond[x, y] <= 0) {
+                        dark++;
+                        if (LightGrid.IsSeenBy(here))
+                            seenInTheDark++;
+                    } else {
+                        var shown = Math.Min(byond[x, y], 1);
+
+                        lit++;
+                        sumHere += here.X;
+                        sumByond += shown;
+                        if (here.X > shown + 0.05f)
+                            brighter++;
+                        if (shown > 0.03f && !LightGrid.IsSeenBy(here))
+                            unseenInTheLight++;
+                    }
+                }
+            }
+        }
+
+        TestContext.Out.WriteLine($"{seenInTheDark} of {dark} tiles that are dark in BYOND can be seen here, {brighter} of {lit} " +
+                                  $"lit ones are brighter here, and they're {sumHere / lit} bright on average (BYOND: {sumByond / lit})");
+        Assert.Multiple(() => {
+            Assert.That(dark, Is.GreaterThan(10000), "Dark tiles to compare");
+            Assert.That(lit, Is.GreaterThan(5000), "Lit tiles to compare");
+            Assert.That(seenInTheDark, Is.Zero, "Dark tiles that can be seen");
+            Assert.That(unseenInTheLight, Is.Zero, "Lit tiles that can't be seen");
+            Assert.That(brighter, Is.LessThan(lit * 0.02f), "Tiles that are brighter, where a shadow's edge is smoothed into them");
+            Assert.That(sumHere, Is.LessThan(sumByond), "All light");
+        });
+    }
+
+    /// <summary>
+    /// One lamp in the corner of a big hall left all of the hall dimly lit
+    /// </summary>
+    [Test]
+    public void LampDoesNotLightTheWholeHall() {
+        static bool Wall(Vector2i tile) => tile.X is 0 or 25 || tile.Y is 0 or 20;
+
+        var field = new LightField(new(26, 21), new TestTiles(Wall, _ => Vector3.One), Bounce);
+        field.SetLight(1, new(24.5f, 10.5f), 6, Vector3.One * 1.5f);
+
+        Assert.That(LightGrid.IsSeenBy(field.LightAt(new(20, 10))), Is.True, "In its range");
+        for (var x = 1; x < 17; x++)
+            Assert.That(field.LightAt(new(x, 10)), Is.EqualTo(Vector3.Zero), $"{24 - x} tiles away");
+    }
+
     [Test]
     public void WallsAndLightsChanging() {
         var walls = new HashSet<Vector2i>();
@@ -190,14 +331,37 @@ public sealed class LightFieldTests {
         field.SetLight(1, new(14.5f, 10.5f), 8, Vector3.One);
         Assert.That(field.LightAt(new(14, 10)).X, Is.GreaterThan(nearby.X));
 
-        // Less bounces
-        var bright = field.LightAt(new(20, 10));
-        field.Bounce = 0;
-        Assert.That(field.LightAt(new(20, 10)).X, Is.LessThan(bright.X));
-
         // And it's gone
         field.RemoveLight(1);
         Assert.That(field.LightAt(new(14, 10)), Is.EqualTo(Vector3.Zero));
+    }
+
+    /// <summary>
+    /// Light bounces onto what a shadow falls on, and some of it is there without that
+    /// </summary>
+    [Test]
+    public void ShadowsAreNotBlack() {
+        // A small room with a lamp in a corner and a pillar beside it
+        static bool Wall(Vector2i tile) => tile.X is 5 or 11 || tile.Y is 5 or 11 || tile == new Vector2i(8, 8);
+
+        var field = new LightField(new(17, 17), new TestTiles(Wall, _ => Vector3.One), 1);
+        field.SetLight(1, new(6.5f, 6.5f), 9, Vector3.One);
+
+        var withBounce = LightInRoom();
+        field.Bounce = 0;
+        var without = LightInRoom();
+        Assert.Multiple(() => {
+            Assert.That(without, Has.All.GreaterThan(0.05f));
+            Assert.That(withBounce.Zip(without, (a, b) => a - b), Has.All.GreaterThanOrEqualTo(0).And.Some.GreaterThan(0.02f));
+        });
+        return;
+
+        float[] LightInRoom() {
+            return (from y in Enumerable.Range(6, 5)
+                from x in Enumerable.Range(6, 5)
+                where !Wall(new(x, y))
+                select field.LightAt(new(x, y)).X).ToArray();
+        }
     }
 
     [Test]
@@ -310,7 +474,7 @@ public sealed class LightFieldTests {
             Assert.That(field.LightAt(new(35, 30)), Is.EqualTo(outside), "Evenly");
             Assert.That(field.LightAt(new(19, 20)), Is.EqualTo(outside), "Beside the hut as well");
             Assert.That(byDoor.X, Is.LessThan(outside.X).And.GreaterThan(0.05f), "In through the door");
-            Assert.That(deepInside.X, Is.LessThan(byDoor.X).And.GreaterThan(0), "Less further in");
+            Assert.That(deepInside, Is.EqualTo(Vector3.Zero), "Not any further");
         });
     }
 

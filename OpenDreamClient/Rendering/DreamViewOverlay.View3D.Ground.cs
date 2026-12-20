@@ -716,11 +716,15 @@ internal sealed partial class DreamViewOverlay {
                     !CoversView(sprite, dmi))
                     continue;
 
+                // The alpha isn't applied to the linear color, see blendadd.swsl
                 var strength = sprite.AlphaToApply * sprite.ColorToApply.A;
-                var color = Color.FromSrgb(sprite.ColorToApply);
-                r += color.R * strength;
-                g += color.G * strength;
-                b += color.B * strength;
+                var color = Color.FromSrgb(new Color(
+                    sprite.ColorToApply.R * strength,
+                    sprite.ColorToApply.G * strength,
+                    sprite.ColorToApply.B * strength));
+                r += color.R;
+                g += color.G;
+                b += color.B;
             }
         }
 

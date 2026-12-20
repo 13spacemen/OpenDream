@@ -1,9 +1,11 @@
 preset raw;
 blend_mode none;
 
-// opendream_light(): makes the lightmap from all the light added up (TEXTURE). Floors show the light on them. Walls show the
-// light on the floor along the sides the player can see, so light on the other side of a wall never shows.
+// opendream_light(): makes the lightmap from all the light added up (TEXTURE), or the light in the shadows where that's
+// brighter. Floors show the light on them. Walls show the light on the floor along the sides the player can see, so light on
+// the other side of a wall never shows.
 uniform highp vec2 tileSize; // In TEXTURE's coordinates
+uniform sampler2D shadowLight;
 
 // How far from a wall the light on it is taken, in tiles
 const highp float INSET = 0.08;
@@ -24,7 +26,9 @@ void vertex() {
 }
 
 highp vec3 lightAt(highp vec2 point) {
-    return max(texture2D(TEXTURE, here + (point - inTile) * tileSize).rgb, 0.0);
+    highp vec2 at = here + (point - inTile) * tileSize;
+
+    return max(max(texture2D(TEXTURE, at).rgb, texture2D(shadowLight, at).rgb), 0.0);
 }
 
 void fragment() {

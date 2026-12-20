@@ -135,6 +135,7 @@ internal sealed class DreamPlane(IRenderTexture mainRenderTarget) : IDisposable 
         // The render target may have more pixels than the view (see DreamViewOverlay.ViewScale)
         var size = overlay.BeginPlaneDraw(targetSize);
         overlay.BeginGround3D(handle, size, this);
+        overlay.DrawingLight = Master is { BlendMode: BlendMode.Multiply };
 
         var (start, count) = sprites.GetOffsetAndLength(Sprites.Count);
         for (var i = start; i < start + count; i++) {
@@ -154,6 +155,7 @@ internal sealed class DreamPlane(IRenderTexture mainRenderTarget) : IDisposable 
             overlay.DrawIcon(handle, size, sprite, positionOffset, project3D: true);
         }
 
+        overlay.DrawingLight = false;
         overlay.EndGround3D(handle, size);
         overlay.EndPlaneDraw(handle);
     }

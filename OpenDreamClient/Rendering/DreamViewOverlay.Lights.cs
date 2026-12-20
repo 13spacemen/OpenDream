@@ -26,10 +26,12 @@ namespace OpenDreamClient.Rendering;
 /// the light and the walls around it stay put.</item>
 /// <item>The light on each tile, and the light bouncing off floors and walls, are worked out with <see cref="LightGrid"/>, as
 /// the server works them out for DM code (opendream_lumcount()). The sky lights the tiles outdoors under it evenly, and
-/// bounces in through doors and windows. The bounced light and the sky's are drawn as a soft glow.</item>
-/// <item>Every light is drawn on top, as bright as the game has it, with soft shadows from its row. That's one draw call.
-/// Without shadows (opendream.light_shadows), each tile's light is drawn as the glow instead.</item>
-/// <item>The lightmap is made from that: the sum is fitted into what can be shown, and walls take the light from the floor on
+/// gets in through doors and windows a little.</item>
+/// <item>Every light is drawn, as bright as the game has it, with soft shadows from its row. That's one draw call. Without
+/// shadows (opendream.light_shadows), each tile's light is drawn as a soft glow instead, as the sky's is.</item>
+/// <item>The light in the shadows is drawn apart from that, and shows wherever it's brighter. It's what bounces there, but
+/// never lights what would be dark with vgstation13's lighting in BYOND, nor leaves black what would be lit.</item>
+/// <item>The lightmap is made from both: the light is fitted into what can be shown, and walls take the light from the floor on
 /// the sides of them that the player sees, see <see cref="WallLight"/>.</item>
 /// </list>
 /// The lightmap is kept too, until something changes.
@@ -90,10 +92,18 @@ internal sealed partial class DreamViewOverlay {
     private readonly Rgba32[] _lightRowPixels = new Rgba32[LightGrid.Directions];
     private OwnedTexture? _lightShadowTexture;
 
+    /// <summary>
+    /// The light shining on 4 points of each tile of <see cref="_lightWalls"/>, see <see cref="LightGrid.Shine"/>
+    /// </summary>
     private Vector3[] _directLight = [];
+
+    /// <summary>
+    /// The light on the corners of the tiles of <see cref="_lightWalls"/> in vgstation13's lighting in BYOND, see
+    /// <see cref="LightGrid.Shine"/>
+    /// </summary>
+    private Vector3[] _cornerLight = [];
     private Vector3[] _bounceTints = [];
     private Vector3[] _bouncedLight = [];
-    private Vector3[] _tileLight = [];
 
     /// <summary>
     /// Whether there's enough light on each tile of the lightmap to see it by, now and when the light was last worked out
@@ -111,14 +121,16 @@ internal sealed partial class DreamViewOverlay {
     private Vector3[] _skyLight = [];
 
     /// <summary>
-    /// The light that bounces off each tile of <see cref="_lightWalls"/>: what shines on it, and the sky's
+    /// The light that bounces off each tile of <see cref="_lightWalls"/>: what shines on it, and the sky's. That's all the light
+    /// on it but for what's in shadows.
     /// </summary>
     private Vector3[] _bounceSource = [];
 
     /// <summary>
-    /// The light all around each tile of <see cref="_lightWalls"/>, see <see cref="LightGrid.Ambient"/>. It's drawn smoothed.
+    /// The light in the shadows on the corners of each tile of <see cref="_lightWalls"/>, see
+    /// <see cref="LightGrid.FindShadowLight"/>
     /// </summary>
-    private Vector3[] _ambientLight = [];
+    private Vector3[] _shadowLight = [];
 
     /// <summary>
     /// Whether each tile of <see cref="_lightWalls"/> is outdoors, now and when the walls were last found
@@ -137,9 +149,11 @@ internal sealed partial class DreamViewOverlay {
     private readonly Dictionary<(DMIResource, string?, AtomDirection), Vector3> _iconTints = new();
 
     private IRenderTexture? _lightSumRenderTarget;
+    private IRenderTexture? _shadowLightRenderTarget;
     private IRenderTexture? _lightmapRenderTarget;
     private AtlasTexture[] _lightmapTextures = [];
     private readonly List<DrawVertexUV2DColor> _lightVertices = new();
+    private readonly List<DrawVertexUV2DColor> _shadowLightVertices = new();
     private List<DrawVertexUV2DColor> _wallLightVertices = new();
     private List<DrawVertexUV2DColor> _lastWallLightVertices = new();
     private ShaderInstance _lightInstance = default!;
@@ -171,9 +185,14 @@ internal sealed partial class DreamViewOverlay {
         public readonly float[] Depths = new float[LightGrid.Directions];
 
         /// <summary>
-        /// How brightly it lights the tiles within <see cref="TileReach"/> of its own, by rows
+        /// How brightly it lights the tiles within <see cref="TileReach"/> of its own, by rows with 4 for each tile
         /// </summary>
         public float[] Tiles = [];
+
+        /// <summary>
+        /// How brightly it lights the corners of those tiles in vgstation13's lighting in BYOND, see <see cref="LightGrid.Shine"/>
+        /// </summary>
+        public float[] Corners = [];
 
         /// <summary>
         /// How many tiles <see cref="Tiles"/> reaches past the light's own on each side
@@ -318,12 +337,18 @@ internal sealed partial class DreamViewOverlay {
         if (_lightShadows) {
             foreach (var shown in _shownLights)
                 light += shown.Color * LightGrid.StrengthAt(_lightRows[shown.Row]!.Depths, shown.Range, point - shown.Position);
+            if (_lightWalls.Contains(tile))
+                light += _skyLight[tile.Y * _lightWalls.Width + tile.X];
         } else if (_lightWalls.Contains(tile)) {
-            light += _directLight[tile.Y * _lightWalls.Width + tile.X];
+            light += _bounceSource[tile.Y * _lightWalls.Width + tile.X];
         }
 
-        if (_lightWalls.Contains(tile))
-            light += _ambientLight[tile.Y * _lightWalls.Width + tile.X];
+        if (_lightWalls.Contains(tile)) {
+            var corners = _shadowLight.AsSpan(_lightWalls.SampleAt(tile), 4);
+
+            light = Vector3.Max(light, (corners[0] + corners[1] + corners[2] + corners[3]) / 4 +
+                                       _skyLight[tile.Y * _lightWalls.Width + tile.X]);
+        }
 
         light = LightGrid.Shown(light);
         return new Color(light.X, light.Y, light.Z);
@@ -342,10 +367,12 @@ internal sealed partial class DreamViewOverlay {
             return false;
 
         _lightSumRenderTarget?.Dispose();
+        _shadowLightRenderTarget?.Dispose();
         _lightmapRenderTarget?.Dispose();
         // Smoothed, for walls taking light from between pixels and for the 3D view. In 2D each pixel is one of an icon's.
         var smooth = new TextureSampleParameters { Filter = true };
         _lightSumRenderTarget = _clyde.CreateRenderTarget(pixels, new(RenderTargetColorFormat.Rgba16F), smooth, "Light Sum");
+        _shadowLightRenderTarget = _clyde.CreateRenderTarget(pixels, new(RenderTargetColorFormat.Rgba16F), smooth, "Shadow Light");
         _lightmapRenderTarget = _clyde.CreateRenderTarget(pixels, new(RenderTargetColorFormat.Rgba8Srgb), smooth, "Lightmap");
 
         _lightmapTextures = new AtlasTexture[_lightmapTiles.X * _lightmapTiles.Y];
@@ -370,12 +397,13 @@ internal sealed partial class DreamViewOverlay {
         var size = _lightmapTiles + new Vector2i(LightMargin * 2, LightMargin * 2);
         var origin = _lightmapOrigin - new Vector2i(LightMargin, LightMargin);
         if (_bounceTints.Length != size.X * size.Y) {
-            _directLight = new Vector3[size.X * size.Y];
+            _directLight = new Vector3[size.X * size.Y * 4];
+            _cornerLight = new Vector3[(size.X + 1) * (size.Y + 1)];
             _bounceTints = new Vector3[size.X * size.Y];
             _bouncedLight = new Vector3[size.X * size.Y];
             _skyLight = new Vector3[size.X * size.Y];
             _bounceSource = new Vector3[size.X * size.Y];
-            _ambientLight = new Vector3[size.X * size.Y];
+            _shadowLight = new Vector3[size.X * size.Y * 4];
             _outdoors = new bool[size.X * size.Y];
             _lastOutdoors = new bool[size.X * size.Y];
         }
@@ -574,10 +602,12 @@ internal sealed partial class DreamViewOverlay {
         row.WallsHash = wallsHash;
         row.TileReach = LightGrid.TileReach(range);
         var width = row.TileReach * 2 + 1;
-        if (row.Tiles.Length != width * width)
-            row.Tiles = new float[width * width];
+        if (row.Tiles.Length != width * width * 4) {
+            row.Tiles = new float[width * width * 4];
+            row.Corners = new float[(width + 1) * (width + 1)];
+        }
 
-        _lightWalls.Shine(position, range, row.Depths, row.Tiles);
+        _lightWalls.Shine(position, range, row.Depths, row.Tiles, row.Corners);
         for (var i = 0; i < row.Depths.Length; i++) {
             var depth = (int)(Math.Clamp(row.Depths[i] / LightMaxDepth, 0, 1) * ushort.MaxValue);
 
@@ -615,6 +645,7 @@ internal sealed partial class DreamViewOverlay {
     private void FindTileLight() {
         Array.Clear(_bouncedLight);
         Array.Clear(_directLight);
+        Array.Clear(_cornerLight);
 
         var area = UIBox2i.FromDimensions(new Vector2i(LightMargin - LightGrid.BounceMargin, LightMargin - LightGrid.BounceMargin),
             _lightmapTiles + new Vector2i(LightGrid.BounceMargin * 2, LightGrid.BounceMargin * 2));
@@ -624,25 +655,32 @@ internal sealed partial class DreamViewOverlay {
             var corner = LightGrid.TileOf(light.Position) - new Vector2i(row.TileReach, row.TileReach);
             var width = row.TileReach * 2 + 1;
             for (var y = Math.Max(corner.Y, area.Top); y < Math.Min(corner.Y + width, area.Bottom); y++) {
-                for (var x = Math.Max(corner.X, area.Left); x < Math.Min(corner.X + width, area.Right); x++)
-                    _directLight[y * _lightWalls.Width + x] += light.Color * row.Tiles[(y - corner.Y) * width + x - corner.X];
+                for (var x = Math.Max(corner.X, area.Left); x < Math.Min(corner.X + width, area.Right); x++) {
+                    var tile = ((y - corner.Y) * width + x - corner.X) * 4;
+                    var sample = _lightWalls.SampleAt(new(x, y));
+
+                    for (var i = 0; i < 4; i++)
+                        _directLight[sample + i] += light.Color * row.Tiles[tile + i];
+                }
+            }
+
+            for (var y = Math.Max(corner.Y, area.Top); y <= Math.Min(corner.Y + width, area.Bottom); y++) {
+                for (var x = Math.Max(corner.X, area.Left); x <= Math.Min(corner.X + width, area.Right); x++) {
+                    _cornerLight[y * (_lightWalls.Width + 1) + x] +=
+                        light.Color * row.Corners[(y - corner.Y) * (width + 1) + x - corner.X];
+                }
             }
         }
 
         // The sky's light bounces along with the lights'
         FindSkyLight();
-        var bounceSource = _directLight;
-        if (_anySkyLight) {
-            for (var i = 0; i < _bounceSource.Length; i++)
-                _bounceSource[i] = _directLight[i] + _skyLight[i];
-            bounceSource = _bounceSource;
-        }
-
+        LightGrid.FindBounceSource(_directLight, _skyLight, _bounceSource);
         if (_lightBounce > 0)
-            _lightWalls.Bounce(bounceSource, _bounceTints, _lightBounce, area, _bouncedLight);
+            _lightWalls.Bounce(_bounceSource, _bounceTints, _lightBounce, area, _bouncedLight);
 
-        for (var i = 0; i < _ambientLight.Length; i++)
-            _ambientLight[i] = LightGrid.Ambient(_bouncedLight[i], _skyLight[i]);
+        // A tile more on each side of the lightmap, for walls that show the light on the floor beside them
+        _lightWalls.FindShadowLight(_bouncedLight, _cornerLight,
+            UIBox2i.FromDimensions(new(LightMargin - 1, LightMargin - 1), _lightmapTiles + new Vector2i(2, 2)), _shadowLight);
     }
 
     /// <summary>
@@ -669,8 +707,8 @@ internal sealed partial class DreamViewOverlay {
         return;
 
         bool IsFloorSeen(Vector2i tile) {
-            return !_lightWalls.IsOpaque(tile) && LightGrid.IsSeenBy(
-                _directLight[tile.Y * _lightWalls.Width + tile.X] + _lightWalls.SmoothedOnTile(_ambientLight, tile));
+            return !_lightWalls.IsOpaque(tile) &&
+                   LightGrid.IsSeenBy(_lightWalls.LightOn(_directLight, _shadowLight, _skyLight, tile));
         }
     }
 
@@ -687,25 +725,22 @@ internal sealed partial class DreamViewOverlay {
     /// </summary>
     private void DrawLights(DrawingHandleWorld handle) {
         _lightVertices.Clear();
+        _shadowLightVertices.Clear();
 
-        // Without shadows, each tile's light is drawn as it is on the tile, smoothed into the tiles around it as the bounced
-        // light is. That's all worked out already, so it costs the graphics card next to nothing.
-        var tileLight = _ambientLight;
-        if (!_lightShadows) {
-            if (_tileLight.Length != _directLight.Length)
-                _tileLight = new Vector3[_directLight.Length];
+        // Without shadows, each tile's light is drawn as it is on the tile, smoothed into the tiles around it as the sky's is.
+        // That's all worked out already, so it costs the graphics card next to nothing.
+        var tileLight = _lightShadows ? _skyLight : _bounceSource;
+        Func<Vector2i, int, Vector3> litCorner = (tile, corner) => SmoothedLight(tileLight, tile, corner);
+        Func<Vector2i, int, Vector3> shadowCorner = (tile, corner) =>
+            _shadowLight[_lightWalls.SampleAt(tile) + corner] + SmoothedLight(_skyLight, tile, corner);
+        for (var y = 0; y < _lightmapTiles.Y; y++) {
+            for (var x = 0; x < _lightmapTiles.X; x++) {
+                if (_lightWalls.IsOpaque(new(x + LightMargin, y + LightMargin)))
+                    continue;
 
-            for (var i = 0; i < _tileLight.Length; i++)
-                _tileLight[i] = _directLight[i] + _ambientLight[i];
-            tileLight = _tileLight;
-        }
-
-        if (_lightBounce > 0 || !_lightShadows || _anySkyLight) {
-            for (var y = 0; y < _lightmapTiles.Y; y++) {
-                for (var x = 0; x < _lightmapTiles.X; x++) {
-                    if (!_lightWalls.IsOpaque(new(x + LightMargin, y + LightMargin)))
-                        AddSmoothedLight(x, y, tileLight);
-                }
+                if (!_lightShadows || _anySkyLight)
+                    AddSmoothedLight(_lightVertices, x, y, litCorner);
+                AddSmoothedLight(_shadowLightVertices, x, y, shadowCorner);
             }
         }
 
@@ -727,38 +762,57 @@ internal sealed partial class DreamViewOverlay {
             void AddCorner(int x, int y) {
                 var offset = new Vector2(x, y) * reach;
 
-                AddLightVertex(position + offset, offset, light.Range, row, light.Color);
+                AddLightVertex(_lightVertices, position + offset, offset, light.Range, row, light.Color);
             }
         }
 
-        handle.RenderInRenderTarget(_lightSumRenderTarget!, () => {
-            if (_lightVertices.Count == 0)
-                return;
+        DrawTo(_lightSumRenderTarget!, _lightVertices);
+        DrawTo(_shadowLightRenderTarget!, _shadowLightVertices);
+        return;
 
-            handle.UseShader(_lightInstance);
-            handle.SetTransform(Matrix3x2.CreateScale(IconSize) * CreateRenderTargetFlipMatrix(_lightSumRenderTarget!.Size, Vector2.Zero));
-            handle.DrawPrimitives(DrawPrimitiveTopology.TriangleList, _lightShadowTexture!, CollectionsMarshal.AsSpan(_lightVertices));
-            handle.UseShader(null);
-        }, Color.Black);
+        void DrawTo(IRenderTexture target, List<DrawVertexUV2DColor> vertices) {
+            handle.RenderInRenderTarget(target, () => {
+                if (vertices.Count == 0)
+                    return;
+
+                handle.UseShader(_lightInstance);
+                handle.SetTransform(Matrix3x2.CreateScale(IconSize) * CreateRenderTargetFlipMatrix(target.Size, Vector2.Zero));
+                handle.DrawPrimitives(DrawPrimitiveTopology.TriangleList, _lightShadowTexture!, CollectionsMarshal.AsSpan(vertices));
+                handle.UseShader(null);
+            }, Color.Black);
+        }
     }
 
-    private void AddLightVertex(Vector2 position, Vector2 offset, float range, float row, Vector3 color) {
-        _lightVertices.Add(new(position, offset, new Color(color.X, color.Y, color.Z, _lightSoftness)) { UV2 = new(range, row) });
+    /// <param name="vertices">Where to add it</param>
+    /// <param name="position">On the lightmap, in tiles</param>
+    /// <param name="offset">From the light to there</param>
+    private void AddLightVertex(List<DrawVertexUV2DColor> vertices, Vector2 position, Vector2 offset, float range, float row, Vector3 color) {
+        vertices.Add(new(position, offset, new Color(color.X, color.Y, color.Z, _lightSoftness)) { UV2 = new(range, row) });
     }
 
     /// <summary>
-    /// Adds the light on a tile of the lightmap, smoothed between it and the tiles around it
+    /// The light on a corner of a tile, smoothed between the tiles around it
     /// </summary>
+    /// <param name="light">The light on each tile of <see cref="_lightWalls"/></param>
+    /// <param name="tile">The tile of <see cref="_lightWalls"/></param>
+    /// <param name="corner">0 for the south-west one, then south-east, north-west and north-east</param>
+    private Vector3 SmoothedLight(Vector3[] light, Vector2i tile, int corner) {
+        return _lightWalls.SmoothedAtCorner(light, tile, (corner & 1) * 2 - 1, (corner >> 1) * 2 - 1);
+    }
+
+    /// <summary>
+    /// Adds light on a tile of the lightmap that's smoothed between its corners
+    /// </summary>
+    /// <param name="vertices">Where to add it</param>
     /// <param name="x">The tile</param>
     /// <param name="y">The tile</param>
-    /// <param name="light">The light on each tile of <see cref="_lightWalls"/></param>
-    private void AddSmoothedLight(int x, int y, Vector3[] light) {
+    /// <param name="lightAt">
+    /// The light on a corner of a tile of <see cref="_lightWalls"/>: the south-west one, south-east, north-west and north-east
+    /// </param>
+    private void AddSmoothedLight(List<DrawVertexUV2DColor> vertices, int x, int y, Func<Vector2i, int, Vector3> lightAt) {
         var corner = new Vector2(x, y);
         var tile = new Vector2i(x + LightMargin, y + LightMargin);
-        var southWest = _lightWalls.SmoothedAtCorner(light, tile, -1, -1);
-        var southEast = _lightWalls.SmoothedAtCorner(light, tile, 1, -1);
-        var northEast = _lightWalls.SmoothedAtCorner(light, tile, 1, 1);
-        var northWest = _lightWalls.SmoothedAtCorner(light, tile, -1, 1);
+        var (southWest, southEast, northWest, northEast) = (lightAt(tile, 0), lightAt(tile, 1), lightAt(tile, 2), lightAt(tile, 3));
         var middle = (southWest + southEast + northEast + northWest) / 4;
 
         AddTriangle(new(0, 0), southWest, new(1, 0), southEast);
@@ -768,9 +822,9 @@ internal sealed partial class DreamViewOverlay {
         return;
 
         void AddTriangle(Vector2 a, Vector3 lightA, Vector2 b, Vector3 lightB) {
-            AddLightVertex(corner + a, Vector2.Zero, 0, 0, lightA);
-            AddLightVertex(corner + b, Vector2.Zero, 0, 0, lightB);
-            AddLightVertex(corner + new Vector2(0.5f), Vector2.Zero, 0, 0, middle);
+            AddLightVertex(vertices, corner + a, Vector2.Zero, 0, 0, lightA);
+            AddLightVertex(vertices, corner + b, Vector2.Zero, 0, 0, lightB);
+            AddLightVertex(vertices, corner + new Vector2(0.5f), Vector2.Zero, 0, 0, middle);
         }
     }
 
@@ -826,6 +880,7 @@ internal sealed partial class DreamViewOverlay {
 
     private void DrawLightmap(DrawingHandleWorld handle) {
         _lightmapInstance.SetParameter("tileSize", Vector2.One / _lightmapTiles);
+        _lightmapInstance.SetParameter("shadowLight", _shadowLightRenderTarget!.Texture);
 
         handle.RenderInRenderTarget(_lightmapRenderTarget!, () => {
             handle.UseShader(_lightmapInstance);
