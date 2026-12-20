@@ -212,6 +212,9 @@ namespace OpenDreamRuntime {
         // The amount of stack frames containing `WaitFor = false`
         private int _syncCount;
 
+        /// <summary>Where the exception came from that a <see cref="ReentrantResume"/> is throwing again</summary>
+        private (string File, int Line)? _rethrownSource;
+
         // Set on a thread made by HandleDefer. Its bottom frame has `WaitFor = false` but isn't counted in _syncCount,
         // because that frame's caller has already been returned into.
         private bool _deferredBottom;
@@ -300,9 +303,13 @@ namespace OpenDreamRuntime {
         /// <param name="resultStatus">
         /// The proc result status that caused this resume to return.
         /// </param>
+        /// <param name="catchOutside">
+        /// Whether an exception can be caught by <paramref name="untilState"/> or one of its callers.
+        /// It's thrown out of this method then, so that the opcode handler ends before the catch runs.
+        /// </param>
         /// <returns>The return value of the last proc to return.</returns>
         [MustDisposeResource]
-        public DreamValue ReentrantResume(ProcState? untilState, out ProcStatus resultStatus) {
+        public DreamValue ReentrantResume(ProcState? untilState, out ProcStatus resultStatus, bool catchOutside = true) {
             try {
                 CurrentlyExecuting.Value!.Push(this);
                 while (_current != null) {
@@ -331,7 +338,9 @@ namespace OpenDreamRuntime {
                         HandleException(dmError);
                         status = ProcStatus.Cancelled;
                     } catch (Exception exception) {
-                        if (TryCatchException(exception)) continue;
+                        if (TryCatchException(exception, untilState)) continue;
+                        if (catchOutside && TryUnwindToCatchOutside(untilState)) throw;
+
                         HandleException(exception);
                         status = ProcStatus.Returned;
                     }
@@ -537,6 +546,7 @@ namespace OpenDreamRuntime {
 
         private void HandleException(Exception exception) {
             _current?.Cancel();
+            _rethrownSource = null;
 
             var dreamMan = IoCManager.Resolve<DreamManager>();
 
@@ -595,16 +605,33 @@ namespace OpenDreamRuntime {
             return CurrentlyExecuting.Value!.Concat(CurrentlyExecuting.Values.SelectMany(x => x));
         }
 
-        private bool TryCatchException(Exception exception) {
-            if (!InspectStack().Any(x => x.IsCatching())) return false;
+        /// <summary>Continues at the innermost catch, if there's one in the procs above <paramref name="untilState"/></summary>
+        private bool TryCatchException(Exception exception, ProcState? untilState) {
+            if (!InspectStack().TakeWhile(x => x != untilState).Any(x => x.IsCatching())) return false;
 
             // The /exception gets the source of the error, so grab it before unwinding to the catch
-            var (file, line) = GetCurrentSource();
+            var (file, line) = _rethrownSource ?? GetCurrentSource();
+            _rethrownSource = null;
             while (!_current.IsCatching()) {
                 PopProcState();
             }
 
             _current.CatchException(exception, file, line);
+            return true;
+        }
+
+        /// <summary>
+        /// Ends the procs above <paramref name="untilState"/> if it or one of its callers has a catch for their exception,
+        /// which then has to be thrown again
+        /// </summary>
+        private bool TryUnwindToCatchOutside(ProcState? untilState) {
+            if (untilState == null || !InspectStack().Any(x => x.IsCatching())) return false;
+
+            _rethrownSource ??= GetCurrentSource();
+            while (_current != untilState) {
+                PopProcState();
+            }
+
             return true;
         }
 

@@ -400,6 +400,7 @@ public sealed class DMProcState : ProcState {
     private DreamObjectCallee? _callee;
     private bool _firstResume = true;
     private int _pc;
+    private readonly Stack<int> _tryPosition = new();
     private readonly Stack<int> _catchPosition = new();
     private readonly Stack<int> _catchVarIndex = new();
     private readonly Stack<int> _catchStackIndex = new();
@@ -585,23 +586,44 @@ public sealed class DMProcState : ProcState {
         if (catchVarIndex != NoTryCatchVar)
             catchVarIndex += ArgumentCount; // We're given a local var index so we need to account for our arguments
 
+        DropLeftTryBlocks(); // Otherwise they'd pile up in a loop
+        _tryPosition.Push(_pc);
         _catchPosition.Push(catchPosition);
         _catchVarIndex.Push(catchVarIndex);
         _catchStackIndex.Push(_stackIndex);
     }
 
     public void EndTryBlock() {
+        DropLeftTryBlocks();
+        PopTryBlock();
+    }
+
+    private void PopTryBlock() {
+        _tryPosition.Pop();
         _catchPosition.Pop();
         _catchVarIndex.Pop();
         _catchStackIndex.Pop();
     }
 
-    public override bool IsCatching() => _catchPosition.Count > 0;
+    /// <summary>
+    /// break, continue and goto can leave a try without reaching its <see cref="DreamProcOpcode.EndTry"/>.
+    /// This ends those that the current instruction isn't in. A try's catch comes right after its body.
+    /// </summary>
+    private void DropLeftTryBlocks() {
+        while (_catchPosition.Count > 0 && (_pc <= _tryPosition.Peek() || _pc > _catchPosition.Peek()))
+            PopTryBlock();
+    }
+
+    public override bool IsCatching() {
+        DropLeftTryBlocks();
+        return _catchPosition.Count > 0;
+    }
 
     public override void CatchException(Exception exception, string file, int line) {
         if (!IsCatching())
             base.CatchException(exception, file, line);
 
+        _tryPosition.Pop();
         Jump(_catchPosition.Pop());
 
         // The exception may have come halfway through an expression. What it had pushed would otherwise stay on the stack.
@@ -654,6 +676,7 @@ public sealed class DMProcState : ProcState {
         _stackIndex = 0;
         _stack = null!;
 
+        _tryPosition.Clear();
         _catchPosition.Clear();
         _catchVarIndex.Clear();
         _catchStackIndex.Clear();
