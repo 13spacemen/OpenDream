@@ -3030,8 +3030,19 @@ internal static class DreamProcNativeRoot {
         if (dirArg.TryGetValueAsDreamObject<DreamObjectIcon>(out var icon)) {
             DreamObjectIcon clonedIcon = icon.Clone();
 
-            icon.Turn(angleArg);
+            clonedIcon.Turn(angleArg);
             return new(clonedIcon);
+        }
+
+        if (dirArg.TryGetValueAsDreamResource(out _)) {
+            if (!bundle.ResourceManager.TryLoadIcon(dirArg, out var iconFile))
+                throw new DMException($"{dirArg} is not a valid icon to turn");
+
+            // BYOND gives a file without a name, but an /icon can be used for the same things
+            var turnedIcon = bundle.ObjectTree.CreateObject<DreamObjectIcon>(bundle.ObjectTree.Icon);
+            turnedIcon.Icon.InsertStates(iconFile, DreamValue.Null, DreamValue.Null, DreamValue.Null);
+            turnedIcon.Turn(angleArg);
+            return new(turnedIcon);
         }
 
         // Handle an invalid angle, defaults to 0
