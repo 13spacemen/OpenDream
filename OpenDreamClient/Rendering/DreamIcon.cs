@@ -117,6 +117,11 @@ internal sealed class DreamIcon(RenderTargetPool renderTargetPool, IDreamInterfa
             if (Appearance == null || DMI == null)
                 return null;
 
+            // Once it's over, it's only forgotten on the next tick
+            var flickFrame = flick?.GetAnimationFrame(gameTiming) ?? -1;
+            if (flickFrame == -1)
+                flick = null;
+
             var dmi = flick?.Icon ?? DMI;
             var iconState = flick?.IconState ?? _iconState;
             if (flick == null && Appearance.IconState != _appearance?.IconState) // Animated
@@ -136,16 +141,14 @@ internal sealed class DreamIcon(RenderTargetPool renderTargetPool, IDreamInterfa
                 _textureDirty = true;
             }
 
-            var animationFrame = flick?.GetAnimationFrame(gameTiming) ?? GetAnimationFrame(iconState, direction);
-            if (animationFrame == -1) // A flick returns -1 for a finished animation
-                animationFrame = GetAnimationFrame(iconState, direction);
+            var animationFrame = flick != null ? flickFrame : GetAnimationFrame(iconState, direction);
             if (!iconMetaData.WithoutFilters) { // The cached texture has them
                 if (CachedTexture != null && !_textureDirty && flick == null) {
                     iconMetaData.DrawnLayers = _cachedLayers;
                     return CachedTexture.Texture;
                 }
 
-                _textureDirty = false;
+                _textureDirty = flick != null; // Its own icon may have a state of the same name
             }
 
             frame = dmi.GetState(iconState)?.GetFrames(direction).ElementAtOrDefault(animationFrame);

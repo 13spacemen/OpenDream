@@ -14,3 +14,10 @@
 
 /obj/screen_flick/proc/again()
 	flick("flash", src)
+
+// A button with a click animation that plays once
+/obj/screen_flick/button
+	icon_state = "still"
+
+/obj/screen_flick/button/proc/click()
+	flick("spin", src)
