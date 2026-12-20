@@ -1,6 +1,7 @@
 using System.Diagnostics;
 using System.Linq;
 using DMCompiler.DM;
+using OpenDreamRuntime.Map;
 using OpenDreamRuntime.Objects;
 using OpenDreamRuntime.Objects.Types;
 using OpenDreamRuntime.Procs.Native;
@@ -15,6 +16,7 @@ public sealed partial class ServerVerbSystem : VerbSystem {
     [Dependency] private DreamManager _dreamManager = default!;
     [Dependency] private AtomManager _atomManager = default!;
     [Dependency] private DreamObjectTree _objectTree = default!;
+    [Dependency] private IDreamMapManager _mapManager = default!;
     [Dependency] private IPlayerManager _playerManager = default!;
 
     private readonly List<VerbInfo> _verbs = new();
@@ -54,7 +56,7 @@ public sealed partial class ServerVerbSystem : VerbSystem {
         }
 
         VerbAccessibility? verbAccessibility = verb.VerbSrc switch {
-            VerbSrc.View => VerbAccessibility.View, // TODO: Ranges on the view()/range() types
+            VerbSrc.View => VerbAccessibility.View,
             VerbSrc.InView => VerbAccessibility.InView,
             VerbSrc.OView => VerbAccessibility.OView,
             VerbSrc.InOView => VerbAccessibility.InOView,
@@ -297,12 +299,10 @@ public sealed partial class ServerVerbSystem : VerbSystem {
                 if (verbInfo.Range < 0)
                     return false;
 
-                DreamList viewCollection;
-                if(verbAccessibility.IsRange()) {
-                    viewCollection = DreamProcNativeHelpers.HandleRange(connection.Mob, new(verbInfo.Range), !verbAccessibility.IsO());
-                } else { // TODO implement view
-                    viewCollection = DreamProcNativeHelpers.HandleRange(connection.Mob, new(verbInfo.Range), !verbAccessibility.IsO());
-                }
+                // view() leaves out what's behind walls, in the dark or too invisible for usr, as BYOND's does
+                var viewCollection = verbAccessibility.IsRange()
+                    ? DreamProcNativeHelpers.HandleRange(connection.Mob, new(verbInfo.Range), !verbAccessibility.IsO())
+                    : DreamProcNativeHelpers.HandleView(_objectTree, _atomManager, _mapManager, connection.Mob, new(verbInfo.Range), verbAccessibility.IsO());
 
                 var inRange = viewCollection.ContainsKey(new(srcAtom));
                 viewCollection.DecRef();

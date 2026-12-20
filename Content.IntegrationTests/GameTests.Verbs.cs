@@ -150,6 +150,53 @@ public sealed partial class GameTests {
         }
     }
 
+    /// <summary>
+    /// A "set src in oview()" verb works only on what usr sees: not from inside something, or behind what's opaque.
+    /// It was treated as orange(), so a player in a closet or a cryo cell could use the machines outside of it.
+    /// </summary>
+    [Test]
+    public async Task ViewVerbsNeedSight() {
+        await _server.WaitAssertion(() => {
+            var mapManager = _server.ResolveDependency<IDreamMapManager>();
+            var objectTree = _server.ResolveDependency<DreamObjectTree>();
+            var verbSystem = _server.ResolveDependency<IEntityManager>().System<ServerVerbSystem>();
+            var connection = _server.ResolveDependency<DreamManager>().Connections.Single(c => c.Session != null);
+            var canExecute = typeof(ServerVerbSystem).GetMethod("CanExecute", BindingFlags.Instance | BindingFlags.NonPublic)!;
+            var definition = objectTree.GetTreeEntry("/obj/view_target").ObjectDefinition;
+            var inOView = definition.GetProc("in_oview");
+            var inORange = definition.GetProc("in_orange");
+
+            bool CanUse(DreamObject src, DreamProc verb) => (bool)canExecute.Invoke(verbSystem, [connection, src, verb])!;
+
+            Assert.That(mapManager.TryGetTurfAt((2, 2), 3, out var mobTurf));
+            Assert.That(mapManager.TryGetTurfAt((3, 2), 3, out var middleTurf));
+            Assert.That(mapManager.TryGetTurfAt((4, 2), 3, out var farTurf));
+            var mob = (DreamObjectMob)CreateMovable("/mob/test", mobTurf);
+            var target = CreateMovable("/obj/view_target", farTurf);
+            connection.Mob = mob;
+
+            Assert.Multiple(() => {
+                Assert.That(CanUse(target, inOView), Is.True, "In plain sight");
+                Assert.That(CanUse(target, inORange), Is.True);
+            });
+
+            var blocker = CreateMovable("/obj/view_blocker", middleTurf);
+            Assert.Multiple(() => {
+                Assert.That(CanUse(target, inOView), Is.False, "Behind something opaque");
+                Assert.That(CanUse(target, inORange), Is.True);
+            });
+            blocker.Delete();
+
+            var holder = CreateMovable("/obj/holder", mobTurf);
+            mob.SetVariable("loc", new DreamValue(holder));
+            Assert.That(CanUse(target, inOView), Is.False, "From inside something");
+
+            mob.Delete();
+            target.Delete();
+            holder.Delete();
+        });
+    }
+
     private DreamObjectMovable CreateMovable(string type, DreamObject loc) {
         var objectTree = _server.ResolveDependency<DreamObjectTree>();
         var created = objectTree.CreateObject<DreamObjectMovable>(objectTree.GetTreeEntry(type));

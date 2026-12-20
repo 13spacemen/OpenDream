@@ -57,6 +57,14 @@ var/global/list/areas_by_type = list()
 	set src = usr.loc
 	src.name = "used"
 
+//Used by GameTests.Verbs.cs: view() leaves out what usr can't see, range() doesn't
+/obj/view_target/verb/in_oview()
+	set src in oview(2)
+/obj/view_target/verb/in_orange()
+	set src in orange(2)
+/obj/view_blocker
+	opacity = 1
+
 //Those that start with "menu" are in the right click menu
 /obj/in_menu/verb/menu_default()
 /obj/in_menu/verb/menu_in_usr()

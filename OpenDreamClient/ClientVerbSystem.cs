@@ -282,8 +282,12 @@ public sealed partial class ClientVerbSystem : VerbSystem {
 
                         if(verb.Accessibility.IsView()) {
                             // Unlike range(), view() leaves out what we can't see
-                            // TODO: Line of sight
                             if(appearance.Invisibility > seeInvisibility)
+                                continue;
+
+                            // On the map, nothing behind walls or in the dark. The server checks this too.
+                            if(srcXform.ParentUid == srcXform.GridUid && usrXform.ParentUid == srcXform.ParentUid &&
+                               _overlayManager.GetOverlay<DreamViewOverlay>().SeesTileOf(srcUid, usrUid.Value) == false)
                                 continue;
                         }
 

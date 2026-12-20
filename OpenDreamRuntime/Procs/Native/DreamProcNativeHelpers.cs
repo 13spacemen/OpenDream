@@ -356,11 +356,19 @@ internal static partial class DreamProcNativeHelpers {
     /// </summary>
     /// <param name="excludeCenter">oview(): leave out the center (and everything on it, if it's a turf)</param>
     public static DreamList HandleView(NativeProc.Bundle bundle, DreamObject? usr, bool excludeCenter) {
-        DreamList view = bundle.ObjectTree.CreateList();
-
         (DreamObjectAtom? center, ViewRange range) = ResolveViewArguments(bundle.DreamManager, usr as DreamObjectAtom, bundle.Arguments);
         if (center is null)
-            return view;
+            return bundle.ObjectTree.CreateList();
+
+        return HandleView(bundle.ObjectTree, bundle.AtomManager, bundle.MapManager, center, range, excludeCenter);
+    }
+
+    /// <summary>
+    /// view() or oview() of a center, as a verb's "set src in view()" also sees it
+    /// </summary>
+    public static DreamList HandleView(DreamObjectTree objectTree, AtomManager atomManager, IDreamMapManager mapManager,
+        DreamObjectAtom center, ViewRange range, bool excludeCenter) {
+        DreamList view = objectTree.CreateList();
 
         var mob = center as DreamObjectMob;
         var sight = mob?.Sight ?? 0;
@@ -369,7 +377,6 @@ internal static partial class DreamProcNativeHelpers {
 
         // Only a mob's view leaves out atoms too invisible for it
         var seeInvisible = mob?.SeeInvisible ?? int.MaxValue;
-        var atomManager = bundle.AtomManager;
 
         // A movable sees what's inside it, lit or not. A turf's contents are seen only if the turf is.
         if (!excludeCenter && center is DreamObjectMovable) {
@@ -411,7 +418,6 @@ internal static partial class DreamProcNativeHelpers {
             return view;
 
         var eyePos = atomManager.GetAtomPosition(center);
-        var mapManager = bundle.MapManager;
         var tiles = CollectViewData(atomManager, mapManager, eyePos, range);
 
         ViewAlgorithm.CalculateVisibility(tiles, seeInDark: mob?.SeeInDark ?? 0,
@@ -440,7 +446,7 @@ internal static partial class DreamProcNativeHelpers {
         foreach (var tile in MakeViewSpiral(tiles, includeCenterTile)) {
             if (tile == null || !(seesEverything || tile.IsVisible))
                 continue;
-            if (!bundle.MapManager.TryGetCellAt((eyePos.X + tile.DeltaX, eyePos.Y + tile.DeltaY), eyePos.Z, out var cell))
+            if (!mapManager.TryGetCellAt((eyePos.X + tile.DeltaX, eyePos.Y + tile.DeltaY), eyePos.Z, out var cell))
                 continue;
 
             if (CanSeeInvisibility(atomManager, cell.Turf, seeInvisible))

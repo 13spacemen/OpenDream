@@ -46,6 +46,22 @@ internal partial class DreamViewOverlay {
     }
 
     /// <summary>
+    /// Whether the turf a movable is on is in the view of this mob, as view() works it out: not behind walls or in the dark.
+    /// Null if the last frame wasn't seen from this mob, so it can't be told.
+    /// </summary>
+    public bool? SeesTileOf(EntityUid movable, EntityUid mob) {
+        if (_lastView is not { } view || view.Mob != mob)
+            return null;
+        if ((view.Sight & SightFlags.Blind) != 0)
+            return false;
+        if (SightSeesEverywhere(movable, view.Mob, view.Sight))
+            return true;
+
+        var tile = _mapSystem.WorldToTile(view.GridUid, view.Grid, _transformSystem.GetWorldPosition(movable));
+        return IsTileDrawn(tile - view.EyeTile);
+    }
+
+    /// <summary>
     /// Whether a point is hidden by the shadow mask, see DreamViewOverlay.Shadows.cs
     /// </summary>
     private bool IsInShadow(View view, Vector2 point) {
