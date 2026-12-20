@@ -11,6 +11,12 @@ internal sealed class DreamPlane(IRenderTexture mainRenderTarget) : IDisposable 
 
     public readonly List<RendererMetaData> Sprites = new();
 
+    /// <summary>
+    /// Whether some of this plane's sprites change the colors of the planes below. They only do without a plane master: what
+    /// has one is drawn together first, as in BYOND.
+    /// </summary>
+    public bool BlendsWithScene => Master == null && Enabled && Sprites.Exists(IsBlendedWithScene);
+
     private IRenderTexture? _temporaryRenderTarget;
 
     public void Clear() {
@@ -77,36 +83,79 @@ internal sealed class DreamPlane(IRenderTexture mainRenderTarget) : IDisposable 
     }
 
     /// <summary>
+    /// Draws a plane that <see cref="BlendsWithScene"/> onto the planes below it, in order. The sprites in between those that
+    /// blend are drawn together first, like those of other planes.
+    /// </summary>
+    /// <param name="scene">The current render target, with the planes below</param>
+    public void DrawOntoScene(DreamViewOverlay overlay, DrawingHandleWorld handle, Box2 worldAABB, IRenderTexture scene, bool skipShadowMasked) {
+        foreach (var (sprites, blend) in SplitByBlending()) {
+            if (blend) {
+                DrawSprites(overlay, handle, worldAABB, scene.Size, skipShadowMasked, sprites);
+            } else {
+                handle.RenderInRenderTarget(mainRenderTarget, () =>
+                    DrawSprites(overlay, handle, worldAABB, mainRenderTarget.Size, skipShadowMasked, sprites), new Color());
+                DreamViewOverlay.DrawPlaneTexture(handle, mainRenderTarget.Texture, scene.Size);
+            }
+        }
+    }
+
+    /// <summary>
+    /// The sprites in order, as runs of those that blend with the planes below and of those that don't
+    /// </summary>
+    public IEnumerable<(Range Sprites, bool Blend)> SplitByBlending() {
+        for (var start = 0; start < Sprites.Count;) {
+            var blend = IsBlendedWithScene(Sprites[start]);
+            var end = start + 1;
+            while (end < Sprites.Count && IsBlendedWithScene(Sprites[end]) == blend)
+                end++;
+
+            yield return (start..end, blend);
+            start = end;
+        }
+    }
+
+    private static bool IsBlendedWithScene(RendererMetaData sprite) {
+        return sprite.BlendMode is BlendMode.Add or BlendMode.Subtract or BlendMode.Multiply;
+    }
+
+    /// <summary>
     /// Clears a render target, then draws all the plane's icons onto it
     /// </summary>
     private void DrawSprites(DreamViewOverlay overlay, DrawingHandleWorld handle, Box2 worldAABB, IRenderTexture target, bool skipShadowMasked) {
         handle.RenderInRenderTarget(target, () => {
-            if (!Enabled) // Inside the RenderInRenderTarget() to ensure it gets cleared
-                return;
+            if (Enabled) // Inside the RenderInRenderTarget() to ensure it gets cleared
+                DrawSprites(overlay, handle, worldAABB, target.Size, skipShadowMasked, Range.All);
+        }, new Color());
+    }
 
-            // The render target may have more pixels than the view (see DreamViewOverlay.ViewScale)
-            var size = overlay.BeginPlaneDraw(target.Size);
-            overlay.BeginGround3D(handle, size, this);
+    /// <summary>
+    /// Draws some of the plane's icons onto the current render target
+    /// </summary>
+    private void DrawSprites(DreamViewOverlay overlay, DrawingHandleWorld handle, Box2 worldAABB, Vector2i targetSize, bool skipShadowMasked, Range sprites) {
+        // The render target may have more pixels than the view (see DreamViewOverlay.ViewScale)
+        var size = overlay.BeginPlaneDraw(targetSize);
+        overlay.BeginGround3D(handle, size, this);
 
-            foreach (var sprite in Sprites) {
-                if (skipShadowMasked && sprite.ShadowMasked)
-                    continue;
+        var (start, count) = sprites.GetOffsetAndLength(Sprites.Count);
+        for (var i = start; i < start + count; i++) {
+            var sprite = Sprites[i];
+            if (skipShadowMasked && sprite.ShadowMasked)
+                continue;
 
-                overlay.DrawFogBehind(handle, size, sprite);
+            overlay.DrawFogBehind(handle, size, sprite);
 
-                var positionOffset = -worldAABB.BottomLeft;
+            var positionOffset = -worldAABB.BottomLeft;
 
-                if (sprite.HasRenderSource && overlay.RenderSourceLookup.TryGetValue(sprite.RenderSource!, out var renderSourceTexture)) {
-                    sprite.TextureOverride = renderSourceTexture.Texture;
-                    sprite.OverrideLayers = overlay.RenderSourceLayers.GetValueOrDefault(sprite.RenderSource!);
-                }
-
-                overlay.DrawIcon(handle, size, sprite, positionOffset, project3D: true);
+            if (sprite.HasRenderSource && overlay.RenderSourceLookup.TryGetValue(sprite.RenderSource!, out var renderSourceTexture)) {
+                sprite.TextureOverride = renderSourceTexture.Texture;
+                sprite.OverrideLayers = overlay.RenderSourceLayers.GetValueOrDefault(sprite.RenderSource!);
             }
 
-            overlay.EndGround3D(handle, size);
-            overlay.EndPlaneDraw(handle);
-        }, new Color());
+            overlay.DrawIcon(handle, size, sprite, positionOffset, project3D: true);
+        }
+
+        overlay.EndGround3D(handle, size);
+        overlay.EndPlaneDraw(handle);
     }
 
     /// <summary>
