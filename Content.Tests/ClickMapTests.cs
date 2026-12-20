@@ -5,6 +5,7 @@ using NUnit.Framework;
 using OpenDreamClient.Rendering;
 using OpenDreamShared.Dream;
 using Robust.Client.Graphics;
+using Robust.Shared.GameObjects;
 using Robust.Shared.Maths;
 using SixLabors.ImageSharp.PixelFormats;
 
@@ -38,6 +39,18 @@ public sealed class ClickMapTests {
         Assert.That(Find(5, 1), Is.SameAs(front));
         Assert.That(Find(6, 1), Is.Null);
         Assert.That(Find(1, 4), Is.Null);
+    }
+
+    [Test]
+    public void FindsWhatIsBehindAnAtom() {
+        var atom = new EntityUid(5);
+        var back = AddSprite(Vector2.Zero, null);
+        AddQuad(Vector2.Zero, null, _map.AddSprite(new RendererMetaData { ClickUid = atom }));
+        AddQuad(Vector2.Zero, null, _map.AddSprite(new RendererMetaData { ClickUid = atom })); // Such as its overlay
+
+        Assert.That(Find(1, 1)?.ClickUid, Is.EqualTo(atom));
+        Assert.That(_map.Find(Vector2i.One, false, _masks, atom), Is.SameAs(back));
+        Assert.That(_map.Find(Vector2i.One, false, _masks, new EntityUid(6))?.ClickUid, Is.EqualTo(atom));
     }
 
     [Test]

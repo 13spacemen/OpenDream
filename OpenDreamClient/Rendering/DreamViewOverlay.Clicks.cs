@@ -54,7 +54,8 @@ internal sealed partial class DreamViewOverlay {
     /// The sprite that clicks at a point of the view go to, as the last frame drew it
     /// </summary>
     /// <param name="viewPosition">In icon pixels, down from the view's top-left</param>
-    public RendererMetaData? FindSpriteAt(Vector2 viewPosition) {
+    /// <param name="ignored">Finds what's behind this</param>
+    public RendererMetaData? FindSpriteAt(Vector2 viewPosition, EntityUid? ignored = null) {
         if (_clickableView is not { } view)
             return null;
 
@@ -63,7 +64,7 @@ internal sealed partial class DreamViewOverlay {
 
         // OpenGL ES can't read textures back
         _textureMasks.CanReadBack = !_configurationManager.GetCVar(CVars.DisplayCompat);
-        return _clickMap.Find((viewPosition * ViewScale).Floored(), _shadowMaskActive && IsInShadow(viewPosition.Floored(), view.Size), _textureMasks);
+        return _clickMap.Find((viewPosition * ViewScale).Floored(), _shadowMaskActive && IsInShadow(viewPosition.Floored(), view.Size), _textureMasks, ignored);
     }
 
     private void FillClickMap(Vector2i size, Box2 worldAABB) {

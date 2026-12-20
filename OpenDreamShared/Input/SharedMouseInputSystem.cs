@@ -30,11 +30,20 @@ public class SharedMouseInputSystem : EntitySystem {
     /// </summary>
     /// <param name="atom">What's under it, if anything</param>
     /// <param name="controlId">The map control it's over, as in "mapwindow.map". Null if it left the control.</param>
+    /// <param name="behind">What's behind the atom there, for when the server has hidden or deleted the atom by now</param>
     [Serializable, NetSerializable]
-    public struct MouseOver(ClientObjectReference? atom, string? controlId, ClickParams clickParams) {
+    public struct MouseOver(ClientObjectReference? atom, string? controlId, ClickParams clickParams, AtomBehind? behind = null) {
         public ClientObjectReference? Atom { get; } = atom;
         public string? ControlId { get; } = controlId;
         public ClickParams Params { get; } = clickParams;
+        public AtomBehind? Behind { get; } = behind;
+    }
+
+    [Serializable, NetSerializable]
+    public struct AtomBehind(ClientObjectReference atom, int iconX, int iconY) {
+        public ClientObjectReference Atom { get; } = atom;
+        public int IconX { get; } = iconX;
+        public int IconY { get; } = iconY;
     }
 
     /// <summary>
@@ -50,8 +59,13 @@ public class SharedMouseInputSystem : EntitySystem {
     /// <summary>
     /// A mouse button was pressed and let go of on an atom
     /// </summary>
+    /// <param name="moved">
+    /// Whether the mouse was moved in between. It's a drag if the atom had let the mouse through by then, which the client
+    /// may not know yet.
+    /// </param>
     [Serializable, NetSerializable]
-    public sealed class AtomClickedEvent(ClientObjectReference clickedAtom, ClickParams clickParams, MouseOver release) : EntityEventArgs, IAtomMouseEvent {
+    public sealed class AtomClickedEvent(ClientObjectReference clickedAtom, ClickParams clickParams, MouseOver release, bool moved) : EntityEventArgs, IAtomMouseEvent {
+        public bool Moved { get; } = moved;
         public ClientObjectReference ClickedAtom { get; } = clickedAtom;
         public ClickParams Params { get; } = clickParams;
         public MouseOver Release { get; } = release;

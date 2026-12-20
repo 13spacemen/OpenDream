@@ -35,9 +35,6 @@ public sealed class ScreenLocation {
     public int PixelOffsetX, PixelOffsetY;
     public ScreenLocation? Range;
 
-    public int RepeatX => Range?.X - X + 1 ?? 1;
-    public int RepeatY => Range?.Y - Y + 1 ?? 1;
-
     private static ISawmill Sawmill => Logger.GetSawmill("opendream.screen_loc_parser");
 
     private static string[] _keywords = [
@@ -93,6 +90,33 @@ public sealed class ScreenLocation {
         };
 
         return viewOffset + new Vector2(x, y);
+    }
+
+    /// <summary>
+    /// How many times the object is shown, to the right and up from <see cref="GetViewPosition"/>: "1,1 to 5,3" is 5x3.
+    /// Either end of the range may be relative to the view's center or edges.
+    /// </summary>
+    public Vector2i GetRepeat(ViewRange view) {
+        return Range == null ? Vector2i.One : Range.GetViewTile(view) - GetViewTile(view) + Vector2i.One;
+    }
+
+    /// <summary>
+    /// The tile of the view this is on, 0-based from the bottom-left
+    /// </summary>
+    private Vector2i GetViewTile(ViewRange view) {
+        // LEFT, RIGHT, TOP and BOTTOM aren't for ranges in BYOND. They're taken for the map's edges.
+        var x = HorizontalAnchor switch {
+            HorizontalAnchor.Center => view.CenterX,
+            HorizontalAnchor.East or HorizontalAnchor.Right => view.Width - 1,
+            _ => 0
+        };
+        var y = VerticalAnchor switch {
+            VerticalAnchor.Center => view.CenterY,
+            VerticalAnchor.North or VerticalAnchor.Top => view.Height - 1,
+            _ => 0
+        };
+
+        return new Vector2i(X + x, Y + y);
     }
 
     public override string ToString() {

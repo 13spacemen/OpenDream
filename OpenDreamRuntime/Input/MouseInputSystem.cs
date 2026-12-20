@@ -4,6 +4,7 @@ using OpenDreamRuntime.Objects;
 using OpenDreamRuntime.Objects.Types;
 using OpenDreamShared.Dream;
 using OpenDreamShared.Input;
+using OpenDreamShared.Rendering;
 using Robust.Shared.Timing;
 
 namespace OpenDreamRuntime.Input;
@@ -62,35 +63,73 @@ internal sealed partial class MouseInputSystem : SharedMouseInputSystem {
 
     private void OnAtomClicked(AtomClickedEvent e, EntitySessionEventArgs sessionEvent) {
         var connection = _dreamManager.GetConnectionBySession(sessionEvent.SenderSession);
-        HandleMouseUp(connection, e.Release);
+        var release = GetOverNow(connection, e.Release);
+        HandleMouseUp(connection, release);
 
         var clicked = _dreamManager.GetFromClientReference(connection, e.ClickedAtom);
         if (clicked is not DreamObjectAtom atom)
             return;
+
+        // The MouseDown() may have made the atom let the mouse through. The mouse wasn't over it anymore then.
+        if (e.Moved && !CatchesMouse(connection, e.ClickedAtom)) {
+            if (e.Release.ControlId != null)
+                HandleDrag(connection, "MouseDrop", atom, e.Release.ControlId, release);
+            return;
+        }
 
         HandleAtomClick(e, atom, sessionEvent);
     }
 
     private void OnAtomDragged(AtomDraggedEvent e, EntitySessionEventArgs sessionEvent) {
         var connection = _dreamManager.GetConnectionBySession(sessionEvent.SenderSession);
+        var mouseOver = GetOverNow(connection, e.Over);
         if (e.Dropped)
-            HandleMouseUp(connection, e.Over);
+            HandleMouseUp(connection, mouseOver);
 
         if (_dreamManager.GetFromClientReference(connection, e.SrcAtom) is not DreamObjectAtom src)
             return;
         if (!e.Dropped && !_atomManager.GetEnabledMouseEvents(src).HasFlag(AtomMouseEvents.Drag))
             return;
 
-        var over = GetAtom(connection, e.Over);
+        HandleDrag(connection, e.Dropped ? "MouseDrop" : "MouseDrag", src, e.SrcControlId, mouseOver);
+    }
 
-        connection.Client?.SpawnProc(e.Dropped ? "MouseDrop" : "MouseDrag", usr: connection.Mob,
+    private void HandleDrag(DreamConnection connection, string procName, DreamObjectAtom src, string srcControlId, MouseOver mouseOver) {
+        var over = GetAtom(connection, mouseOver);
+
+        connection.Client?.SpawnProc(procName, usr: connection.Mob,
             new DreamValue(src),
             new DreamValue(over),
             GetLocation(src), // TODO: Location can be a skin element
             GetLocation(over),
-            new DreamValue(e.SrcControlId),
-            GetControl(e.Over),
-            new DreamValue(ConstructClickParams(e.Over))).Dispose();
+            new DreamValue(srcControlId),
+            GetControl(mouseOver),
+            new DreamValue(ConstructClickParams(mouseOver))).Dispose();
+    }
+
+    /// <summary>
+    /// What the mouse is over by now. The client may not know yet that the atom under it was hidden or deleted, such as by
+    /// the MouseDown() that its drag began with. The mouse is over what's behind it then.
+    /// </summary>
+    private MouseOver GetOverNow(DreamConnection connection, MouseOver over) {
+        if (over.Behind is not { } behind || over.Atom is not { } atom || CatchesMouse(connection, atom))
+            return over;
+
+        var seen = over.Params;
+        var clickParams = new ClickParams(seen.ScreenLoc, seen.Right, seen.Middle, seen.Shift, seen.Ctrl, seen.Alt, behind.IconX, behind.IconY);
+        return new MouseOver(behind.Atom, over.ControlId, clickParams);
+    }
+
+    /// <summary>
+    /// Whether an atom can be under a client's mouse
+    /// </summary>
+    private bool CatchesMouse(DreamConnection connection, ClientObjectReference reference) {
+        if (_dreamManager.GetFromClientReference(connection, reference) is not DreamObjectAtom atom ||
+            !_atomManager.TryGetAppearance(atom, out var appearance))
+            return false;
+
+        var seeInvisibility = TryComp(connection.Mob?.Entity, out DreamMobSightComponent? sight) ? sight.SeeInvisibility : sbyte.MaxValue;
+        return appearance.MouseOpacity != MouseOpacity.Transparent && appearance.Invisibility <= seeInvisibility;
     }
 
     private DreamObjectAtom? GetAtom(DreamConnection connection, MouseOver over) {

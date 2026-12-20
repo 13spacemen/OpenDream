@@ -123,15 +123,11 @@ internal sealed class DreamPlane(IRenderTexture mainRenderTarget) : IDisposable 
             if (sprite.MouseOpacity == MouseOpacity.Transparent || sprite.ClickTarget is null or { MouseOpacity: MouseOpacity.Transparent })
                 continue;
 
-            var texture = sprite.DrawnTexture;
-            if (texture == null)
+            if (sprite.ClickSize is not { } textureSize)
                 continue;
 
             // For mouse_opacity = 2, discard transparency but keep the size.
-            var textureSize = texture.Size;
-            if (sprite.MouseOpacity == MouseOpacity.Opaque) {
-                texture = Texture.White;
-            }
+            var texture = sprite.MouseOpacity == MouseOpacity.Opaque ? Texture.White : sprite.DrawnTexture!;
 
             var posOffset = -worldAABB.BottomLeft + sprite.RenderPosOffset;
 

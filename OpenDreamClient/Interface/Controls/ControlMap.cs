@@ -168,7 +168,7 @@ public sealed partial class ControlMap(ControlDescriptor controlDescriptor, Cont
             return;
 
         var underMouse = _mouseInput.GetAtomUnderMouse(Viewport, e.RelativePixelPosition, e.GlobalPixelPosition);
-        _mouseInput.HandleMouseDrag(Viewport, e, underMouse?.Atom, underMouse?.IconPosition ?? Vector2i.Zero, FullId);
+        _mouseInput.HandleMouseDrag(Viewport, e, underMouse, FullId);
         UpdateAtomUnderMouse(underMouse?.Atom, e.RelativePixelPosition, underMouse?.IconPosition ?? Vector2i.Zero);
     }
 

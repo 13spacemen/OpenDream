@@ -82,7 +82,8 @@ internal sealed class ClickMap {
     /// <param name="pixel">The pixel</param>
     /// <param name="inShadow">Whether it's in shadow</param>
     /// <param name="masks">Know what can be seen through</param>
-    public RendererMetaData? Find(Vector2i pixel, bool inShadow, TextureMasks masks) {
+    /// <param name="ignored">Looks behind what gives its clicks to this</param>
+    public RendererMetaData? Find(Vector2i pixel, bool inShadow, TextureMasks masks, EntityUid? ignored = null) {
         var point = pixel + new Vector2(0.5f); // What's at its middle shows
 
         for (var i = _quads.Count - 1; i >= 0; i--) {
@@ -96,6 +97,8 @@ internal sealed class ClickMap {
                 continue;
 
             var sprite = quad.Sprite == -1 ? null : _sprites[quad.Sprite];
+            if (ignored != null && sprite?.ClickTarget?.ClickUid == ignored)
+                continue;
             if (quad.Texture != null) {
                 var layers = sprite?.DrawnTexture == quad.Texture ? sprite.DrawnLayers : null;
                 if (!masks.IsVisible(quad.Texture, layers, uv))
