@@ -7,7 +7,7 @@ namespace OpenDreamClient.Rendering.View3D;
 /// Draws doors (<see cref="View3DBox.Door"/>): their whole sprite on the two sides people go through, so they don't look like
 /// more doors from the other sides and the top
 /// </summary>
-internal sealed class DoorDrawer(QuadBatch batch, View3DCamera camera, View3DRules rules, View3DTiles tiles, BoxSides sides) {
+internal sealed class DoorDrawer(QuadBatch batch, View3DCamera camera, ClientView3DRulesManager rules, View3DTiles tiles, BoxSides sides) {
     /// <summary>
     /// The column of a door's sprite that's carried across the sides people don't go through, in pixels from its left
     /// </summary>
@@ -135,7 +135,7 @@ internal sealed class DoorDrawer(QuadBatch batch, View3DCamera camera, View3DRul
 
         for (var i = 0; i < 4; i++) {
             var offset = quad.Corners[i] - sprite.View3D.AtomBase;
-            batch.World[i] = new Vector3(front.Left + front.Right * offset.X, offset.Y * rules.WallHeight);
+            batch.World[i] = new Vector3(front.Left + front.Right * offset.X, offset.Y * rules.Current.WallHeight);
         }
 
         if (isDoor && front.Width > 1 && AtomShapes.IsOpen(sprite) && !AtomShapes.IsMovingDoor(sprite)) {
@@ -176,13 +176,13 @@ internal sealed class DoorDrawer(QuadBatch batch, View3DCamera camera, View3DRul
 
         batch.SetCorner(0, new Vector3(start, 0), bottomUV);
         batch.SetCorner(1, new Vector3(end, 0), bottomUV);
-        batch.SetCorner(2, new Vector3(end, rules.WallHeight), topUV);
-        batch.SetCorner(3, new Vector3(start, rules.WallHeight), topUV);
+        batch.SetCorner(2, new Vector3(end, rules.Current.WallHeight), topUV);
+        batch.SetCorner(3, new Vector3(start, rules.Current.WallHeight), topUV);
         batch.Queue(quad);
     }
 
     private void QueueTop(SpriteQuad quad, in Front front, int topRow) {
-        var height = rules.WallHeight;
+        var height = rules.Current.WallHeight;
         var row = MathF.Min(topRow + 0.5f, quad.Size.Y - 0.5f) / quad.Size.Y;
         var leftUV = Vector2.Lerp(quad.CornerUVs[3], quad.CornerUVs[0], row);
         var rightUV = Vector2.Lerp(quad.CornerUVs[2], quad.CornerUVs[1], row);

@@ -1,6 +1,7 @@
 using OpenDreamClient.Resources;
 using OpenDreamShared;
 using OpenDreamShared.Dream;
+using OpenDreamShared.Rendering;
 using Robust.Client.Graphics;
 using Robust.Shared.Configuration;
 using Robust.Shared.Map.Components;
@@ -73,7 +74,7 @@ internal sealed class DreamView3D {
     private readonly IGameTiming _timing;
 
     private readonly View3DSettings _settings;
-    private readonly View3DRules _rules;
+    private readonly ClientView3DRulesManager _rules;
     private readonly View3DCamera _camera = new();
     private readonly View3DTiles _tiles = new();
     private readonly OpenTurfs _openTurfs;
@@ -101,6 +102,7 @@ internal sealed class DreamView3D {
     private readonly FlapDrawer _flapDrawer;
 
     /// <param name="overlay">Draws the map</param>
+    /// <param name="rules">Has what the game says about itself</param>
     /// <param name="cvars">Keeps the settings up to date</param>
     /// <param name="configuration">Has the settings</param>
     /// <param name="resources">Loads 3D textures</param>
@@ -109,14 +111,14 @@ internal sealed class DreamView3D {
     /// <param name="textureMasks">Told which pixels of the textures made can be clicked</param>
     /// <param name="silhouette">A shader that fills a sprite's shape with a color</param>
     /// <param name="onViewChanged">The camera may see other tiles now</param>
-    public DreamView3D(IView3DOverlay overlay, ConfigurationMultiSubscriptionBuilder cvars, IConfigurationManager configuration,
-        IDreamResourceManager resources, IGameTiming timing, IClyde clyde, TextureMasks textureMasks, ShaderInstance silhouette,
-        Action onViewChanged) {
+    public DreamView3D(IView3DOverlay overlay, ClientView3DRulesManager rules, ConfigurationMultiSubscriptionBuilder cvars,
+        IConfigurationManager configuration, IDreamResourceManager resources, IGameTiming timing, IClyde clyde,
+        TextureMasks textureMasks, ShaderInstance silhouette, Action onViewChanged) {
         _overlay = overlay;
+        _rules = rules;
         _configuration = configuration;
         _timing = timing;
         _settings = new(cvars, onViewChanged);
-        _rules = new(cvars);
 
         _batch = new(overlay, _camera);
         _openTurfs = new(overlay, _rules);
@@ -421,8 +423,8 @@ internal sealed class DreamView3D {
 
         if (drawn.Box == View3DBox.Table) {
             // Up at the table's top, which shows the rows of its sprite above its front edge
-            var onTop = Vector2.Clamp(_camera.RaiseTo(_rules.TableHeight, ground) - drawn.AtomBase, Vector2.Zero, new Vector2(0.99f));
-            var front = _rules.TableFront / (float)_camera.IconSize;
+            var onTop = Vector2.Clamp(_camera.RaiseTo(_rules.Current.TableHeight, ground) - drawn.AtomBase, Vector2.Zero, new Vector2(0.99f));
+            var front = _rules.Current.TableFront / (float)_camera.IconSize;
 
             return drawn.AtomBase + onTop with { Y = front + onTop.Y * (1 - front) };
         }

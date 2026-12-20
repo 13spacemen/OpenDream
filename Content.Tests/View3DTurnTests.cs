@@ -3,6 +3,7 @@ using System.Numerics;
 using NUnit.Framework;
 using OpenDreamClient.Rendering.View3D;
 using OpenDreamShared.Dream;
+using OpenDreamShared.Rendering;
 using Robust.Shared.GameObjects;
 using Robust.Shared.Maths;
 
@@ -47,9 +48,9 @@ public sealed class View3DTurnTests {
     private static readonly HashSet<string> Verbs = [".north", ".east", ".south", ".west", "northface", "eastface", "say"];
 
     private static View3DMovement MakeMovement() {
-        var movement = new View3DMovement(Verbs.Contains);
-        movement.SetVerbs("MoveKey, Step");
-        return movement;
+        var rules = new ClientView3DRulesManager();
+        rules.Set(new View3DRules { TurnVerbs = ["MoveKey", "Step"] });
+        return new View3DMovement(rules, Verbs.Contains);
     }
 
     [TestCase(".north", 1, ".east")]

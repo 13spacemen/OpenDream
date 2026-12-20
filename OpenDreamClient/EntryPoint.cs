@@ -4,6 +4,7 @@ using OpenDreamClient.Interface;
 using OpenDreamClient.Interface.Controls;
 using OpenDreamClient.Rendering;
 using OpenDreamClient.Rendering.Particles;
+using OpenDreamClient.Rendering.View3D;
 using OpenDreamClient.Replays;
 using OpenDreamClient.Resources;
 using OpenDreamClient.States;
@@ -103,6 +104,7 @@ public sealed partial class EntryPoint : GameClient {
         uimanager.Stylesheet = DreamStylesheet.Make();
         uimanager.MainViewport.Visible = false;
 
+        IoCManager.Resolve<ClientView3DRulesManager>().Initialize();
         _dreamInterface.Initialize();
         IoCManager.Resolve<FileUploadManager>().Initialize();
         _soundEngine.Initialize();

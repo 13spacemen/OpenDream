@@ -56,6 +56,7 @@ internal sealed partial class DreamViewOverlay : Overlay {
     [Dependency] private IConfigurationManager _configurationManager = default!;
     [Dependency] private IDreamResourceManager _dreamResources = default!;
     [Dependency] private IGameTiming _gameTiming = default!;
+    [Dependency] private ClientView3DRulesManager _view3DRules = default!;
 
     private readonly ConfigurationMultiSubscriptionBuilder _cvars;
 
@@ -190,7 +191,7 @@ internal sealed partial class DreamViewOverlay : Overlay {
         InitPlaneColors();
         InitShadows();
         InitLights();
-        View3D = new(this, _cvars, _configurationManager, _dreamResources, _gameTiming, _clyde, _textureMasks,
+        View3D = new(this, _view3DRules, _cvars, _configurationManager, _dreamResources, _gameTiming, _clyde, _textureMasks,
             _protoManager.Index<ShaderPrototype>(OdShaderId.Silhouette).InstanceUnique(), () => DirtyTileVisibility());
 
         _mapTextTextures = new(new MapTextRenderer(_resourceCache, _configurationManager), _renderTargetPool, _protoManager);

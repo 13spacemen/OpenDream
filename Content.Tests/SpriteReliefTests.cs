@@ -8,7 +8,7 @@ using SixLabors.ImageSharp.PixelFormats;
 namespace Content.Tests;
 
 /// <summary>
-/// The shapes that <see cref="SpriteRelief"/> gives pipes and cables, for the 3D view (opendream.view3d_pipes)
+/// The shapes that <see cref="SpriteRelief"/> gives pipes and cables, for the 3D view
 /// </summary>
 [TestFixture]
 public sealed class SpriteReliefTests {

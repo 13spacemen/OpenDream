@@ -7,7 +7,7 @@ namespace OpenDreamClient.Rendering.View3D;
 /// Draws tables (<see cref="View3DBox.Table"/>): the rows of a table's sprite above its front edge on its top, and the front
 /// edge on each side the camera sees that isn't up against a wall or another table
 /// </summary>
-internal sealed class TableDrawer(QuadBatch batch, View3DCamera camera, View3DRules rules, View3DTiles tiles) {
+internal sealed class TableDrawer(QuadBatch batch, View3DCamera camera, ClientView3DRulesManager rules, View3DTiles tiles) {
     /// <summary>
     /// The part of a texture that shows the front of a table
     /// </summary>
@@ -44,7 +44,7 @@ internal sealed class TableDrawer(QuadBatch batch, View3DCamera camera, View3DRu
         if (camera.Position.Y > y1 && !IsCovered(footprint.Top >= 1, new Vector2i(0, 1))) // North
             QueueSide(quad, new Vector2(x1, y1), new Vector2(x0, y1), JoinedFront(new Vector2i(-1, 0)) ?? front.Mirrored);
 
-        if (camera.Position.Z > rules.TableHeight)
+        if (camera.Position.Z > rules.Current.TableHeight)
             QueueTop(quad);
 
         return;
@@ -79,7 +79,7 @@ internal sealed class TableDrawer(QuadBatch batch, View3DCamera camera, View3DRu
 
     private Front FrontIn(Texture source, Box2 uv, float iconHeight, Box2 footprint) {
         return new Front(source, uv.Left + uv.Width * footprint.Left, uv.Left + uv.Width * footprint.Right, uv.Bottom,
-            uv.Bottom + uv.Height * Math.Clamp(rules.TableFront / iconHeight, 0f, 1f));
+            uv.Bottom + uv.Height * Math.Clamp(rules.Current.TableFront / iconHeight, 0f, 1f));
     }
 
     /// <summary>
@@ -91,7 +91,7 @@ internal sealed class TableDrawer(QuadBatch batch, View3DCamera camera, View3DRu
             return null;
 
         var size = dmi.IconSize;
-        var rows = Math.Clamp(size.Y - rules.TableFront, 1, size.Y);
+        var rows = Math.Clamp(size.Y - rules.Current.TableFront, 1, size.Y);
         if (dmi.GetFilledPixels(side.IconState, side.Direction, new UIBox2i(0, 0, size.X, rows)) is not { } top)
             return null;
 
@@ -126,15 +126,15 @@ internal sealed class TableDrawer(QuadBatch batch, View3DCamera camera, View3DRu
     private void QueueSide(SpriteQuad quad, Vector2 left, Vector2 right, Front front) {
         batch.SetCorner(0, new Vector3(left, 0), new Vector2(front.Left, front.Bottom));
         batch.SetCorner(1, new Vector3(right, 0), new Vector2(front.Right, front.Bottom));
-        batch.SetCorner(2, new Vector3(right, rules.TableHeight), new Vector2(front.Right, front.Top));
-        batch.SetCorner(3, new Vector3(left, rules.TableHeight), new Vector2(front.Left, front.Top));
+        batch.SetCorner(2, new Vector3(right, rules.Current.TableHeight), new Vector2(front.Right, front.Top));
+        batch.SetCorner(3, new Vector3(left, rules.Current.TableHeight), new Vector2(front.Left, front.Top));
         batch.Queue(front.Source, quad.Shader, quad.Color);
     }
 
     private void QueueTop(SpriteQuad quad) {
         var corner = quad.Sprite.View3D.AtomBase;
-        var height = rules.TableHeight;
-        var edge = quad.UV.Bottom + quad.UV.Height * Math.Clamp(rules.TableFront / quad.Size.Y, 0f, 1f);
+        var height = rules.Current.TableHeight;
+        var edge = quad.UV.Bottom + quad.UV.Height * Math.Clamp(rules.Current.TableFront / quad.Size.Y, 0f, 1f);
 
         batch.SetCorner(0, new Vector3(corner.X, corner.Y, height), new Vector2(quad.UV.Left, edge));
         batch.SetCorner(1, new Vector3(corner.X + 1, corner.Y, height), new Vector2(quad.UV.Right, edge));

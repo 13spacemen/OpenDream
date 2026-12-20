@@ -2,6 +2,7 @@
 using OpenDreamRuntime.Objects;
 using OpenDreamRuntime.Procs;
 using OpenDreamRuntime.Procs.DebugAdapter;
+using OpenDreamRuntime.Rendering;
 using OpenDreamRuntime.Replays;
 using OpenDreamRuntime.Resources;
 
@@ -19,6 +20,7 @@ public static class ServerContentIoC {
         IoCManager.Register<IDreamDebugManager, DreamDebugManager>();
         IoCManager.Register<ServerInfoManager>();
         IoCManager.Register<DreamReplayRecorder>();
+        IoCManager.Register<ServerView3DRulesManager>();
 
 #if DEBUG
         IoCManager.Register<LocalHostConGroup>();

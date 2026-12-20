@@ -7,7 +7,7 @@ namespace OpenDreamClient.Rendering.View3D;
 /// <summary>
 /// Draws the fog (<see cref="Fog"/>)
 /// </summary>
-internal sealed class FogDrawer(IView3DOverlay overlay, QuadBatch batch, View3DRules rules, View3DTiles tiles, Fog fog, IClyde clyde,
+internal sealed class FogDrawer(IView3DOverlay overlay, QuadBatch batch, ClientView3DRulesManager rules, View3DTiles tiles, Fog fog, IClyde clyde,
     IGameTiming timing) {
     /// <summary>
     /// How bright fog is at each distance into it, from next to what the player sees. As it shows on the screen.
@@ -141,7 +141,7 @@ internal sealed class FogDrawer(IView3DOverlay overlay, QuadBatch batch, View3DR
     /// Draws a patch of fog as high as a wall, where it doesn't come down to something seen
     /// </summary>
     public void Draw(Fog.Patch patch, PlanePass pass) {
-        Draw(patch, rules.WallHeight, pass);
+        Draw(patch, rules.Current.WallHeight, pass);
     }
 
     private void Draw(Fog.Patch patch, float height, PlanePass pass) {

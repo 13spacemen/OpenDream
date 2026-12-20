@@ -4,7 +4,7 @@ namespace OpenDreamClient.Rendering.View3D;
 /// Draws what stands across the middle of its tile (<see cref="View3DKind.Grating"/>): grilles, and curtains without 3D
 /// textures. Also the lighting on curtains.
 /// </summary>
-internal sealed class GratingDrawer(QuadBatch batch, View3DCamera camera, View3DRules rules, View3DTiles tiles) {
+internal sealed class GratingDrawer(QuadBatch batch, View3DCamera camera, ClientView3DRulesManager rules, View3DTiles tiles) {
     /// <summary>
     /// How high curtains are, as their sprite is, and how thick their lighting takes them to be, in tiles
     /// </summary>
@@ -18,8 +18,8 @@ internal sealed class GratingDrawer(QuadBatch batch, View3DCamera camera, View3D
     public void Draw(SpriteQuad quad) {
         var sprite = quad.Sprite;
         var source = quad.Source;
-        var height = rules.WallHeight;
-        if (sprite.View3D.Atom is { } atom && rules.Curtains.Matches(atom)) {
+        var height = rules.Current.WallHeight;
+        if (sprite.View3D.Atom is { } atom && rules.Current.Curtains.Match(atom)) {
             height = CurtainHeight;
             QueueStanding(!tiles.CurtainRunsNorthSouth(sprite.View3D.AtomTile), 0f, 1f);
             return;

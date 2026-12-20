@@ -7,7 +7,7 @@ namespace OpenDreamClient.Rendering.View3D;
 /// <summary>
 /// Draws the flaps of counters (<see cref="View3DBox.Flap"/>)
 /// </summary>
-internal sealed class FlapDrawer(QuadBatch batch, View3DCamera camera, View3DRules rules) {
+internal sealed class FlapDrawer(QuadBatch batch, View3DCamera camera, ClientView3DRulesManager rules) {
     /// <summary>
     /// How thick a flap is, and how high it stands when it's open, in tiles
     /// </summary>
@@ -36,8 +36,8 @@ internal sealed class FlapDrawer(QuadBatch batch, View3DCamera camera, View3DRul
         var open = AtomShapes.IsOpen(sprite);
         var footprint = sprite.View3D.Footprint.Translated(sprite.View3D.AtomBase);
         var drawn = frame.Drawn;
-        var top = open ? rules.TableHeight + Length : rules.TableHeight;
-        var bottom = open ? rules.TableHeight - Thickness : top - Thickness;
+        var top = open ? rules.Current.TableHeight + Length : rules.Current.TableHeight;
+        var bottom = open ? rules.Current.TableHeight - Thickness : top - Thickness;
 
         // Standing up, its wide sides show what's its top when it's closed
         var closed = open ? FindFrame(dmi, iconState.Replace("open", "closed"), icon.Direction) : null;

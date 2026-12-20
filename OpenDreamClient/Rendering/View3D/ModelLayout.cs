@@ -6,7 +6,7 @@ namespace OpenDreamClient.Rendering.View3D;
 /// Works out where the boxes of a model go, which way it faces, and what stands in or on it. <see cref="ModelDrawer"/> draws
 /// them.
 /// </summary>
-internal sealed class ModelLayout(IView3DOverlay overlay, View3DRules rules, View3DTiles tiles, ModelIcons icons) {
+internal sealed class ModelLayout(IView3DOverlay overlay, ClientView3DRulesManager rules, View3DTiles tiles, ModelIcons icons) {
     private readonly ModelFacings _facings = new(tiles);
 
     /// <summary>
@@ -73,7 +73,7 @@ internal sealed class ModelLayout(IView3DOverlay overlay, View3DRules rules, Vie
     /// <param name="isFixed">Its 3D textures say not to turn it</param>
     private int FindFacing(RendererMetaData atom, bool isFixed) {
         var icon = atom.MainIcon!;
-        if (rules.Curtains.Matches(atom))
+        if (rules.Current.Curtains.Match(atom))
             return tiles.CurtainRunsNorthSouth(atom.View3D.AtomTile) ? 1 : 0;
 
         // An icon state drawn in one direction doesn't say which way it faces

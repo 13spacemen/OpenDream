@@ -1,3 +1,5 @@
+using OpenDreamShared.Rendering;
+
 namespace OpenDreamClient.Rendering.View3D;
 
 /// <summary>
@@ -34,7 +36,7 @@ internal enum View3DKind : byte {
     Grating,
 
     /// <summary>
-    /// A thin sheet along the edge of its tile that its dir is towards: a fence, a railing (opendream.view3d_fences)
+    /// A thin sheet along the edge of its tile that its dir is towards: a fence, a railing (<see cref="View3DRules.Fences"/>)
     /// </summary>
     Fence,
 
@@ -69,13 +71,13 @@ internal enum View3DBox : byte {
 
     /// <summary>
     /// Its whole sprite on the two sides people go through, and the edges of its sprite carried across the top and the
-    /// other two sides, which would look like more doors otherwise (opendream.view3d_doors)
+    /// other two sides, which would look like more doors otherwise (<see cref="View3DRules.Doors"/>)
     /// </summary>
     Door,
 
     /// <summary>
     /// A low box, with the top of its sprite on top and the sprite's front edge on its sides. Things stand on it
-    /// (opendream.view3d_tables).
+    /// (<see cref="View3DRules.Tables"/>).
     /// </summary>
     Table,
 

@@ -3,7 +3,7 @@ namespace OpenDreamClient.Rendering.View3D;
 /// <summary>
 /// Places the text that floats over atoms, such as what they say
 /// </summary>
-internal sealed class FloatingTexts(IView3DOverlay overlay, View3DCamera camera, View3DRules rules) {
+internal sealed class FloatingTexts(IView3DOverlay overlay, View3DCamera camera, ClientView3DRulesManager rules) {
     private static readonly Comparison<RendererMetaData> NearestFirst = (a, b) => {
         var byDepth = a.View3D.Depth.CompareTo(b.View3D.Depth);
         return byDepth != 0 ? byDepth : a.Position.X.CompareTo(b.Position.X);
@@ -101,9 +101,9 @@ internal sealed class FloatingTexts(IView3DOverlay overlay, View3DCamera camera,
 
                 return top / camera.IconSize;
             case View3DKind.Block:
-                return atom.View3D.Box is View3DBox.Table or View3DBox.Flap ? rules.TableHeight : rules.WallHeight;
+                return atom.View3D.Box is View3DBox.Table or View3DBox.Flap ? rules.Current.TableHeight : rules.Current.WallHeight;
             case View3DKind.Panel or View3DKind.Grating:
-                return rules.WallHeight;
+                return rules.Current.WallHeight;
             case View3DKind.Fence:
                 return 1;
             case View3DKind.Upright or View3DKind.Mounted:

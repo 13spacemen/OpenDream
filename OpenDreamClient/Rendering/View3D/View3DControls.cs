@@ -38,7 +38,8 @@ public static class View3DControls {
                 return $"3D camera {(follow ? "follows the way you face" : "stays put")}";
             case "reload":
                 IoCManager.Resolve<IDreamResourceManager>().ReloadIcon3Ds();
-                return "Asking the server for the 3D textures again";
+                IoCManager.Resolve<ClientView3DRulesManager>().Reload();
+                return "Asking the server for the 3D textures and the game's rules again";
             default:
                 return $"Usage: {Usage}";
         }

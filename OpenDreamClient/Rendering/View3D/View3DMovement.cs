@@ -8,8 +8,9 @@ namespace OpenDreamClient.Rendering.View3D;
 /// With the 3D view's camera turned, a key moves the player the way it points on screen: up moves the way the camera looks.
 /// This turns a movement command to the dir that is on the map.
 /// </summary>
+/// <param name="rules">Has the verbs whose first argument is a dir to turn</param>
 /// <param name="hasVerb">Whether the player has a verb with a name, as it's typed in a command</param>
-internal sealed class View3DMovement(Func<string, bool> hasVerb) {
+internal sealed class View3DMovement(ClientView3DRulesManager rules, Func<string, bool> hasVerb) {
     private static readonly (string Name, AtomDirection Direction)[] DirectionNames = [
         // Longest first, so "northeast" isn't taken for "north"
         ("northeast", AtomDirection.Northeast), ("northwest", AtomDirection.Northwest),
@@ -18,21 +19,10 @@ internal sealed class View3DMovement(Func<string, bool> hasVerb) {
         ("east", AtomDirection.East), ("west", AtomDirection.West)
     ];
 
-    private readonly HashSet<string> _verbs = new(StringComparer.OrdinalIgnoreCase);
-
     // Each held key's turned dir, by verb and the dir it was given, and each repeating command's turned command. Released as
     // they were pressed, even if the camera has turned since.
     private readonly Dictionary<(string Verb, int Dir), int> _heldDirs = new();
     private readonly Dictionary<string, string> _repeatingCommands = new();
-
-    /// <summary>
-    /// Sets the verbs whose first argument is a dir to turn (opendream.view3d_turn_verbs)
-    /// </summary>
-    /// <param name="names">Their names, separated by commas</param>
-    public void SetVerbs(string names) {
-        _verbs.Clear();
-        _verbs.UnionWith(names.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries));
-    }
 
     /// <summary>
     /// Turns a command, if it moves the player
@@ -45,7 +35,7 @@ internal sealed class View3DMovement(Func<string, bool> hasVerb) {
         if (parts.Length == 0)
             return command;
 
-        if (parts.Length >= 2 && _verbs.Contains(parts[0]) &&
+        if (parts.Length >= 2 && rules.Current.TurnVerbs.Contains(parts[0], StringComparer.OrdinalIgnoreCase) &&
             int.TryParse(parts[1], NumberStyles.Integer, CultureInfo.InvariantCulture, out var dir)) {
             var turnedDir = TurnArgument(parts, dir, heading);
             if (turnedDir == dir)

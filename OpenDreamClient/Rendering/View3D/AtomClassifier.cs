@@ -1,5 +1,6 @@
 using OpenDreamClient.Resources.ResourceTypes;
 using OpenDreamShared.Dream;
+using OpenDreamShared.Rendering;
 
 namespace OpenDreamClient.Rendering.View3D;
 
@@ -8,7 +9,7 @@ namespace OpenDreamClient.Rendering.View3D;
 /// <see cref="View3DTiles"/>. Turfs come first, so movables can go by them. <see cref="SpritePlacer"/> does what needs every
 /// atom to be known.
 /// </summary>
-internal sealed class AtomClassifier(IView3DOverlay overlay, View3DRules rules, View3DTiles tiles,
+internal sealed class AtomClassifier(IView3DOverlay overlay, ClientView3DRulesManager rules, View3DTiles tiles,
     View3DSight sight, ModelIcons icons, ModelLayout models, CardShadows shadows) {
     /// <summary>
     /// What's known about the atom being classified
@@ -80,14 +81,14 @@ internal sealed class AtomClassifier(IView3DOverlay overlay, View3DRules rules, 
             IsTurf = isTurf,
             IsOpaque = opaque,
             IsMovingDoor = AtomShapes.IsMovingDoor(sprite),
-            IsWindowHigh = sprite.Plane == rules.UprightPlane && sprite.Layer >= rules.WindowLayer,
-            IsWall = isTurf && (opaque || rules.ClearWalls.Matches(sprite)),
-            IsCurtain = !isTurf && rules.Curtains.Matches(sprite)
+            IsWindowHigh = sprite.Plane == rules.Current.UprightPlane && sprite.Layer >= rules.Current.WindowLayer,
+            IsWall = isTurf && (opaque || rules.Current.ClearWalls.Match(sprite)),
+            IsCurtain = !isTurf && rules.Current.Curtains.Match(sprite)
         };
 
         ChooseKind(ref atom);
         NoteOpacity(atom);
-        atom.IsTable = atom.Kind == View3DKind.Upright && rules.Tables.Matches(sprite);
+        atom.IsTable = atom.Kind == View3DKind.Upright && rules.Current.Tables.Match(sprite);
 
         if (IsOutOfSight(atom)) {
             sprites.RemoveRange(firstSprite, sprites.Count - firstSprite);
@@ -130,18 +131,18 @@ internal sealed class AtomClassifier(IView3DOverlay overlay, View3DRules rules, 
             atom.Kind = View3DKind.Light;
         } else if (atom.IsCurtain) {
             atom.Kind = View3DKind.Grating; // Even if it's opaque
-        } else if (!atom.IsTurf && rules.Fences.Matches(sprite)) {
+        } else if (!atom.IsTurf && rules.Current.Fences.Match(sprite)) {
             atom.Kind = View3DKind.Fence;
         } else if (IsBox(atom)) {
             if (atom.IsTurf || !AtomShapes.FindEdgePanel(sprite, overlay.IconSize, atom.IsOpaque, out atom.Panel, out atom.Glass))
                 atom.Kind = View3DKind.Block;
             else // Only an open door's track is left, which lies on the floor
                 atom.Kind = AtomShapes.IsOpen(sprite) ? View3DKind.Flat : View3DKind.Panel;
-        } else if (rules.Gratings.Matches(sprite)) {
+        } else if (rules.Current.Gratings.Match(sprite)) {
             atom.Kind = View3DKind.Grating;
         } else if (atom.IsTurf) {
             atom.Kind = View3DKind.Flat;
-        } else if (LiesFlat(sprite.Plane, sprite.Layer) || rules.Flat.Matches(sprite)) {
+        } else if (LiesFlat(sprite.Plane, sprite.Layer) || rules.Current.Flat.Match(sprite)) {
             atom.IsOnWall = IsOnWall(atom);
             atom.Kind = atom.IsOnWall ? View3DKind.Block : View3DKind.Flat;
         } else {
@@ -158,7 +159,7 @@ internal sealed class AtomClassifier(IView3DOverlay overlay, View3DRules rules, 
             return true;
         if (atom is { IsTurf: false, IsOpaque: true } && IsOpaqueBox(sprite))
             return true;
-        if ((!atom.IsMovingDoor && !rules.Boxes.Matches(sprite)) || rules.Cards.Matches(sprite))
+        if ((!atom.IsMovingDoor && !rules.Current.Boxes.Match(sprite)) || rules.Current.Cards.Match(sprite))
             return false;
 
         // What's on a wall's tile, or moved off its own, hangs on the wall next to it
@@ -170,10 +171,10 @@ internal sealed class AtomClassifier(IView3DOverlay overlay, View3DRules rules, 
     /// its tile both ways (smoke), nor picked by <see cref="View3DRules.Cards"/>
     /// </summary>
     private bool IsOpaqueBox(RendererMetaData atom) {
-        if (rules.Boxes.Matches(atom) || rules.Doors.Matches(atom))
+        if (rules.Current.Boxes.Match(atom) || rules.Current.Doors.Match(atom))
             return true;
 
-        return atom.Plane <= rules.UprightPlane && !AtomShapes.IsBig(atom, overlay.IconSize) && !rules.Cards.Matches(atom);
+        return atom.Plane <= rules.Current.UprightPlane && !AtomShapes.IsBig(atom, overlay.IconSize) && !rules.Current.Cards.Match(atom);
     }
 
     /// <summary>
@@ -183,7 +184,7 @@ internal sealed class AtomClassifier(IView3DOverlay overlay, View3DRules rules, 
         if (plane == 0)
             return layer < 3; // Below OBJ_LAYER
 
-        return plane < rules.UprightPlane || (plane == rules.UprightPlane && layer < rules.UprightLayer);
+        return plane < rules.Current.UprightPlane || (plane == rules.Current.UprightPlane && layer < rules.Current.UprightLayer);
     }
 
     /// <summary>
@@ -204,9 +205,9 @@ internal sealed class AtomClassifier(IView3DOverlay overlay, View3DRules rules, 
     /// <param name="atom">The atom</param>
     /// <param name="boxy">It's a valve or pump, rather than a pipe</param>
     private bool StandsOutOfGround(in Atom atom, out bool boxy) {
-        boxy = rules.Fittings.Matches(atom.Sprite);
+        boxy = rules.Current.Fittings.Match(atom.Sprite);
 
-        return (boxy || rules.Pipes.Matches(atom.Sprite)) && !ReliefShapes.IsCovered(tiles, atom.Sprite, atom.Tile);
+        return (boxy || rules.Current.Pipes.Match(atom.Sprite)) && !ReliefShapes.IsCovered(tiles, atom.Sprite, atom.Tile);
     }
 
     private void NoteOpacity(in Atom atom) {
@@ -253,14 +254,14 @@ internal sealed class AtomClassifier(IView3DOverlay overlay, View3DRules rules, 
             atom.Kind = View3DKind.Block;
             if (sprite.MainIcon?.IconState?.Contains("door", StringComparison.Ordinal) == true) {
                 atom.Box = View3DBox.Flap;
-                atom.Footprint = AtomShapes.FlapFootprint(sprite, rules.TableFront);
+                atom.Footprint = AtomShapes.FlapFootprint(sprite, rules.Current.TableFront);
             } else {
                 atom.Box = View3DBox.Table;
-                atom.Footprint = AtomShapes.TableFootprint(sprite, rules.TableFront);
+                atom.Footprint = AtomShapes.TableFootprint(sprite, rules.Current.TableFront);
             }
         } else if (atom.Kind != View3DKind.Block) {
             atom.Box = View3DBox.Wall;
-        } else if (atom.IsMovingDoor || rules.Doors.Matches(sprite)) {
+        } else if (atom.IsMovingDoor || rules.Current.Doors.Match(sprite)) {
             atom.Box = View3DBox.Door;
         } else if (atom.IsOnWall && tiles.HalfWalls.TryGetValue(atom.Tile, out atom.HalfCorner)) {
             atom.Box = View3DBox.Half;
