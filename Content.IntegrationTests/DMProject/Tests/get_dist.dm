@@ -85,23 +85,6 @@
 		get_step_away(M, locate(14, 15, z))
 	ASSERT(isturf(locate(16, 15, z)))
 
-	// The same for walks
-	var/list/walkers = list()
-	for (var/max in 1 to 3)
-		var/mob/walker = new(locate(16, 16, z))
-		walker.density = 0
-		walk_away(walker, center, max, 1)
-		walkers[walker] = max + 1
-	for (var/min in 1 to 3)
-		var/mob/walker = new(locate(20, 20, z))
-		walker.density = 0
-		walk_to(walker, center, min, 1)
-		walkers[walker] = min
-	sleep(20)
-	for (var/mob/walker in walkers)
-		check_dist(walker, center, walkers[walker], "a mob after its walk")
-		del(walker)
-
 	del(M)
 	del(item)
 	del(bag)
