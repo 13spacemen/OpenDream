@@ -78,12 +78,21 @@ public sealed class RejoinTests {
     [Test]
     public void StopsWaitingInTheEnd() {
         var gone = new ServerReturn(Seconds(100), Seconds(30));
+        gone.Report(true);
         gone.Report(false);
         gone.Report(false);
         Assert.That(gone.IsOver(Seconds(99) + ServerReturn.TimeLimit), Is.False);
         Assert.That(gone.IsOver(Seconds(100) + ServerReturn.TimeLimit), Is.True);
+    }
 
+    [Test]
+    public void WaitsLessForAServerThatNeverAnswered([Values] bool reports) {
         var unknown = new ServerReturn(Seconds(100), Seconds(30));
+        if (reports) { // Or else the browser doesn't work
+            unknown.Report(false);
+            unknown.Report(false);
+        }
+
         Assert.That(unknown.IsOver(Seconds(99) + ServerReturn.BlindWait), Is.False);
         Assert.That(unknown.IsOver(Seconds(100) + ServerReturn.BlindWait), Is.True);
     }

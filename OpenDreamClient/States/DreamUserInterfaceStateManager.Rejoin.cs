@@ -198,10 +198,16 @@ public sealed partial class DreamUserInterfaceStateManager {
     }
 
     private void StopRejoin() {
-        _rejoin?.Probe?.Stop();
+        var probe = _rejoin?.Probe;
         _rejoin = null;
         _rejoinOverlay?.Orphan();
         _rejoinOverlay = null;
+
+        try {
+            probe?.Stop();
+        } catch (Exception e) { // Leaving matters more
+            Logger.GetSawmill("opendream").Error($"Failed to close the browser that asks the server's status: {e}");
+        }
     }
 
     /// <summary>

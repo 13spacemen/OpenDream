@@ -349,7 +349,7 @@ public sealed partial class GameTests {
 
     private async Task SetUpVerbArguments() {
         await _server.WaitPost(() => {
-            var connection = _server.ResolveDependency<DreamManager>().Connections.Single();
+            var connection = _server.ResolveDependency<DreamManager>().Connections.Single(c => c.Session != null);
             Assert.That(_server.ResolveDependency<IDreamMapManager>().TryGetTurfAt((3, 3), 3, out var turf));
             Assert.That(_server.ResolveDependency<IDreamMapManager>().TryGetTurfAt((1, 1), 1, out var farTurf));
 

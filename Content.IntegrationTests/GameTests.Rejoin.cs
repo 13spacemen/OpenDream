@@ -64,7 +64,7 @@ public sealed partial class GameTests {
         		is-visible = false
         """;
 
-    private sealed record RejoinClient(ClientIntegrationInstance Client, ServerIntegrationInstance Server, List<string> Redials) {
+    private sealed record RejoinClient(GameTests Tests, ClientIntegrationInstance Client, List<string> Redials) {
         public DreamUserInterfaceStateManager States => Client.ResolveDependency<DreamUserInterfaceStateManager>();
         public State CurrentState => Client.ResolveDependency<IStateManager>().CurrentState;
 
@@ -76,7 +76,15 @@ public sealed partial class GameTests {
 
         public async Task Disconnect() {
             await Client.WaitPost(() => Client.ResolveDependency<IBaseClient>().DisconnectFromServer("Test"));
-            await RunTicksSync(Client, Server, 10); // The other tests expect the server to have only their own client
+            await RunTicksWithServer(10);
+        }
+
+        /// <summary>The other tests' client has to keep up with the server, or it gets what they send too late</summary>
+        public async Task RunTicksWithServer(int ticks) {
+            for (var i = 0; i < ticks; i++) {
+                await RunTicksSync(Tests._client, Tests._server, 1);
+                await Client.WaitRunTicks(1);
+            }
         }
 
         public Task Probe(params bool[] answers) => Client.WaitPost(() => {
@@ -108,13 +116,14 @@ public sealed partial class GameTests {
 
         client.SetConnectTarget(_server);
         await client.WaitPost(() => client.ResolveDependency<IClientNetManager>().ClientConnect(null!, 0, "Rejoiner"));
-        await RunTicksSync(client, _server, 20);
+        var rejoiner = new RejoinClient(this, client, redials);
+        await rejoiner.RunTicksWithServer(20);
         Assert.That(client.ResolveDependency<IBaseClient>().RunLevel, Is.EqualTo(ClientRunLevel.InGame));
 
         await client.WaitPost(() =>
             client.ResolveDependency<IDreamInterfaceManager>().LoadInterfaceFromSource(CreditsInterface));
         await client.WaitRunTicks(5);
-        return new RejoinClient(client, _server, redials);
+        return rejoiner;
     }
 
     /// <summary>

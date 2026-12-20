@@ -16,16 +16,19 @@ internal sealed class ServerReturn(TimeSpan startedAt, TimeSpan timeToGoAway) {
     /// <summary>How long to wait for a server that doesn't come back</summary>
     internal static readonly TimeSpan TimeLimit = TimeSpan.FromMinutes(3);
 
-    /// <summary>How long to wait if there's no telling whether the server answers, as when the browser doesn't work</summary>
+    /// <summary>
+    /// How long to wait if the server has never answered. It may be down, but the browser may also not work, or not be
+    /// allowed to ask a server on the player's own network.
+    /// </summary>
     internal static readonly TimeSpan BlindWait = TimeSpan.FromMinutes(1);
 
-    private bool _reported;
+    private bool _everAnswered;
     private int _missedInARow;
     private bool _wentAway;
     private bool _isBack;
 
     public void Report(bool answered) {
-        _reported = true;
+        _everAnswered |= answered;
         _missedInARow = answered ? 0 : _missedInARow + 1;
         _wentAway |= _missedInARow >= 2; // One can get lost
         _isBack = answered && _wentAway;
@@ -36,7 +39,7 @@ internal sealed class ServerReturn(TimeSpan startedAt, TimeSpan timeToGoAway) {
         var waited = now - startedAt;
         if (_isBack || waited >= TimeLimit)
             return true;
-        if (!_reported)
+        if (!_everAnswered)
             return waited >= BlindWait;
 
         return !_wentAway && _missedInARow == 0 && waited >= timeToGoAway;
@@ -88,7 +91,7 @@ internal sealed class ServerProbe {
         return "<!DOCTYPE html><script>" +
                "function report(result) { fetch('/' + result).catch(function () {}); setTimeout(ask, 1000); }" +
                "function ask() {" +
-                   $"fetch('{HttpUtility.JavaScriptStringEncode(statusUrl)}', {{ mode: 'no-cors', cache: 'no-store'," +
+                   $"fetch('{HttpUtility.JavaScriptStringEncode(statusUrl)}', {{ mode: 'cors', cache: 'no-store'," +
                        "credentials: 'omit', referrerPolicy: 'no-referrer', signal: AbortSignal.timeout(4000) })" +
                    ".then(function () { report('answered'); }, function () { report('missed'); });" +
                "}" +

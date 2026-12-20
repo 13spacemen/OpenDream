@@ -100,7 +100,7 @@ public sealed partial class GameTests {
             carried = CreateMovable("/obj/in_menu", mob);
             onFloor = CreateMovable("/obj/in_menu", turf);
 
-            var connection = _server.ResolveDependency<DreamManager>().Connections.Single();
+            var connection = _server.ResolveDependency<DreamManager>().Connections.Single(c => c.Session != null);
             connection.Mob = (DreamObjectMob)mob;
             connection.Eye = mob;
         });
