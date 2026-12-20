@@ -335,8 +335,11 @@ public sealed partial class DreamConnection {
     }
 
     public void HandleMsgTopic(MsgTopic pTopic) {
+        // Links send their query with its '?', but in BYOND href is what comes after it
+        var href = pTopic.Query.StartsWith('?') ? pTopic.Query[1..] : pTopic.Query;
+
         // href_list is params2list(href), which does the decoding. Decoded before that, a value with an encoded ';' or '&' was cut there.
-        var hrefList = DreamProcNativeRoot.Params2List(_objectTree, pTopic.Query);
+        var hrefList = DreamProcNativeRoot.Params2List(_objectTree, href);
         using var srcRefValue = hrefList.GetElement(new DreamValue("src"));
         var src = DreamValue.Null;
 
@@ -344,7 +347,7 @@ public sealed partial class DreamConnection {
             src = _refManager.LocateRef(srcRef);
         }
 
-        Client?.SpawnProc("Topic", usr: Mob, new(pTopic.Query), new(hrefList), src).Dispose();
+        Client?.SpawnProc("Topic", usr: Mob, new(href), new(hrefList), src).Dispose();
         src.Dispose();
         hrefList.DecRef();
     }

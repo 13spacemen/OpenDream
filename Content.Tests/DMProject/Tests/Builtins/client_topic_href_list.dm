@@ -16,7 +16,7 @@ var/global/list/last_href_list
 	CheckHrefList(params2list(TEST_HREF))
 
 /proc/CheckTopic()
-	ASSERT(last_href)
+	ASSERT(last_href == TEST_HREF) // Without the link's '?'
 	CheckHrefList(last_href_list)
 	ASSERT(last_href_list ~= params2list(last_href))
 	return TRUE
