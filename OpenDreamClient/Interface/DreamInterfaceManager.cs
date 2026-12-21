@@ -22,6 +22,7 @@ using Robust.Client.Input;
 using Robust.Client.ResourceManagement;
 using Robust.Client.UserInterface;
 using Robust.Client.UserInterface.Controls;
+using Robust.Client.WebView;
 using Robust.Shared.Configuration;
 using Robust.Shared.Input.Binding;
 using Robust.Shared.ContentPack;
@@ -155,6 +156,33 @@ internal sealed partial class DreamInterfaceManager : IDreamInterfaceManager {
         });
     }
 
+    private bool _numpadEnterIsReturn;
+
+    /// <summary>
+    /// Gives a browser the numpad's Enter as the main Enter key, as BYOND's browser does. RT has no browser key code
+    /// for the numpad's Enter, so pages got a key they couldn't name, and it renamed nothing in a tgui window.
+    /// </summary>
+    private void NumpadEnterToBrowser(KeyEventArgs args, KeyEventType type) {
+        if (args.Key != Keyboard.Key.NumpadEnter)
+            return;
+
+        if (type == KeyEventType.Up) {
+            if (!_numpadEnterIsReturn)
+                return;
+
+            _numpadEnterIsReturn = false;
+            _inputManager.KeyUp(new KeyEventArgs(Keyboard.Key.Return, false, args.Alt, args.Control, args.Shift, args.System, args.ScanCode));
+            return;
+        }
+
+        if (_uiManager.KeyboardFocused is not WebViewControl)
+            return;
+
+        args.Handle();
+        _numpadEnterIsReturn = true;
+        _inputManager.KeyDown(new KeyEventArgs(Keyboard.Key.Return, type == KeyEventType.Repeat, args.Alt, args.Control, args.Shift, args.System, args.ScanCode));
+    }
+
     /// <summary>
     /// Turns the 3D view on or off, if the player isn't typing
     /// </summary>
@@ -199,6 +227,7 @@ internal sealed partial class DreamInterfaceManager : IDreamInterfaceManager {
             InputCmdHandler.FromDelegate(_ => TurnView3D(1), handle: false));
         _inputManager.SetInputCommand(OpenDreamKeyFunctions.View3DTurnCounterClockwise,
             InputCmdHandler.FromDelegate(_ => TurnView3D(-1), handle: false));
+        _inputManager.FirstChanceOnKeyEvent += NumpadEnterToBrowser;
 
         Cursors = new(_clyde);
 
