@@ -37,6 +37,8 @@ public class DreamObject {
     /// </summary>
     public virtual bool ShouldGarbageCollect => true;
 
+    private bool _runningDel; // See DeleteFromDM()
+
     // Shortcuts to IoC dependencies & entity systems
     protected DreamManager DreamManager => ObjectDefinition.DreamManager;
     protected DreamRefManager DreamRefManager => ObjectDefinition.DreamRefManager;
@@ -164,6 +166,36 @@ public class DreamObject {
         }
 
         HandleDeletion();
+    }
+
+    /// <summary>
+    /// What DM's del() does. In BYOND it's the built-in Del() that deletes the object, so one that overrides it
+    /// without ever calling ..() has its Del() run, and stays.
+    /// </summary>
+    public void DeleteFromDM() {
+        if (Deleting || Deleted || _runningDel)
+            return;
+
+        if (this is DreamObjectClient or DreamObjectWorld || !TryGetProc("Del", out var delProc) || CallsBuiltIn(delProc)) {
+            Delete();
+            return;
+        }
+
+        _runningDel = true;
+        try {
+            DreamThread.Run(delProc, this, null).Dispose();
+        } finally {
+            _runningDel = false;
+        }
+
+        static bool CallsBuiltIn(DreamProc proc) {
+            for (var current = proc; current.SuperProc != null; current = current.SuperProc) {
+                if (current is DMProc { CallsSuper: false })
+                    return false;
+            }
+
+            return true;
+        }
     }
 
     public bool IsSubtypeOf(TreeEntry ancestor) {

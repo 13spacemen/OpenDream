@@ -38,6 +38,12 @@ public sealed class DMProc : DreamProc {
     public readonly DreamObjectTree ObjectTree;
     public readonly ServerVerbSystem? VerbSystem;
 
+    /// <summary>Whether there's a ..() anywhere in it</summary>
+    public bool CallsSuper => _callsSuper ??= new ProcDecoder(ObjectTree.Strings, Bytecode).Disassemble()
+        .Any(line => Enumerable.Range(0, line.Instruction.Length)
+            .Any(i => line.Instruction[i] is DMReference { RefType: DMReference.Type.SuperProc }));
+
+    private bool? _callsSuper;
     private readonly int _maxStackSize;
 
     public DMProc(int id, TreeEntry owningType, ProcDefinitionJson json, string? name, DreamManager dreamManager, DreamRefManager refManager, AtomManager atomManager, IDreamMapManager dreamMapManager, IDreamDebugManager dreamDebugManager, DreamResourceManager dreamResourceManager, DreamObjectTree objectTree, ProcScheduler procScheduler, ServerVerbSystem? verbSystem)

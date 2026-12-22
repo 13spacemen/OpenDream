@@ -14,6 +14,12 @@ namespace OpenDreamClient.Interface.Controls.UI;
 /// </summary>
 internal sealed partial class StatIcon : Control {
     private const int IconSize = 32;
+    private const int TextGap = 3; // Between the icon and the name
+
+    /// <summary>
+    /// BYOND leaves 1 pixel below an icon where <see cref="StatPanelGrid"/> leaves 4 below text
+    /// </summary>
+    private const int LayoutHeight = IconSize - 3;
 
     [Dependency] private IEntityManager _entityManager = default!;
     [Dependency] private IEntitySystemManager _entitySystemManager = default!;
@@ -34,6 +40,7 @@ internal sealed partial class StatIcon : Control {
     public StatIcon() {
         IoCManager.InjectDependencies(this);
         Visible = false;
+        VerticalAlignment = VAlignment.Top;
     }
 
     /// <param name="appearanceId">The ID of the atom's appearance, or 0 to show nothing</param>
@@ -75,7 +82,7 @@ internal sealed partial class StatIcon : Control {
     }
 
     protected override Vector2 MeasureOverride(Vector2 availableSize) {
-        return _frames.Count == 0 ? Vector2.Zero : new Vector2(IconSize); // No gap before the name without an icon
+        return _frames.Count == 0 ? Vector2.Zero : new Vector2(IconSize + TextGap, LayoutHeight); // No gap before the name without an icon
     }
 
     protected override void Draw(DrawingHandleScreen handle) {
@@ -85,8 +92,8 @@ internal sealed partial class StatIcon : Control {
 
         foreach (var (frame, _) in _frames) {
             // From the bottom left corner, like icons of different sizes on a turf
-            var size = frame.Size * (PixelHeight / largest);
-            handle.DrawTextureRect(frame, UIBox2.FromDimensions(new Vector2(0, PixelHeight - size.Y), size));
+            var size = frame.Size * (IconSize * UIScale / largest);
+            handle.DrawTextureRect(frame, UIBox2.FromDimensions(new Vector2(0, IconSize * UIScale - size.Y), size));
         }
     }
 

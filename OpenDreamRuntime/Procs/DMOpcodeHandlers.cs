@@ -485,10 +485,19 @@ namespace OpenDreamRuntime.Procs {
                 }
 
                 switch (formatType) {
+                    case FormatSuffix.Proper or FormatSuffix.Improper: // For when it's used as a name
+                    case FormatSuffix.NoNewline: // For when it's output
+                        formattedString.Append(c); // Stays in the string
+                        continue;
                     //Interp values
                     case FormatSuffix.StringifyWithArticle:{
                         // TODO: use postPrefix for \th interpolation
-                        formattedString.Append(interps[nextInterpIndex].Stringify(state));
+                        // A \proper or \improper in the value's own text isn't part of this one
+                        if (interps[nextInterpIndex].TryGetValueAsString(out var interpText))
+                            formattedString.Append(StringFormatDecoder.RemoveFormatting(interpText));
+                        else
+                            formattedString.Append(interps[nextInterpIndex].Stringify(state));
+
                         prevInterpIndex = nextInterpIndex;
                         nextInterpIndex++;
                         continue;
@@ -2790,9 +2799,9 @@ namespace OpenDreamRuntime.Procs {
             using var dreamObjectStack = state.Pop();
 
             if (dreamObjectStack.TryGetValueAsDreamObject<DreamObject>(out var dreamObject)) {
-                dreamObject.Delete();
+                dreamObject.DeleteFromDM();
 
-                if (dreamObject == state.Instance) // We just deleted our src, end the proc TODO: Is the entire thread cancelled?
+                if (dreamObject == state.Instance && dreamObject.Deleted) // We just deleted our src, end the proc TODO: Is the entire thread cancelled?
                     return ProcStatus.Returned;
             }
 

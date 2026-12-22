@@ -1,4 +1,5 @@
-﻿using OpenDreamShared.Dream;
+﻿using System.Linq;
+using OpenDreamShared.Dream;
 using Robust.Client.UserInterface;
 using Robust.Client.UserInterface.Controls;
 
@@ -6,14 +7,9 @@ namespace OpenDreamClient.Interface.Prompts;
 
 /// <summary>
 /// What's in a prompt's window. The window itself is a <see cref="PromptHostWindow"/>.
+/// The sizes and positions of everything in it were measured with BYOND 516.1689.
 /// </summary>
 public abstract class PromptWindow : Control {
-    /// <summary>
-    /// How wide the message can be before it goes on to the next line.
-    /// That's as wide as it is in BYOND's text prompt, about 57 characters.
-    /// </summary>
-    private const float MaxMessageWidth = 280;
-
     /// <summary>
     /// How high the message can be before it scrolls, so that the buttons below it stay on the screen
     /// </summary>
@@ -33,27 +29,33 @@ public abstract class PromptWindow : Control {
     protected readonly Control InputControl;
     protected string DefaultButton;
 
-    private readonly BoxContainer _buttonPanel;
+    private protected readonly PromptLabel MessageLabel;
+
+    private readonly PromptButtonRow _buttonPanel;
     private bool _promptFinished;
 
     private readonly Action<DreamValueType, object?>? _closeAction;
 
-    protected PromptWindow(string? title, string? message, Action<DreamValueType, object?>? onClose) {
+    /// <param name="messageWidth">How wide the message can be before it goes on to the next line</param>
+    /// <param name="messageMargin">The space around the message</param>
+    /// <param name="buttonsMargin">The space above and below the buttons</param>
+    protected PromptWindow(string? title, string? message, Action<DreamValueType, object?>? onClose, float messageWidth,
+        Thickness messageMargin, Thickness buttonsMargin) {
         _closeAction = onClose;
 
         Title = !string.IsNullOrEmpty(title) ? title : "OpenDream";
 
-        var messageLabel = new PromptLabel(message, MaxMessageWidth);
-        messageLabel.Margin = new Thickness(5);
+        MessageLabel = new PromptLabel(message, messageWidth) {
+            Margin = messageMargin
+        };
 
         var messageScroll = new MessageScrollContainer();
-        messageScroll.AddChild(messageLabel);
+        messageScroll.AddChild(MessageLabel);
 
-        _buttonPanel = new BoxContainer();
-        _buttonPanel.Margin = new Thickness(5);
-        _buttonPanel.Orientation = BoxContainer.LayoutOrientation.Horizontal;
-        _buttonPanel.HorizontalAlignment = HAlignment.Center;
-        _buttonPanel.VerticalAlignment = VAlignment.Bottom;
+        _buttonPanel = new PromptButtonRow(this) {
+            Margin = buttonsMargin,
+            VerticalAlignment = VAlignment.Bottom
+        };
 
         InputControl = new Control {
             VerticalExpand = true,
@@ -62,24 +64,29 @@ public abstract class PromptWindow : Control {
 
         var dockPanel = new ButtonsFirstContainer();
         dockPanel.Orientation = BoxContainer.LayoutOrientation.Vertical;
-        dockPanel.Margin = new Thickness(5);
         dockPanel.Children.Add(messageScroll);
         dockPanel.Children.Add(InputControl);
         dockPanel.Children.Add(_buttonPanel);
 
-        MinWidth = 300;
-        MinHeight = 150;
-
         AddChild(dockPanel);
     }
 
+    /// <summary>
+    /// How much further to the right the buttons are than they would be with the same space everywhere
+    /// </summary>
+    protected virtual float GetButtonOffset(int count) => 16;
+
+    /// <summary>
+    /// The least space there is around and between the buttons
+    /// </summary>
+    protected virtual float GetMinButtonSpace(int count) => 0;
+
     protected void CreateButton(string text, bool isDefault) {
         Button button = new Button() {
-            Margin = new Thickness(15, 0),
             MinSize = new Vector2(75, 23),
             Children = {
-                new PromptLabel(text, MaxMessageWidth) {
-                    Margin = new Thickness(5, 2),
+                new PromptLabel(text, 280) {
+                    Margin = new Thickness(3, 0, 3, 2),
                     HorizontalAlignment = HAlignment.Center,
                     VerticalAlignment = VAlignment.Center
                 }
@@ -150,6 +157,37 @@ public abstract class PromptWindow : Control {
             }
 
             return size;
+        }
+    }
+
+    /// <summary>
+    /// The buttons, spread over the width of the window
+    /// </summary>
+    private sealed class PromptButtonRow(PromptWindow prompt) : Container {
+        protected override Vector2 MeasureOverride(Vector2 availableSize) {
+            var size = new Vector2(prompt.GetMinButtonSpace(ChildCount), 0);
+
+            foreach (var button in Children) {
+                button.Measure(availableSize);
+                size = new Vector2(size.X + button.DesiredSize.X, Math.Max(size.Y, button.DesiredSize.Y));
+            }
+
+            return size;
+        }
+
+        protected override Vector2 ArrangeOverride(Vector2 finalSize) {
+            var space = finalSize.X - Children.Sum(button => button.DesiredSize.X);
+            var gap = (space + prompt.GetButtonOffset(ChildCount)) / (ChildCount + 1);
+            if (gap * ChildCount > space) // They'd go over the edge
+                gap = Math.Max(0, space / (ChildCount + 1));
+
+            var x = gap;
+            foreach (var button in Children) {
+                button.Arrange(UIBox2.FromDimensions(new Vector2(MathF.Floor(x), 0), button.DesiredSize));
+                x += button.DesiredSize.X + gap;
+            }
+
+            return finalSize;
         }
     }
 

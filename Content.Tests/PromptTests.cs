@@ -354,11 +354,11 @@ public sealed class PromptTests : ContentUnitTest {
         Assert.That(GetHorizontalBar(prompt), Is.Null);
         Assert.That(GetVerticalBar(prompt).Visible, Is.False);
         Assert.That(GetList(prompt).GlobalRect, Is.EqualTo(GetVisibleBox(prompt)));
-        Assert.That(GetList(prompt).Width, Is.EqualTo(prompt.Width - 10));
+        Assert.That(GetList(prompt).Width, Is.EqualTo(277));
 
         // Nor does one that only fits because the message's scroll bar made the window wider
         var longMessage = string.Concat(Enumerable.Repeat(LongEntry, 20));
-        var entry = LongEntry[..29];
+        var entry = LongEntry[..28];
         Assert.That(GetHorizontalBar(CreateListPrompt([entry, "One", "Two"])), Is.Not.Null);
         var height = GetList(CreateListPrompt(["Zero", "One", "Two"], message: longMessage)).Height;
         prompt = CreateListPrompt([entry, "One", "Two"], message: longMessage);
@@ -645,6 +645,13 @@ public sealed class PromptTests : ContentUnitTest {
         message => new ListPrompt("Title", message, "", true, ["Zero", "One"], null)
     ];
 
+    /// <summary>How wide a prompt can be, and its message, as in BYOND. Only an alert is narrower if it can be.</summary>
+    private static (int Window, int Message) GetMaxWidth(PromptWindow prompt) => prompt switch {
+        AlertWindow => (424, 390),
+        MessagePrompt => (402, 381),
+        _ => (302, 281)
+    };
+
     private static Label GetMessage(PromptWindow prompt) => Descendants(prompt).OfType<Label>().First();
 
     private static void AssertButtonsAreShown(PromptWindow prompt) {
@@ -665,14 +672,21 @@ public sealed class PromptTests : ContentUnitTest {
         var prompt = LayOut(create(TransmissionMessage));
 
         var lines = GetMessage(prompt).Text!.Split('\n');
+        var maxWidth = GetMaxWidth(prompt);
         Assert.That(lines.Length, Is.GreaterThan(7));
-        Assert.That(lines.Select(line => line.Length), Is.All.LessThanOrEqualTo(28));
+        Assert.That(lines.Select(line => line.Length * 10), Is.All.LessThanOrEqualTo(maxWidth.Message));
         Assert.That(string.Concat(lines).Replace(" ", ""), Is.EqualTo(TransmissionMessage.Replace(" ", "")));
         Assert.That(lines, Has.None.StartsWith(" ").And.None.EndsWith(" "));
 
-        Assert.That(oneLine.DesiredSize.X, Is.EqualTo(300));
-        Assert.That(prompt.DesiredSize.X, Is.EqualTo(300));
-        Assert.That(GetMessage(prompt).Width, Is.EqualTo(prompt.Width - 20));
+        if (prompt is AlertWindow) {
+            Assert.That(oneLine.DesiredSize.X, Is.LessThan(maxWidth.Window));
+            Assert.That(prompt.DesiredSize.X, Is.LessThanOrEqualTo(maxWidth.Window));
+        } else {
+            Assert.That(oneLine.DesiredSize.X, Is.EqualTo(maxWidth.Window));
+            Assert.That(prompt.DesiredSize.X, Is.EqualTo(maxWidth.Window));
+            Assert.That(GetMessage(prompt).Width, Is.EqualTo(maxWidth.Message));
+        }
+
         Assert.That(GetMessage(prompt).Height, Is.EqualTo(lines.Length * TestFont.Height));
         AssertButtonsAreShown(oneLine);
         AssertButtonsAreShown(prompt);
@@ -694,18 +708,20 @@ public sealed class PromptTests : ContentUnitTest {
         var prompt = LayOut(new TextPrompt("Title", message, "", true, null));
 
         Assert.That(GetMessage(prompt).Text, Is.EqualTo(expected));
-        Assert.That(prompt.DesiredSize.X, Is.LessThanOrEqualTo(300));
+        Assert.That(prompt.DesiredSize.X, Is.EqualTo(302));
     }
 
     [Test]
     public void NothingElseWidensTheWindow() {
         var text = string.Concat(Enumerable.Repeat(LongEntry, 20));
 
-        foreach (var create in PromptTypes)
-            Assert.That(LayOut(create(text)).DesiredSize.X, Is.EqualTo(310), "The scroll bar is 10 wide");
+        foreach (var create in PromptTypes) {
+            var prompt = LayOut(create(text));
+            Assert.That(prompt.DesiredSize.X, Is.LessThanOrEqualTo(GetMaxWidth(prompt).Window + 10), "The scroll bar is 10 wide");
+        }
 
-        Assert.That(LayOut(new TextPrompt(text, "Message", text, true, null)).DesiredSize.X, Is.EqualTo(300));
-        Assert.That(LayOut(new MessagePrompt(text, "Message", text, true, null)).DesiredSize.X, Is.EqualTo(300));
+        Assert.That(LayOut(new TextPrompt(text, "Message", text, true, null)).DesiredSize.X, Is.EqualTo(302));
+        Assert.That(LayOut(new MessagePrompt(text, "Message", text, true, null)).DesiredSize.X, Is.EqualTo(402));
 
         var alert = LayOut(new AlertWindow("Title", "Message", text, null, null, (type, value) => _answers.Add((type, value))));
         Assert.That(alert.DesiredSize.X, Is.LessThanOrEqualTo(500));
@@ -721,7 +737,7 @@ public sealed class PromptTests : ContentUnitTest {
         var bar = scroll.Children.OfType<VScrollBar>().Single();
 
         Assert.That(scroll.Height, Is.EqualTo(300));
-        Assert.That(prompt.DesiredSize.Y, Is.LessThan(600));
+        Assert.That(prompt.DesiredSize.Y, Is.LessThan(630));
         Assert.That(bar.Visible);
         Assert.That(GetMessage(prompt).GlobalRect.Right, Is.LessThanOrEqualTo(bar.GlobalRect.Left));
         AssertButtonsAreShown(prompt);

@@ -104,6 +104,12 @@ public sealed class OutputTextTests : ContentUnitTest {
     private static RichTextLabel Output(string html, string style = Style) => Descendants(CreateOutput(html, style)).OfType<RichTextLabel>().Single();
 
     private static Control CreateOutput(string html, string style) {
+        var output = CreateOutput(style);
+        output.Output(html, null);
+        return output.UIElement;
+    }
+
+    private static ControlOutput CreateOutput(string style) {
         var serialization = IoCManager.Resolve<ISerializationManager>();
         var parser = new DMFParser(new DMFLexer(Skin), serialization);
         var window = new ControlWindow(parser.Interface().WindowDescriptors.Single());
@@ -116,8 +122,7 @@ public sealed class OutputTextTests : ContentUnitTest {
         Assert.That(winset.Element, Is.EqualTo("window1.msay_output"));
         output.SetProperty(winset.Attribute, winset.Value, manualWinset: true);
 
-        output.Output(html, null);
-        return output.UIElement;
+        return output;
     }
 
     private static IEnumerable<Control> Descendants(Control control) =>
@@ -460,5 +465,22 @@ public sealed class OutputTextTests : ContentUnitTest {
             for (int i = 0; i < 4; i++)
                 CallManager("FrameUpdate", new FrameEventArgs(0.1f));
         }
+    }
+
+    [Test, Description("Output that ends with \\... has what's output next on its line")]
+    public void UnfinishedLine() {
+        var output = CreateOutput(Style);
+
+        output.Output("before", null);
+        output.Output($"<b>one</b>, {StringFormatDecoder.NoNewline}", null);
+        Assert.That(Lines(), Is.EqualTo(new[] { "before", "one, " }));
+        output.Output($"two, {StringFormatDecoder.NoNewline}", null);
+        Assert.That(Lines(), Is.EqualTo(new[] { "before", "one, two, " }));
+        output.Output("", null);
+        output.Output("after", null);
+        Assert.That(Lines(), Is.EqualTo(new[] { "before", "one, two, ", "after" }));
+
+        string[] Lines() => Descendants(output.UIElement).OfType<RichTextLabel>()
+            .Select(label => string.Concat(Runs(label).Select(run => run.Item1))).ToArray();
     }
 }

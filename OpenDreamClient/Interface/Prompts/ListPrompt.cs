@@ -1,4 +1,5 @@
-﻿using System.Linq;
+﻿using OpenDreamClient.Interface.Controls.UI;
+using System.Linq;
 using OpenDreamShared.Dream;
 using Robust.Client.UserInterface;
 using Robust.Client.UserInterface.Controls;
@@ -10,13 +11,17 @@ internal sealed class ListPrompt : InputWindow {
     private readonly ItemList _itemList;
 
     public ListPrompt(string title, string message, string defaultValue, bool canCancel, string[] values,
-        Action<DreamValueType, object?>? onClose) : base(title, message, canCancel, onClose) {
+        Action<DreamValueType, object?>? onClose) : base(title, message, canCancel, onClose, spaceAboveButtons: 8) {
         var scrollingList = new PromptItemList(values);
         _itemList = scrollingList.Items;
 
-        // The list's own height, or a message of several lines leaves no room for it in the window
-        // really this should check for fontHeight not hacky const 24
-        _itemList.MinHeight = Math.Clamp(24 * values.Length, 50, 200);
+        MessageLabel.AddStyleClass(DreamStylesheet.StyleClassPromptList);
+        _itemList.AddStyleClass(DreamStylesheet.StyleClassPromptList);
+
+        // However many entries there are. If there's a horizontal scroll bar, which BYOND doesn't have, it's in there too.
+        scrollingList.MinHeight = 154;
+        _itemList.MinHeight = 72;
+        MessageLabel.Margin = new Thickness(11, 10, 10, 0);
 
         var foundDefault = false;
         foreach (var item in _itemList) {
@@ -33,7 +38,10 @@ internal sealed class ListPrompt : InputWindow {
         }
 
         if (!foundDefault) _itemList[0].Selected = true;
-        SetPromptControl(scrollingList, grabKeyboard: false); // The list takes it itself
+        SetPromptControl(new PanelContainer {
+            PanelOverride = new StyleBoxBevel(StyleBoxBevel.Shape.Sunken, Color.White),
+            Children = { scrollingList }
+        }, grabKeyboard: false, margin: new Thickness(9, 5, 12, 0)); // The list takes it itself
 
         // Keys go to what's under the mouse, then up through its parents
         MouseFilter = MouseFilterMode.Pass;

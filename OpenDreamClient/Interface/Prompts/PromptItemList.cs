@@ -146,6 +146,35 @@ internal sealed class PromptItemList : Control {
             return finalSize;
         }
 
+        protected override void Draw(DrawingHandleScreen handle) {
+            base.Draw(handle);
+
+            // The list has one colour for all of its text, and black is hard to read on what's selected
+            foreach (var item in GetSelected()) {
+                if (item.Region is not { } region || item.Text == null || !region.Intersects(PixelSizeBox))
+                    continue;
+
+                ActualSelectedItemBackground.Draw(handle, region, UIScale);
+                DrawSelectedText(handle, item.Text, ActualSelectedItemBackground.GetContentBox(region, UIScale));
+            }
+        }
+
+        private void DrawSelectedText(DrawingHandleScreen handle, string text, UIBox2 box) {
+            // Where ItemList draws it
+            var font = ActualFont;
+            var offset = (int)(box.Height - font.GetHeight(UIScale)) / 2;
+            var baseLine = new Vector2i(5, offset + font.GetAscent(UIScale)) + box.TopLeft;
+
+            foreach (var rune in text.EnumerateRunes()) {
+                if (!font.TryGetCharMetrics(rune, UIScale, out var metrics))
+                    continue;
+
+                if (baseLine.X >= box.Left && baseLine.X + metrics.Advance <= box.Right)
+                    font.DrawChar(handle, rune, baseLine, UIScale, Color.White);
+                baseLine += new Vector2(metrics.Advance, 0);
+            }
+        }
+
         protected override void MouseWheel(GUIMouseWheelEventArgs args) {
             if (owner._scrollBar.Visible) {
                 if (args.Delta.X != 0) { // A touchpad can scroll both ways at once

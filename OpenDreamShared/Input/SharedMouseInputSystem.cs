@@ -59,8 +59,10 @@ public class SharedMouseInputSystem : EntitySystem {
     /// <summary>
     /// A mouse button was pressed on an atom
     /// </summary>
+    /// <param name="doubleClick">Whether it's the second press of a double-click</param>
     [Serializable, NetSerializable]
-    public sealed class AtomPressedEvent(ClientObjectReference atom, string controlId, ClickParams clickParams) : EntityEventArgs, IAtomMouseEvent {
+    public sealed class AtomPressedEvent(ClientObjectReference atom, string controlId, ClickParams clickParams, bool doubleClick) : EntityEventArgs, IAtomMouseEvent {
+        public bool DoubleClick { get; } = doubleClick;
         public ClientObjectReference Atom { get; } = atom;
         public string ControlId { get; } = controlId;
         public ClickParams Params { get; } = clickParams;
@@ -74,7 +76,8 @@ public class SharedMouseInputSystem : EntitySystem {
     /// may not know yet.
     /// </param>
     [Serializable, NetSerializable]
-    public sealed class AtomClickedEvent(ClientObjectReference clickedAtom, ClickParams clickParams, MouseOver release, bool moved) : EntityEventArgs, IAtomMouseEvent {
+    public sealed class AtomClickedEvent(ClientObjectReference clickedAtom, string controlId, ClickParams clickParams, MouseOver release, bool moved) : EntityEventArgs, IAtomMouseEvent {
+        public string ControlId { get; } = controlId;
         public bool Moved { get; } = moved;
         public ClientObjectReference ClickedAtom { get; } = clickedAtom;
         public ClickParams Params { get; } = clickParams;
@@ -93,13 +96,33 @@ public class SharedMouseInputSystem : EntitySystem {
         public bool Dropped { get; } = dropped;
     }
 
-    [Serializable, NetSerializable]
-    public sealed class StatClickedEvent(string atomRef, bool right, bool middle, bool shift, bool ctrl, bool alt)
-        : EntityEventArgs, IAtomMouseEvent {
-        public string AtomRef = atomRef; // TODO: Use ClientObjectReference
+    public enum StatMouseAction : byte {
+        Press,
 
-        // TODO: icon-x and icon-y
-        // TODO: ScreenLoc doesn't appear at all in the click params
+        /// <summary>The second press of a double-click</summary>
+        DoubleClick,
+
+        /// <summary>Let go of over the atom, which clicks it</summary>
+        Click,
+
+        /// <summary>Let go of elsewhere</summary>
+        Release
+    }
+
+    /// <summary>
+    /// A mouse button was pressed or let go of on an atom in a stat panel
+    /// </summary>
+    /// <param name="panel">The name of the panel, which is the location of the click</param>
+    /// <param name="controlId">The info control, as in "infowindow.info"</param>
+    [Serializable, NetSerializable]
+    public sealed class StatMouseEvent(string atomRef, StatMouseAction action, string panel, string controlId, bool right, bool middle, bool shift, bool ctrl, bool alt)
+        : EntityEventArgs, IAtomMouseEvent {
+        public string AtomRef { get; } = atomRef; // TODO: Use ClientObjectReference
+        public StatMouseAction Action { get; } = action;
+        public string Panel { get; } = panel;
+        public string ControlId { get; } = controlId;
+
+        // BYOND has no position in these
         public ClickParams Params { get; } = new(new(0, 0, 32), right, middle, shift, ctrl, alt, 0, 0);
     }
 

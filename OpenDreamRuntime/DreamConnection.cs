@@ -34,9 +34,8 @@ public sealed partial class DreamConnection {
     private readonly ServerVerbSystem? _verbSystem;
     private readonly ServerClientMobSystem? _clientMobSystem;
 
-    [ViewVariables] private readonly Dictionary<string, List<(string, string, string?, uint)>> _statPanels = new();
+    [ViewVariables] private readonly Dictionary<string, List<MsgUpdateStatPanels.Line>> _statPanels = new();
     [ViewVariables] private bool _currentlyUpdatingStat;
-    [ViewVariables] public TimeSpan? LastClickTime { get; set; }
 
     /// <summary>client.connection, which is also the type that world.IsBanned() gets</summary>
     public const string ConnectionType = "seeker";
@@ -277,11 +276,11 @@ public sealed partial class DreamConnection {
         _outputStatPanel = name;
     }
 
-    public void AddStatPanelLine(string name, string value, string? atomRef, uint appearanceId) {
+    public void AddStatPanelLine(MsgUpdateStatPanels.Line line) {
         if (_outputStatPanel == null || !_statPanels.ContainsKey(_outputStatPanel))
             SetOutputStatPanel("Stats");
 
-        _statPanels[_outputStatPanel].Add((name, value, atomRef, appearanceId));
+        _statPanels[_outputStatPanel].Add(line);
     }
 
     public void HandleMsgSelectStatPanel(MsgSelectStatPanel message) {
@@ -382,9 +381,10 @@ public sealed partial class DreamConnection {
 
         // Prune any remaining formatting
         var message = value.StringifyWithoutArticle();
+        var endsLine = !message.EndsWith(StringFormatDecoder.NoNewline);
         message = StringFormatDecoder.RemoveFormatting(message);
 
-        OutputControl(message, null);
+        OutputControl(endsLine ? message : message + StringFormatDecoder.NoNewline, null);
     }
 
     /// <param name="msg">The message, with everything but its file</param>

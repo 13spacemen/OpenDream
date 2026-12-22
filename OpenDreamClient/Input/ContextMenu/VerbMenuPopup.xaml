@@ -1,6 +1,6 @@
 <Popup xmlns="https://spacestation14.io">
-    <PanelContainer StyleClasses="ContextMenuBackground">
-        <BoxContainer Orientation="Vertical">
+    <PanelContainer StyleClasses="DMFMenu">
+        <BoxContainer Orientation="Vertical" Margin="0 2">
             <ScrollContainer HScrollEnabled="False" ReturnMeasure="True">
                 <BoxContainer Name="VerbMenu" Orientation="Vertical">
                     <!-- Verb buttons go here -->

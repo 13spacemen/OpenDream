@@ -5,7 +5,6 @@ using OpenDreamRuntime.Objects.Types;
 using OpenDreamShared.Dream;
 using OpenDreamShared.Input;
 using OpenDreamShared.Rendering;
-using Robust.Shared.Timing;
 
 namespace OpenDreamRuntime.Input;
 
@@ -14,9 +13,6 @@ internal sealed partial class MouseInputSystem : SharedMouseInputSystem {
     [Dependency] private DreamManager _dreamManager = default!;
     [Dependency] private DreamRefManager _refManager = default!;
     [Dependency] private IDreamMapManager _mapManager = default!;
-    [Dependency] private IGameTiming _timing = default!;
-
-    private readonly TimeSpan _doubleClickDelay = TimeSpan.FromMilliseconds(250);
 
     public override void Initialize() {
         base.Initialize();
@@ -24,7 +20,7 @@ internal sealed partial class MouseInputSystem : SharedMouseInputSystem {
         SubscribeNetworkEvent<AtomPressedEvent>(OnAtomPressed);
         SubscribeNetworkEvent<AtomClickedEvent>(OnAtomClicked);
         SubscribeNetworkEvent<AtomDraggedEvent>(OnAtomDragged);
-        SubscribeNetworkEvent<StatClickedEvent>(OnStatClicked);
+        SubscribeNetworkEvent<StatMouseEvent>(OnStatMouse);
         SubscribeNetworkEvent<MouseEnteredEvent>(OnMouseEntered);
         SubscribeNetworkEvent<MouseExitedEvent>(OnMouseExited);
         SubscribeNetworkEvent<MouseMoveEvent>(OnMouseMove);
@@ -35,14 +31,21 @@ internal sealed partial class MouseInputSystem : SharedMouseInputSystem {
         var connection = _dreamManager.GetConnectionBySession(sessionEvent.SenderSession);
         if (_dreamManager.GetFromClientReference(connection, e.Atom) is not DreamObjectAtom atom)
             return;
-        if (!_atomManager.GetEnabledMouseEvents(atom).HasFlag(AtomMouseEvents.Down))
-            return;
 
-        connection.Client?.SpawnProc("MouseDown", usr: connection.Mob,
+        if (_atomManager.GetEnabledMouseEvents(atom).HasFlag(AtomMouseEvents.Down))
+            CallMouseProc(connection, "MouseDown", atom, GetLocation(atom), e.ControlId, ConstructClickParams(e.Params));
+
+        // As in BYOND, a double-click counts from the second press. Its MouseUp() and Click() are yet to come.
+        if (e.DoubleClick && !atom.Deleted)
+            CallMouseProc(connection, "DblClick", atom, GetLocation(atom), e.ControlId, ConstructClickParams(e.Params));
+    }
+
+    private static void CallMouseProc(DreamConnection connection, string procName, DreamObjectAtom atom, DreamValue location, string controlId, string clickParams) {
+        connection.Client?.SpawnProc(procName, usr: connection.Mob,
             new DreamValue(atom),
-            GetLocation(atom),
-            new DreamValue(e.ControlId),
-            new DreamValue(ConstructClickParams(e.Params))).Dispose();
+            location,
+            new DreamValue(controlId),
+            new DreamValue(clickParams)).Dispose();
     }
 
     /// <summary>
@@ -74,7 +77,7 @@ internal sealed partial class MouseInputSystem : SharedMouseInputSystem {
 
         HandleMouseUp(connection, GetOverNow(connection, e.Release));
         if (atom is { Deleted: false })
-            HandleAtomClick(e, atom, sessionEvent);
+            CallMouseProc(connection, "Click", atom, GetLocation(atom), e.ControlId, ConstructClickParams(e.Params));
     }
 
     private void OnAtomDragged(AtomDraggedEvent e, EntitySessionEventArgs sessionEvent) {
@@ -168,12 +171,31 @@ internal sealed partial class MouseInputSystem : SharedMouseInputSystem {
         return new(turf);
     }
 
-    private void OnStatClicked(StatClickedEvent e, EntitySessionEventArgs sessionEvent) {
-        using var atom = _refManager.LocateRef(e.AtomRef);
-        if (!atom.TryGetValueAsDreamObject<DreamObjectAtom>(out var dreamObject))
+    private void OnStatMouse(StatMouseEvent e, EntitySessionEventArgs sessionEvent) {
+        using var value = _refManager.LocateRef(e.AtomRef);
+        if (!value.TryGetValueAsDreamObject<DreamObjectAtom>(out var atom))
             return;
 
-        HandleAtomClick(e, dreamObject, sessionEvent);
+        var connection = _dreamManager.GetConnectionBySession(sessionEvent.SenderSession);
+        var enabled = _atomManager.GetEnabledMouseEvents(atom);
+        var clickParams = ConstructClickParams(e.Params, false, false);
+
+        if (e.Action is StatMouseAction.Press or StatMouseAction.DoubleClick) {
+            if (enabled.HasFlag(AtomMouseEvents.Down))
+                Call("MouseDown");
+            if (e.Action == StatMouseAction.DoubleClick)
+                Call("DblClick");
+        } else {
+            if (enabled.HasFlag(AtomMouseEvents.Up))
+                Call("MouseUp");
+            if (e.Action == StatMouseAction.Click)
+                Call("Click");
+        }
+
+        void Call(string procName) {
+            if (!atom.Deleted)
+                CallMouseProc(connection, procName, atom, new DreamValue(e.Panel), e.ControlId, clickParams);
+        }
     }
 
     private void OnMouseEntered(MouseEnteredEvent e, EntitySessionEventArgs sessionEvent) {
@@ -269,31 +291,6 @@ internal sealed partial class MouseInputSystem : SharedMouseInputSystem {
             wheelParams.Add($"screen-loc={clickParams.ScreenLoc.ToCoordinates()}");
 
         return string.Join(';', wheelParams);
-    }
-
-    private void HandleAtomClick(IAtomMouseEvent e, DreamObjectAtom atom, EntitySessionEventArgs sessionEvent) {
-        var session = sessionEvent.SenderSession;
-        var connection = _dreamManager.GetConnectionBySession(session);
-        var usr = connection.Mob;
-
-        var clickParams = ConstructClickParams(e.Params);
-
-        // Double click fires before the second Click() fires
-        if (_timing.RealTime - connection.LastClickTime <= _doubleClickDelay) {
-            connection.Client?.SpawnProc("DblClick", usr: usr,
-                new DreamValue(atom),
-                DreamValue.Null,
-                DreamValue.Null,
-                new DreamValue(clickParams)).Dispose();
-        }
-
-        connection.Client?.SpawnProc("Click", usr: usr,
-            new DreamValue(atom),
-            DreamValue.Null,
-            DreamValue.Null,
-            new DreamValue(clickParams)).Dispose();
-
-        connection.LastClickTime = _timing.RealTime;
     }
 
     private string ConstructClickParams(MouseOver over) {

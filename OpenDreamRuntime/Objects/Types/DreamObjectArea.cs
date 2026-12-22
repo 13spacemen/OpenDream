@@ -1,3 +1,4 @@
+using System.Linq;
 using OpenDreamShared.Dream;
 
 namespace OpenDreamRuntime.Objects.Types;
@@ -29,6 +30,13 @@ public sealed class DreamObjectArea : DreamObjectAtom {
 
     public ImmutableAppearance Appearance;
     public readonly HashSet<DreamObjectTurf> Turfs;
+
+    /// <summary>
+    /// <see cref="Turfs"/> in the order they have in the area's contents: by row, whenever they were added
+    /// </summary>
+    public DreamObjectTurf[] SortedTurfs => _sortedTurfs ??= Turfs.OrderBy(turf => (turf.Z, turf.Y, turf.X)).ToArray();
+
+    private DreamObjectTurf[]? _sortedTurfs;
 
     /// <summary>
     /// The area's luminosity var. Any non-zero value lights every turf in the area ("bathed in light"),
@@ -70,6 +78,7 @@ public sealed class DreamObjectArea : DreamObjectAtom {
     /// </summary>
     public void ResetCoordinateCache() {
         _cachedX = _cachedY = _cachedZ = null;
+        _sortedTurfs = null;
     }
 
     public override bool IsListedVar(string varName) =>

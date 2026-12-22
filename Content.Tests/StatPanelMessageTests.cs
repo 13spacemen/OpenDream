@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using Lidgren.Network;
 using NUnit.Framework;
 using OpenDreamShared.Network.Messages;
+using Robust.Shared.GameObjects;
 
 namespace Content.Tests;
 
@@ -15,10 +16,10 @@ public sealed class StatPanelMessageTests : ContentUnitTest {
     public void LinesArriveAsSent() {
         var sent = new MsgUpdateStatPanels(new() {
             ["Floor"] = [
-                ("", "crowbar", "[0x2000001]", 70000),
-                ("Time", "12:00", null, 0),
-                ("", "unseen", "[0x2000002]", 0),
-                ("", "wrench", "[0x2000003]", 1)
+                new("", "crowbar", "[0x2000001]", 70000, "equipped", new NetEntity(5)),
+                new("Time", "12:00"),
+                new("", "unseen", "[0x2000002]"),
+                new("", "wrench", "[0x2000003]", 1)
             ],
             ["Empty"] = []
         });
@@ -29,7 +30,7 @@ public sealed class StatPanelMessageTests : ContentUnitTest {
         var incoming = (NetIncomingMessage)Activator.CreateInstance(typeof(NetIncomingMessage), nonPublic: true)!;
         incoming.Data = outgoing.Data;
         incoming.LengthBits = outgoing.LengthBits;
-        var received = new MsgUpdateStatPanels(new Dictionary<string, List<(string, string, string?, uint)>>());
+        var received = new MsgUpdateStatPanels(new Dictionary<string, List<MsgUpdateStatPanels.Line>>());
         received.ReadFromBuffer(incoming, null!);
 
         Assert.That(received.StatPanels.Keys, Is.EquivalentTo(sent.StatPanels.Keys));

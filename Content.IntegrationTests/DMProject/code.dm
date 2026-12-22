@@ -58,6 +58,13 @@ var/global/list/areas_by_type = list()
 	src.name = "used"
 
 //Used by GameTests.Verbs.cs: view() leaves out what usr can't see, range() doesn't
+/turf/with_verb
+/turf/with_verb/verb/turf_in_oview()
+	set src in oview(1)
+	name = "used"
+/turf/with_verb/verb/turf_usr_loc()
+	set src = usr.loc
+
 /obj/view_target/verb/in_oview()
 	set src in oview(2)
 /obj/view_target/verb/in_orange()

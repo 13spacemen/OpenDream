@@ -19,6 +19,8 @@ internal sealed partial class VerbMenuPopup : Popup {
 
     public VerbSelectedHandler? OnVerbSelected;
 
+    public bool HasVerbs => VerbMenu.ChildCount != 0;
+
     private readonly ClientVerbSystem? _verbSystem;
 
     private readonly ClientObjectReference _target;
@@ -33,9 +35,7 @@ internal sealed partial class VerbMenuPopup : Popup {
             var sorted = verbSystem.GetExecutableVerbs(_target).Order(VerbNameComparer.OrdinalInstance);
 
             foreach (var (verbId, verbSrc, verbInfo) in sorted) {
-                if (verbInfo.IsHidden(false, seeInvisible))
-                    continue;
-                if(!verbInfo.ShowInPopupAttribute)
+                if (!IsShown(verbInfo, seeInvisible))
                     continue;
 
                 AddVerb(verbId, verbSrc, verbInfo);
@@ -94,6 +94,11 @@ internal sealed partial class VerbMenuPopup : Popup {
 #endif
     }
 
+    /// <summary>Whether a verb that can be used on something is in its menu</summary>
+    public static bool IsShown(VerbSystem.VerbInfo verbInfo, sbyte seeInvisible) {
+        return !verbInfo.IsHidden(false, seeInvisible) && verbInfo.ShowInPopupAttribute;
+    }
+
     private void AddVerb(int verbId, ClientObjectReference verbSrc, VerbSystem.VerbInfo verbInfo) {
         var button = AddButton(verbInfo.Name);
         // The target's own "set src in ..." verbs already have it as their src, and ask for their arguments
@@ -112,7 +117,7 @@ internal sealed partial class VerbMenuPopup : Popup {
             MinHeight = 22,
             StyleClasses = { DreamStylesheet.StyleClassMenuItem }
         };
-        button.Label.Margin = new Thickness(9, 0, 17, 0);
+        button.Label.Margin = new Thickness(37, 0, 59, 0);
         button.Label.AddStyleClass(DreamStylesheet.StyleClassMenuText);
 
         button.OnPressed += _ => {

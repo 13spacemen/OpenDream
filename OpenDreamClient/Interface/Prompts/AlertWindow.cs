@@ -5,12 +5,19 @@ using Robust.Shared.Console;
 namespace OpenDreamClient.Interface.Prompts;
 
 internal sealed class AlertWindow : PromptWindow {
+    private const float MaxMessageWidth = 390;
+
     public AlertWindow(string title, string message, string button1, string? button2, string? button3, Action<DreamValueType, object?>? onClose) :
-        base(title, message, onClose) {
+        base(title, message, onClose, MaxMessageWidth, new Thickness(25, 10, 9, 0), new Thickness(0, 10)) {
+        MessageLabel.HorizontalAlignment = HAlignment.Center;
         CreateButton(button1, true);
         if (!string.IsNullOrEmpty(button2)) CreateButton(button2, false);
         if (!string.IsNullOrEmpty(button3)) CreateButton(button3, false);
     }
+
+    protected override float GetButtonOffset(int count) => 16 - 4 * count;
+
+    protected override float GetMinButtonSpace(int count) => 34 + 4 * count;
 
     protected override void ButtonClicked(string button) {
         FinishPrompt(DreamValueType.Text, button);

@@ -79,6 +79,19 @@ public sealed class OutputControl : Control {
         }
     }
 
+    /// <summary>
+    /// Removes the newest messages
+    /// </summary>
+    public void RemoveLast(int count) {
+        var stayAtEnd = IsScrolledToEnd;
+
+        for (; count > 0 && _messageContainer.ChildCount > 0; count--)
+            _messageContainer.RemoveChild(_messageContainer.ChildCount - 1);
+
+        if (stayAtEnd)
+            ScrollToEnd();
+    }
+
     public void Clear() {
         _messageContainer.RemoveAllChildren();
     }

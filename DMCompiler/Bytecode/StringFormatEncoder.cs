@@ -69,7 +69,9 @@ public static class StringFormatEncoder {
         ColorTeal,
         ColorCyan,
         Bold,
-        Italic
+        Italic,
+
+        NoNewline                //\..., at the end of output: what's output next goes on the same line
     }
 
     /// <summary>The default stringification state of a [] within a DM string.</summary>

@@ -96,7 +96,7 @@ internal sealed class MenuPopup : Popup {
         _parent = parent;
         _rows = new BoxContainer {
             Orientation = BoxContainer.LayoutOrientation.Vertical,
-            Margin = new Thickness(0, 1, 0, 2)
+            Margin = new Thickness(0, 2)
         };
         AddChild(new PanelContainer {
             StyleClasses = { DreamStylesheet.StyleClassMenu },
@@ -165,7 +165,7 @@ internal sealed class MenuPopup : Popup {
             AddStyleClass(DreamStylesheet.StyleClassMenuItem);
 
             var parts = item.Text.Split('\t', 2);
-            var row = new BoxContainer { Orientation = BoxContainer.LayoutOrientation.Horizontal, Margin = new Thickness(0, 0, 17, 0) };
+            var row = new BoxContainer { Orientation = BoxContainer.LayoutOrientation.Horizontal, Margin = new Thickness(3, 0, 20, 0) };
             row.AddChild(new Label {
                 Text = parts[0],
                 HorizontalExpand = true,

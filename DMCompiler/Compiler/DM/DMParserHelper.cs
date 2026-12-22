@@ -325,6 +325,10 @@ public partial class DMParser {
                         else {
                             escapeSequence += c;
                             switch (escapeSequence) {
+                                case "." when i + 2 < tokenValue.Length && tokenValue[i + 1] == '.' && tokenValue[i + 2] == '.':
+                                    stringBuilder.Append(StringFormatEncoder.Encode(FormatSuffix.NoNewline));
+                                    i += 2;
+                                    break;
                                 case "[":
                                 case "]":
                                 case "<":

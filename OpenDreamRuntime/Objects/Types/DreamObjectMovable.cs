@@ -270,7 +270,7 @@ public class DreamObjectMovable : DreamObjectAtom {
                 TransformSystem.SetParent(Entity, DreamMapManager.GetZLevelEntity(turf.Z));
                 TransformSystem.SetWorldPosition(Entity, new Vector2(turf.X, turf.Y));
 
-                turf.Cell.Movables.Add(this);
+                DreamList.AddMovable(turf.Cell.Movables, this);
                 if (Reach != null)
                     AddReach(turf);
                 if (stopsLight)

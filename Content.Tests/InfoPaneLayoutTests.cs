@@ -134,7 +134,7 @@ public sealed class InfoPaneLayoutTests : ContentUnitTest {
         Stat(1);
         UpdateFrame();
         var grid = Descendants(splitter).OfType<StatPanelGrid>().Single();
-        AssertLaidOut(grid, 2);
+        AssertLaidOut(grid, 3);
 
         splitter.Left = new Control();
         Stat(4);
@@ -142,11 +142,11 @@ public sealed class InfoPaneLayoutTests : ContentUnitTest {
 
         splitter.Left = _pane.UIElement;
         UpdateFrame();
-        AssertLaidOut(grid, 8);
+        AssertLaidOut(grid, 12);
 
         void Stat(int lines) {
             _info.UpdateStatPanels(new MsgUpdateStatPanels(new() {
-                ["Status"] = Enumerable.Range(0, lines).Select(i => ($"Line {i}:", "Value", (string?)null, 0u)).ToList()
+                ["Status"] = Enumerable.Range(0, lines).Select(i => new MsgUpdateStatPanels.Line($"Line {i}:", "Value")).ToList()
             }));
         }
     }

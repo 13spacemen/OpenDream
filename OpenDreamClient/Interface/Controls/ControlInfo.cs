@@ -5,6 +5,7 @@ using OpenDreamClient.Interface.Controls.UI;
 using OpenDreamShared.Interface.Descriptors;
 using OpenDreamClient.Interface.Html;
 using OpenDreamShared.Dream;
+using OpenDreamShared.Input;
 using Robust.Client.Graphics;
 using Robust.Client.UserInterface;
 using Robust.Client.UserInterface.Controls;
@@ -45,17 +46,27 @@ internal sealed class StatPanel : InfoPanel {
             StyleClasses = { StyleClassDMFStat }
         };
         private readonly StatIcon _valueIcon = new();
+
+        /// <summary>The suffix of an atom, in a column of its own</summary>
+        public readonly RichTextLabel SuffixLabel = new() {
+            VerticalAlignment = VAlignment.Top,
+            StyleClasses = { StyleClassDMFStat }
+        };
+
+        private readonly string _panelName;
         private readonly ControlInfo _owner;
         private readonly IEntitySystemManager _entitySystemManager;
         private readonly FormattedMessage _nameText = new();
         private readonly FormattedMessage _valueText = new();
-        private string _name = string.Empty;
-        private string _value = string.Empty;
+        private readonly FormattedMessage _suffixText = new();
+        private MsgUpdateStatPanels.Line _line = new(string.Empty, string.Empty);
         private string? _atomRef;
+        private string? _pressedRef; // What a button was pressed on. Its line may have moved since.
         private Color _textColor = Color.Black;
 
-        public StatEntry(ControlInfo owner, IEntitySystemManager entitySystemManager) {
+        public StatEntry(ControlInfo owner, IEntitySystemManager entitySystemManager, string panelName) {
             _owner = owner;
+            _panelName = panelName;
             _entitySystemManager = entitySystemManager;
 
             // TODO: Change color when the mouse is hovering (if clickable)
@@ -66,6 +77,7 @@ internal sealed class StatPanel : InfoPanel {
                 Children = { _valueIcon, _valueLabel }
             };
             ValueCell.OnKeyBindDown += OnKeyBindDown;
+            ValueCell.OnKeyBindUp += OnKeyBindUp;
             ValueCell.OnMouseEntered += _ => _owner.Window?.SetStatus(_atomRef != null ? _valueText.ToString() : string.Empty);
             ValueCell.OnMouseExited += _ => _owner.Window?.SetStatus(string.Empty);
             if (_owner.InfoDescriptor.TextColor.Value != Color.Black) {
@@ -78,9 +90,11 @@ internal sealed class StatPanel : InfoPanel {
             _valueIcon.SetAppearance(0);
             _nameText.Clear();
             _valueText.Clear();
+            _suffixText.Clear();
 
             NameLabel.SetMessage(_nameText);
             _valueLabel.SetMessage(_valueText);
+            SuffixLabel.SetMessage(_suffixText);
         }
 
         public void SetTextColor(Color textColor) {
@@ -91,51 +105,85 @@ internal sealed class StatPanel : InfoPanel {
             UpdateLabels();
         }
 
-        public void SetLabels(string name, string value, string? atomRef, uint appearanceId) {
+        public void SetLine(MsgUpdateStatPanels.Line line) {
             // TODO: Tabs should align with each other.
             //       Probably should be done by RT, but it just ignores them currently.
-            _name = name.Replace("\t", "    ");
-            _value = value.Replace("\t", "    ");
-            _atomRef = atomRef;
-            _valueIcon.SetAppearance(appearanceId);
+            _line = line with {
+                Name = line.Name.Replace("\t", "    "),
+                Value = line.Value.Replace("\t", "    "),
+                Suffix = line.Suffix.Replace("\t", "    ")
+            };
+            _atomRef = line.AtomRef;
+            _valueIcon.SetAppearance(line.AppearanceId);
 
             UpdateLabels();
         }
 
         private void UpdateLabels() {
-            _nameText.Clear();
-            _valueText.Clear();
+            var suffixColor = _owner.InfoDescriptor.SuffixColor.Value;
+
+            SetText(NameLabel, _nameText, _line.Name, _textColor);
+            SetText(_valueLabel, _valueText, _line.Value, _textColor);
+            SetText(SuffixLabel, _suffixText, _line.Suffix, suffixColor != Color.Transparent ? suffixColor : _textColor);
+        }
+
+        private void SetText(RichTextLabel label, FormattedMessage message, string text, Color color) {
+            message.Clear();
 
             // Use the default color and font
-            _nameText.PushColor(_textColor);
-            _valueText.PushColor(_textColor);
-            _nameText.PushTag(new MarkupNode("font", null, null));
-            _valueText.PushTag(new MarkupNode("font", null, null));
+            message.PushColor(color);
+            message.PushTag(new MarkupNode("font", null, null));
 
             if (_owner.InfoDescriptor.AllowHtml.Value) {
                 // TODO: Look into using RobustToolbox's markup parser once it's customizable enough
-                HtmlParser.Parse(_name, _nameText);
-                HtmlParser.Parse(_value, _valueText);
+                HtmlParser.Parse(text, message);
             } else {
-                _nameText.AddText(_name);
-                _valueText.AddText(_value);
+                message.AddText(text);
             }
 
-            NameLabel.SetMessage(_nameText);
-            _valueLabel.SetMessage(_valueText);
+            label.SetMessage(message);
+        }
+
+        private static bool IsMouseButton(GUIBoundKeyEventArgs e) {
+            return e.Function == EngineKeyFunctions.UIClick || e.Function == EngineKeyFunctions.UIRightClick ||
+                   e.Function == OpenDreamKeyFunctions.MouseMiddle;
         }
 
         private void OnKeyBindDown(GUIBoundKeyEventArgs e) {
-            if (e.Function != EngineKeyFunctions.Use && e.Function != OpenDreamKeyFunctions.MouseMiddle &&
-                e.Function != EngineKeyFunctions.TextCursorSelect)
-                return;
-            if (_atomRef == null)
+            if (!IsMouseButton(e) || _atomRef == null)
                 return;
             if (!_entitySystemManager.TryGetEntitySystem(out MouseInputSystem? mouseInputSystem))
                 return;
 
             e.Handle();
-            mouseInputSystem.HandleStatClick(_atomRef, e.Function == EngineKeyFunctions.UIRightClick, e.Function == OpenDreamKeyFunctions.MouseMiddle);
+            if (e.Function == EngineKeyFunctions.UIRightClick && mouseInputSystem.OpenStatMenu(_line.Target, e.PointerLocation))
+                return;
+
+            _pressedRef = _atomRef;
+            Send(mouseInputSystem, e, mouseInputSystem.IsDoubleClick(_atomRef, e.PointerLocation, e.Function)
+                ? SharedMouseInputSystem.StatMouseAction.DoubleClick
+                : SharedMouseInputSystem.StatMouseAction.Press);
+        }
+
+        private void OnKeyBindUp(GUIBoundKeyEventArgs e) {
+            if (!IsMouseButton(e) || _pressedRef == null)
+                return;
+            if (!_entitySystemManager.TryGetEntitySystem(out MouseInputSystem? mouseInputSystem))
+                return;
+
+            e.Handle();
+            var isOver = UIBox2.FromDimensions(Vector2.Zero, ValueCell.PixelSize).Contains(e.RelativePixelPosition);
+            Send(mouseInputSystem, e, isOver
+                ? SharedMouseInputSystem.StatMouseAction.Click
+                : SharedMouseInputSystem.StatMouseAction.Release);
+            _pressedRef = null;
+        }
+
+        private void Send(MouseInputSystem mouseInputSystem, GUIBoundKeyEventArgs e, SharedMouseInputSystem.StatMouseAction action) {
+            var controlId = _owner.Window != null ? $"{_owner.Window.Id.Value}.{_owner.Id.Value}" : _owner.Id.Value;
+
+            mouseInputSystem.HandleStatMouse(_pressedRef!, action, _panelName, controlId,
+                e.Function == EngineKeyFunctions.UIRightClick, e.Function == OpenDreamKeyFunctions.MouseMiddle);
         }
     }
 
@@ -164,14 +212,12 @@ internal sealed class StatPanel : InfoPanel {
         }
     }
 
-    public void UpdateLines(List<(string Name, string Value, string? AtomRef, uint AppearanceId)> lines) {
+    public void UpdateLines(List<MsgUpdateStatPanels.Line> lines) {
         for (int i = 0; i < Math.Max(_entries.Count, lines.Count); i++) {
             var entry = GetEntry(i);
 
             if (i < lines.Count) {
-                var line = lines[i];
-
-                entry.SetLabels(line.Name, line.Value, line.AtomRef, line.AppearanceId);
+                entry.SetLine(lines[i]);
             } else {
                 entry.Clear();
             }
@@ -182,10 +228,11 @@ internal sealed class StatPanel : InfoPanel {
         // Expand the entries if there aren't enough
         if (_entries.Count <= index) {
             for (int i = _entries.Count; i <= index; i++) {
-                var entry = new StatEntry(_owner, _entitySystemManager);
+                var entry = new StatEntry(_owner, _entitySystemManager, PanelName);
 
                 _grid.AddChild(entry.NameLabel);
                 _grid.AddChild(entry.ValueCell);
+                _grid.AddChild(entry.SuffixLabel);
                 _entries.Add(entry);
             }
         }

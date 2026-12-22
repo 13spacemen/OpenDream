@@ -206,8 +206,11 @@ public class DreamObjectAtom(DreamObjectDefinition objectDefinition) : DreamObje
                 goto default;
             default:
                 if (AtomManager.IsValidAppearanceVar(varName) && HasVar(varName)) {
+                    if (!AtomManager.TryGetAppearance(this, out var oldAppearance)) // Only without an appearance system, as in some tests
+                        break;
+
                     // Basically AtomManager.UpdateAppearance() but without the performance impact of using actions
-                    using var appearance = AtomManager.MustGetAppearance(this).ToMutable();
+                    using var appearance = oldAppearance.ToMutable();
                     AtomManager.SetAppearanceVar(appearance, varName, value);
                     AtomManager.SetAtomAppearance(this, appearance);
                     break;

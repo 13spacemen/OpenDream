@@ -90,6 +90,21 @@ public class DreamResource(int id, string? filePath, string? resourcePath) {
         return resourceString;
     }
 
+    /// <summary>
+    /// Reads what's in the file now, for file2text(). It may have been changed or deleted since it was loaded,
+    /// which clients that still need the old data don't see.
+    /// </summary>
+    public string? ReadFileAsString() {
+        if (filePath == null || IsUpload || GetType() != typeof(DreamResource))
+            return ReadAsString();
+
+        try {
+            return File.Exists(filePath) ? File.ReadAllText(filePath, Encoding.UTF8).Replace("\r\n", "\n") : null;
+        } catch (IOException) { // Something else is writing it
+            return ReadAsString();
+        }
+    }
+
     public void Clear() {
         if (string.IsNullOrEmpty(filePath))
             return;
@@ -110,11 +125,14 @@ public class DreamResource(int id, string? filePath, string? resourcePath) {
             text = value.Stringify();
         }
 
+        // Text ending with \... leaves its line open
+        var lineEnd = text.EndsWith(StringFormatDecoder.NoNewline) ? string.Empty : "\r\n";
+
         // Prune any remaining formatting
         text = StringFormatDecoder.RemoveFormatting(text);
 
         CreateDirectory();
-        File.AppendAllText(ResourcePath, text + "\r\n");
+        File.AppendAllText(ResourcePath, text + lineEnd);
         _resourceDataBacking = null;
     }
 

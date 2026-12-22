@@ -62,6 +62,18 @@ internal partial class DreamViewOverlay {
     }
 
     /// <summary>
+    /// Whether a tile is drawn with nothing hiding it, or null if what this mob sees isn't known
+    /// </summary>
+    public bool? SeesTile(Vector2i tile, EntityUid mob) {
+        if (_lastView is not { } view || view.Mob != mob)
+            return null;
+        if ((view.Sight & SightFlags.Blind) != 0)
+            return false;
+
+        return (view.Sight & SightFlags.SeeTurfs) != 0 || IsTileDrawn(tile - view.EyeTile);
+    }
+
+    /// <summary>
     /// Whether a point is hidden by the shadow mask, see DreamViewOverlay.Shadows.cs
     /// </summary>
     private bool IsInShadow(View view, Vector2 point) {

@@ -77,12 +77,12 @@ public sealed partial class AtomManager {
 
     public IEnumerable<DreamObjectAtom> EnumerateAtoms(TreeEntry? filterType = null) {
         // Order of world.contents:
-        //  Mobs + Other Movables + Areas + Turfs
+        //  Mobs + Other Movables + Areas + Turfs, the last by row
 
         if (filterType == _objectTree.Atom) // Filtering by /atom is the same as no filter
             filterType = null;
 
-        if (filterType?.IsSubtypeOf(_objectTree.Mob) != false) {
+        if (filterType?.IsSubtypeOf(_objectTree.Mob) != false || filterType == _objectTree.Movable) {
             foreach (var mob in _refManager.EnumerateType(RefType.DreamObjectMob)) {
                 if (filterType == null || mob.IsSubtypeOf(filterType))
                     yield return (DreamObjectMob)mob;
@@ -104,9 +104,14 @@ public sealed partial class AtomManager {
         }
 
         if (filterType?.IsSubtypeOf(_objectTree.Turf) != false) {
-            foreach (var turf in _refManager.EnumerateType(RefType.DreamObjectTurf)) {
-                if (filterType == null || turf.IsSubtypeOf(filterType))
-                    yield return (DreamObjectTurf)turf;
+            // The map may change in between
+            for (var z = 1; z <= _dreamMapManager.Levels; z++) {
+                for (var y = 1; y <= _dreamMapManager.Size.Y; y++) {
+                    for (var x = 1; x <= _dreamMapManager.Size.X; x++) {
+                        if (_dreamMapManager.TryGetTurfAt((x, y), z, out var turf) && (filterType == null || turf.IsSubtypeOf(filterType)))
+                            yield return turf;
+                    }
+                }
             }
         }
     }

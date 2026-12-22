@@ -8,6 +8,11 @@ public static class StringFormatDecoder {
     /// </summary>
     private static readonly ushort FormatPrefix = 0xFF00;
 
+    /// <summary>
+    /// What <c>\...</c> is in a string. Output that ends with it doesn't end its line. The only marker that clients get.
+    /// </summary>
+    public const char NoNewline = '\uFF21';
+
     private static readonly StringBuilder UnformattedStringBuilder = new();
 
     /// <returns>A new version of the string, with all formatting characters removed.</returns>

@@ -1,7 +1,7 @@
 <Popup xmlns="https://spacestation14.io">
-    <PanelContainer StyleClasses="ContextMenuBackground">
+    <PanelContainer StyleClasses="DMFAtomMenu">
         <ScrollContainer HScrollEnabled="False" ReturnMeasure="True">
-            <BoxContainer Name="ContextMenu" Orientation="Vertical">
+            <BoxContainer Name="ContextMenu" Orientation="Vertical" Margin="0 2">
                 <!-- Gets filled with ContextMenuItems -->
             </BoxContainer>
         </ScrollContainer>

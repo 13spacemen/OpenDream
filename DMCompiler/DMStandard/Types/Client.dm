@@ -70,7 +70,8 @@
 
 		if (mob == null) // No existing mob, create a default one
 			var/mob/initial_mob = new world.mob()
-			
+
+			initial_mob.name = key // Not until its New() is done
 			eye = initial_mob
 			statobj = initial_mob
 			mob = initial_mob

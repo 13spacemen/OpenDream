@@ -10,6 +10,7 @@ using Robust.Client.Graphics;
 using Robust.Client.Player;
 using Robust.Shared.Asynchronous;
 using Robust.Shared.Configuration;
+using Robust.Shared.Map.Components;
 using Robust.Shared.Timing;
 
 namespace OpenDreamClient;
@@ -26,6 +27,9 @@ public sealed partial class ClientVerbSystem : VerbSystem {
         ("3D View: Turn Right", ["cw"])
     ];
 
+    /// <summary>How far away the turfs can be that are searched for verbs, whatever the verbs' range is</summary>
+    private const int MaxTurfVerbRange = 10;
+
     [Dependency] private IDreamInterfaceManager _interfaceManager = default!;
     [Dependency] private FileUploadManager _uploadManager = default!;
     [Dependency] private IPlayerManager _playerManager = default!;
@@ -36,6 +40,7 @@ public sealed partial class ClientVerbSystem : VerbSystem {
     [Dependency] private IConfigurationManager _configurationManager = default!;
     [Dependency] private TransformSystem _transformSystem = default!;
     [Dependency] private ClientMobSystem _clientMobSystem = default!;
+    [Dependency] private SharedMapSystem _mapSystem = default!;
 
     private EntityQuery<TransformComponent> _xformQuery;
     private EntityQuery<DMISpriteComponent> _spriteQuery;
@@ -300,7 +305,59 @@ public sealed partial class ClientVerbSystem : VerbSystem {
             }
         }
 
-        // TODO: Turfs, Areas
+        if (entities == null) {
+            foreach (var verb in GetExecutableTurfVerbs(ignoreHiddenAttr, seeInvisibility ?? 0))
+                yield return verb;
+        }
+
+        // TODO: Areas
+    }
+
+    /// <summary>
+    /// Find the verbs of the turfs around our mob that the client is currently capable of executing
+    /// </summary>
+    private IEnumerable<(int Id, ClientObjectReference Src, VerbInfo VerbInfo)> GetExecutableTurfVerbs(bool ignoreHiddenAttr, sbyte seeInvisibility) {
+        if (_clientMobSystem.Mob is not { } usr || !_xformQuery.TryGetComponent(usr, out var usrTransform))
+            yield break;
+        if (usrTransform.GridUid is not { } gridUid || usrTransform.ParentUid != gridUid || !TryComp<MapGridComponent>(gridUid, out var grid))
+            yield break; // Not on a turf
+
+        var range = 0;
+        foreach (var verb in _verbs.Values)
+            range = Math.Max(range, Math.Min(verb.Range, MaxTurfVerbRange));
+
+        var viewOverlay = _overlayManager.GetOverlay<DreamViewOverlay>();
+        var usrTile = _mapSystem.WorldToTile(gridUid, grid, _transformSystem.GetWorldPosition(usrTransform));
+        var z = (int)usrTransform.MapID;
+
+        for (var x = -range; x <= range; x++) {
+            for (var y = -range; y <= range; y++) {
+                var tile = usrTile + new Vector2i(x, y);
+                var src = new ClientObjectReference(tile, z);
+                if (!_appearanceSystem.TryGetAppearance(src, out var appearance))
+                    continue;
+
+                foreach (var verbId in appearance.Verbs) {
+                    if (!_verbs.TryGetValue(verbId, out var verb) || verb.IsHidden(ignoreHiddenAttr, seeInvisibility))
+                        continue;
+
+                    var accessibility = verb.Accessibility;
+                    if (accessibility == VerbAccessibility.UsrLoc) {
+                        if (tile != usrTile)
+                            continue;
+                    } else if (accessibility.IsView() || accessibility.IsRange()) {
+                        if (Math.Max(Math.Abs(x), Math.Abs(y)) > verb.Range)
+                            continue;
+                        if (accessibility.IsView() && (appearance.Invisibility > seeInvisibility || viewOverlay.SeesTile(tile, usr) == false))
+                            continue;
+                    } else if (accessibility != VerbAccessibility.InWorld) { // A turf is never usr, or in it
+                        continue;
+                    }
+
+                    yield return (verbId, src, verb);
+                }
+            }
+        }
     }
 
     /// <summary>
@@ -393,6 +450,14 @@ public sealed partial class ClientVerbSystem : VerbSystem {
     /// and that before anything on its tile.
     /// </summary>
     private int GetDistance(ClientObjectReference src) {
+        if (src.Type == ClientObjectReference.RefType.Turf) {
+            if (!_xformQuery.TryGetComponent(_clientMobSystem.Mob, out var mobTransform))
+                return int.MaxValue;
+
+            var turfOffset = new Vector2(src.TurfX, src.TurfY) - _transformSystem.GetWorldPosition(mobTransform);
+            return (int)MathF.Round(Math.Max(Math.Abs(turfOffset.X), Math.Abs(turfOffset.Y)));
+        }
+
         var entity = _entityManager.GetEntity(src.Entity);
         if (_clientMobSystem.Mob is not { } mob || !_xformQuery.TryGetComponent(entity, out var xform))
             return int.MaxValue;

@@ -13,6 +13,7 @@ using Robust.Client.UserInterface;
 using Robust.Shared.Input;
 using Robust.Shared.Input.Binding;
 using Robust.Shared.Map;
+using Robust.Shared.Timing;
 
 namespace OpenDreamClient.Input;
 
@@ -28,7 +29,9 @@ internal sealed partial class MouseInputSystem : SharedMouseInputSystem {
     [Dependency] private IClyde _clyde = default!;
     [Dependency] private ILogManager _logManager = default!;
     [Dependency] private DreamReplaySystem _replaySystem = default!;
+    [Dependency] private IGameTiming _timing = default!;
     private ISawmill _sawmill = default!;
+    private readonly DoubleClickTracker _doubleClicks = new();
 
     private DreamViewOverlay? _dreamViewOverlay;
     private ContextMenuPopup _contextMenu = default!;
@@ -160,7 +163,30 @@ internal sealed partial class MouseInputSystem : SharedMouseInputSystem {
         return mouse.View.X >= 0 && mouse.View.Y >= 0 && mouse.View.X < mouse.ViewSize.X && mouse.View.Y < mouse.ViewSize.Y;
     }
 
-    public void HandleStatClick(string atomRef, bool isRight, bool isMiddle) {
+    /// <summary>
+    /// Whether a press is the second of a double-click
+    /// </summary>
+    /// <param name="target">What was pressed on, as a double-click has to be on the same thing twice</param>
+    public bool IsDoubleClick(object target, ScreenCoordinates mouse, BoundKeyFunction button) {
+        return _doubleClicks.Press(target, mouse.Position, button, _timing.RealTime);
+    }
+
+    /// <summary>
+    /// Shows the verbs of an atom in a stat panel
+    /// </summary>
+    /// <returns>Whether right clicks show them</returns>
+    public bool OpenStatMenu(NetEntity target, ScreenCoordinates mouse) {
+        if (_replaySystem.Replaying)
+            return true;
+        if (!_dreamInterfaceManager.ShowPopupMenus)
+            return false;
+
+        if (target.IsValid())
+            _contextMenu.OpenVerbs(new ClientObjectReference(target), mouse.Position / _userInterfaceManager.ModalRoot.UIScale);
+        return true;
+    }
+
+    public void HandleStatMouse(string atomRef, StatMouseAction action, string panel, string controlId, bool isRight, bool isMiddle) {
         if (_replaySystem.Replaying) // There's no server to tell
             return;
 
@@ -168,7 +194,7 @@ internal sealed partial class MouseInputSystem : SharedMouseInputSystem {
         bool ctrl = _inputManager.IsKeyDown(Keyboard.Key.Control);
         bool alt = _inputManager.IsKeyDown(Keyboard.Key.Alt);
 
-        RaiseNetworkEvent(new StatClickedEvent(atomRef, isRight, isMiddle, shift, ctrl, alt));
+        RaiseNetworkEventInOrder(new StatMouseEvent(atomRef, action, panel, controlId, isRight, isMiddle, shift, ctrl, alt));
     }
 
     public void HandleAtomMouseEntered(ScalingViewport viewport, Vector2 relativePos, ClientObjectReference atomRef, Vector2i iconPos) {
@@ -303,7 +329,8 @@ internal sealed partial class MouseInputSystem : SharedMouseInputSystem {
 
         // If client.show_popup_menu is disabled, this will handle sending right clicks
         Press(GetMousePosition(viewport, args.RelativePixelPosition, args.PointerLocation, controlId), underMouse.Value, controlId,
-            args.Function == EngineKeyFunctions.UIRightClick, args.Function == OpenDreamKeyFunctions.MouseMiddle);
+            args.Function == EngineKeyFunctions.UIRightClick, args.Function == OpenDreamKeyFunctions.MouseMiddle,
+            IsDoubleClick(viewport, args.PointerLocation, args.Function));
         _lastCursor = (viewport, underMouse.Value.Atom);
         return true;
     }
@@ -311,12 +338,12 @@ internal sealed partial class MouseInputSystem : SharedMouseInputSystem {
     /// <summary>
     /// A button was pressed over an atom
     /// </summary>
-    internal void Press(MousePosition mouse, AtomUnderMouse underMouse, string controlId, bool right, bool middle) {
+    internal void Press(MousePosition mouse, AtomUnderMouse underMouse, string controlId, bool right, bool middle, bool doubleClick = false) {
         var clickParams = CreateClickParams(mouse, underMouse.IconPosition, right, middle);
 
         _selectedEntity = new(underMouse.Atom, mouse.Screen, clickParams, controlId);
         if (!_replaySystem.Replaying)
-            RaiseNetworkEventInOrder(new AtomPressedEvent(underMouse.Atom, controlId, clickParams));
+            RaiseNetworkEventInOrder(new AtomPressedEvent(underMouse.Atom, controlId, clickParams, doubleClick));
     }
 
     private bool OnRelease(ScalingViewport viewport, GUIBoundKeyEventArgs args, string controlId) {
@@ -351,7 +378,7 @@ internal sealed partial class MouseInputSystem : SharedMouseInputSystem {
 
         var release = GetMouseOver(mouse, underMouse, right, middle);
         if (!isDrag) {
-            RaiseNetworkEventInOrder(new AtomClickedEvent(pressed.Atom, pressed.ClickParams, release, HasMoved(pressed, mouse.Screen)));
+            RaiseNetworkEventInOrder(new AtomClickedEvent(pressed.Atom, pressed.ControlId, pressed.ClickParams, release, HasMoved(pressed, mouse.Screen)));
             return;
         }
 

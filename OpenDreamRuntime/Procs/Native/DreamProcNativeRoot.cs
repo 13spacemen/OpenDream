@@ -559,7 +559,7 @@ internal static class DreamProcNativeRoot {
             return DreamValue.Null;
         }
 
-        string? text = resource.ReadAsString();
+        string? text = resource.ReadFileAsString();
         return (text != null) ? new DreamValue(text) : DreamValue.Null;
     }
 
@@ -2767,8 +2767,16 @@ internal static class DreamProcNativeRoot {
             string nameStr = name.StringifyWithoutArticle();
             string? atomRef = null;
             uint appearanceId = 0;
+            var suffix = string.Empty;
+            var target = NetEntity.Invalid;
             if (value.TryGetValueAsDreamObject<DreamObjectAtom>(out var atom)) { // Atoms are clickable, and show their icon
                 atomRef = bundle.RefManager.GetRefString(value);
+                if (atom is DreamObjectMovable movable)
+                    target = bundle.DreamManager.GetClientReference(movable).Entity;
+
+                using var suffixVar = atom.GetVariable("suffix");
+                if (!suffixVar.IsNull)
+                    suffix = suffixVar.StringifyWithoutArticle();
 
                 // One the player can't see is only listed by name
                 if (bundle.AtomManager.TryGetAppearance(atom, out var appearance) &&
@@ -2776,7 +2784,7 @@ internal static class DreamProcNativeRoot {
                     appearanceId = bundle.AtomManager.GetAppearanceId(appearance) ?? 0;
             }
 
-            connection.AddStatPanelLine(nameStr, value.StringifyWithoutArticle(), atomRef, appearanceId);
+            connection.AddStatPanelLine(new(nameStr, value.StringifyWithoutArticle(), atomRef, appearanceId, suffix, target));
         }
     }
 

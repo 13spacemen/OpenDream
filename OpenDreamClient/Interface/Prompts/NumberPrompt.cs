@@ -1,5 +1,6 @@
 ﻿using System.Globalization;
 using OpenDreamShared.Dream;
+using Robust.Client.UserInterface;
 using Robust.Client.UserInterface.Controls;
 
 namespace OpenDreamClient.Interface.Prompts;
@@ -11,14 +12,32 @@ internal sealed class NumberPrompt : InputWindow {
         Action<DreamValueType, object?>? onClose) : base(title, message, canCancel, onClose) {
         _numberInput = new() {
             Text = defaultValue,
+            StyleClasses = { DreamStylesheet.StyleClassPromptEdit },
             VerticalAlignment = VAlignment.Top,
+            SetSize = new Vector2(59, 23),
             IsValid = IsValidWhileTyping
         };
 
         SelectAll(_numberInput);
 
         _numberInput.OnTextEntered += NumberInput_TextEntered;
-        SetPromptControl(_numberInput);
+        SetPromptControl(new BoxContainer {
+            Orientation = BoxContainer.LayoutOrientation.Horizontal,
+            Children = {
+                new Control {
+                    Children = {
+                        _numberInput,
+                        new SelectedText(() => _numberInput.SelectionLength == _numberInput.Text.Length ? _numberInput.Text : string.Empty) { Margin = new Thickness(3) }
+                    }
+                },
+                new Label {
+                    Text = "as number",
+                    Margin = new Thickness(10, 3, 0, 0),
+                    VerticalAlignment = VAlignment.Top
+                }
+            }
+        }, grabKeyboard: false);
+        FocusOnOpen(_numberInput);
     }
 
     protected override void OkButtonClicked() {

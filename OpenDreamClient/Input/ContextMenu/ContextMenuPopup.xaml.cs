@@ -1,3 +1,4 @@
+using System.Linq;
 using OpenDreamClient.Interface.Controls.UI;
 using OpenDreamClient.Rendering;
 using OpenDreamShared.Dream;
@@ -34,6 +35,7 @@ internal sealed partial class ContextMenuPopup : Popup {
     public int EntityCount => ContextMenu.ChildCount;
 
     private VerbMenuPopup? _currentVerbMenu;
+    private ContextMenuItem? _activeItem;
 
     public ContextMenuPopup() {
         IoCManager.InjectDependencies(this);
@@ -53,6 +55,8 @@ internal sealed partial class ContextMenuPopup : Popup {
 
     public void RepopulateEntities(ScalingViewport viewport, Vector2 relativePos, ScreenCoordinates pointerLocation) {
         ContextMenu.RemoveAllChildren();
+        _activeItem = null;
+        var items = new List<(float Layer, EntityUid Uid, ContextMenuItem Item)>();
 
         var mapCoords = viewport.ScreenToMap(pointerLocation.Position);
 
@@ -80,9 +84,16 @@ internal sealed partial class ContextMenuPopup : Popup {
                 continue;
 
             var reference = new ClientObjectReference(_entityManager.GetNetEntity(uid));
+            if (!HasVerbs(reference))
+                continue;
+
             var name = _appearanceSystem.GetNameUnformatted(reference);
-            ContextMenu.AddChild(new ContextMenuItem(this, reference, name, sprite.Icon));
+            items.Add((sprite.Icon.Appearance?.Layer ?? 0, uid, new ContextMenuItem(this, reference, name, sprite.Icon)));
         }
+
+        // What's drawn on top is at the top, see RendererMetaData
+        foreach (var item in items.OrderByDescending(item => item.Layer).ThenByDescending(item => item.Uid))
+            ContextMenu.AddChild(item.Item);
 
         // Add the screen object directly under the mouse, if any
         var atomUnderMouse = _mouseInputSystem.GetAtomUnderMouse(viewport, relativePos, pointerLocation);
@@ -92,25 +103,31 @@ internal sealed partial class ContextMenuPopup : Popup {
             if (_spriteQuery.TryGetComponent(uid, out var sprite) &&
                 sprite.Icon.Appearance?.MouseOpacity != MouseOpacity.Transparent) {
                 var reference = new ClientObjectReference(_entityManager.GetNetEntity(uid));
-                var name = _appearanceSystem.GetNameUnformatted(reference);
-                ContextMenu.AddChild(new ContextMenuItem(this, reference, name, sprite.Icon));
+                if (HasVerbs(reference)) {
+                    var name = _appearanceSystem.GetNameUnformatted(reference);
+                    ContextMenu.AddChild(new ContextMenuItem(this, reference, name, sprite.Icon));
+                }
             }
         }
 
         // Append the turf to the end of the context menu
         var turfUnderMouse = _mouseInputSystem.GetTurfUnderMouse(mapCoords, out var turfId)?.Atom;
-        if (turfUnderMouse is not null && turfId is not null && viewOverlay?.SeesTurfAt(mapCoords.Position) is not false) {
+        if (turfUnderMouse is not null && turfId is not null && viewOverlay?.SeesTurfAt(mapCoords.Position) is not false &&
+            HasVerbs(turfUnderMouse.Value)) {
             var name = _appearanceSystem.GetNameUnformatted(turfUnderMouse.Value);
             var icon = _appearanceSystem.GetTurfIcon(turfId.Value);
 
             ContextMenu.AddChild(new ContextMenuItem(this, turfUnderMouse.Value, name, icon));
         }
+    }
 
-        //TODO filter entities by the valid verbs that exist on them
-        //they should only show up if there is a verb attached to usr which matches the filter in world syntax
-        //ie, obj|turf in world
-        //note that popup_menu = 0 overrides this behaviour, as does verb invisibility (urgh), and also hidden
-        //because BYOND sure loves redundancy
+    /// <summary>
+    /// BYOND only lists what there's a verb for
+    /// </summary>
+    private bool HasVerbs(ClientObjectReference target) {
+        var seeInvisible = GetSeeInvisible();
+
+        return _verbSystem.GetExecutableVerbs(target).Any(verb => VerbMenuPopup.IsShown(verb.Item3, seeInvisible));
     }
 
     // Determines if the given point falls inside the transformed bounding box of the given sprite's icon and its entity transform
@@ -136,19 +153,33 @@ internal sealed partial class ContextMenuPopup : Popup {
     }
 
     public void SetActiveItem(ContextMenuItem item) {
+        if (_activeItem == item)
+            return;
+
+        _activeItem?.IsActive = false;
+        _activeItem = item;
+        item.IsActive = true;
+        OpenVerbs(item.Target, item.GlobalPosition + new Vector2(item.Width - 5, -3)); // Somewhat over this menu
+        _currentVerbMenu!.OnVerbSelected += Close;
+    }
+
+    /// <summary>
+    /// Opens the menu of an atom's verbs, which doesn't need this one to be open
+    /// </summary>
+    public void OpenVerbs(ClientObjectReference target, Vector2 position) {
         if (_currentVerbMenu != null) {
             _currentVerbMenu.Close();
             _uiManager.ModalRoot.RemoveChild(_currentVerbMenu);
         }
 
-        _currentVerbMenu = new VerbMenuPopup(_verbSystem, GetSeeInvisible(), item.Target);
+        _currentVerbMenu = new VerbMenuPopup(_verbSystem, GetSeeInvisible(), target);
 
-        _currentVerbMenu.OnVerbSelected += Close;
-
-        Vector2 desiredSize = _currentVerbMenu.DesiredSize;
-        Vector2 verbMenuPos = item.GlobalPosition with { X = item.GlobalPosition.X + item.Size.X };
         _uiManager.ModalRoot.AddChild(_currentVerbMenu);
-        _currentVerbMenu.Open(UIBox2.FromDimensions(verbMenuPos, desiredSize));
+        if (!_currentVerbMenu.HasVerbs)
+            return;
+
+        _currentVerbMenu.Measure(_uiManager.ModalRoot.Size);
+        _currentVerbMenu.Open(UIBox2.FromDimensions(position, _currentVerbMenu.DesiredSize));
     }
 
     /// <returns>The see_invisible of our current mob</returns>

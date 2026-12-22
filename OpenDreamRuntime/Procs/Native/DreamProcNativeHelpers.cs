@@ -282,7 +282,7 @@ internal static partial class DreamProcNativeHelpers {
         if(center is DreamObjectArea areaCenter) { // yeah you can do this
             rangeList.Add(new(areaCenter)); // dodges the invisibility check
             seenAreas.Add(areaCenter);
-            foreach(var turf in areaCenter.Turfs) {
+            foreach(var turf in areaCenter.SortedTurfs) {
                 AddToList(new(turf));
                 foreach(var content in turf.Contents.Enumerate()) {
                     AddToList(content);
@@ -310,6 +310,14 @@ internal static partial class DreamProcNativeHelpers {
                 }
 
                 centerContents.Dispose();
+            }
+
+            // a movable that isn't anywhere still has itself in range
+            if(center is DreamObjectMovable {Loc: null}) {
+                if(includeCenter)
+                    AddToList(new(center));
+
+                return rangeList;
             }
 
             // only a container's contents are in a range that covers no tiles
@@ -390,6 +398,14 @@ internal static partial class DreamProcNativeHelpers {
             }
 
             centerContents.Dispose();
+        }
+
+        // One that isn't anywhere still sees itself
+        if (center is DreamObjectMovable { Loc: null }) {
+            if (!excludeCenter && CanSeeInvisibility(atomManager, center, seeInvisible))
+                view.Add(new(center));
+
+            return view;
         }
 
         // From inside another atom, only that atom and what else is in it can be seen
@@ -516,7 +532,7 @@ internal static partial class DreamProcNativeHelpers {
         }
 
         foreach (var mob in bundle.MapManager.GetMobsInRange(centerPos, range.Width / 2, range.Height / 2)) {
-            if (excludeCenter && mob == center)
+            if (excludeCenter && (mob == center || mob.Loc == center)) // Neither the center nor what's on it, if it's a turf
                 continue;
 
             if (!ignoreLight) {

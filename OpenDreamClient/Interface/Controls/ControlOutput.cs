@@ -1,4 +1,5 @@
 ﻿using OpenDreamClient.Interface.Controls.UI;
+using OpenDreamShared.Dream;
 using OpenDreamShared.Interface.Descriptors;
 using OpenDreamClient.Interface.Html;
 using Robust.Client.Graphics;
@@ -13,6 +14,16 @@ public sealed partial class ControlOutput(ControlDescriptor controlDescriptor, C
 
     private OutputControl _textBox = default!;
     private StyleSheet? _styleSheet;
+
+    /// <summary>
+    /// What's on the last line while it isn't finished, as the last output ended with <c>\...</c>
+    /// </summary>
+    private string? _openLine;
+
+    /// <summary>
+    /// How many rows the last output made, which the next one replaces while its line isn't finished
+    /// </summary>
+    private int _openLineRows;
 
     protected override Control CreateUIElement() {
         _textBox = new OutputControl();
@@ -30,6 +41,16 @@ public sealed partial class ControlOutput(ControlDescriptor controlDescriptor, C
     }
 
     public override void Output(string value, string? data) {
+        if (_openLine != null) {
+            _textBox.RemoveLast(_openLineRows);
+            value = _openLine + value;
+        }
+
+        _openLine = null;
+        _openLineRows = 0;
+        if (value.EndsWith(StringFormatDecoder.NoNewline))
+            _openLine = value = value[..^1];
+
         // Each <div> with a background is its own row, shaded with it
         foreach (var (html, background) in HtmlBlocks.Split(value.Replace("\t", "    "))) {
             var msg = new FormattedMessage(2);
@@ -41,6 +62,7 @@ public sealed partial class ControlOutput(ControlDescriptor controlDescriptor, C
             msg.Pop();
 
             _textBox.AddMessage(msg, hasLinks ? OpenLink : null, background);
+            _openLineRows++;
         }
     }
 
@@ -75,6 +97,7 @@ public sealed partial class ControlOutput(ControlDescriptor controlDescriptor, C
     /// </summary>
     public void Clear() {
         _textBox.Clear();
+        _openLine = null;
     }
 
     /// <inheritdoc cref="OutputControl.IsScrolledToEnd"/>

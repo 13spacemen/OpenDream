@@ -31,6 +31,18 @@ public static class DreamStylesheet {
     /// <summary>Style class for the panel of a menu</summary>
     public const string StyleClassMenu = "DMFMenu";
 
+    /// <summary>Style class for the panel of the menu of atoms under the mouse, which looks different</summary>
+    public const string StyleClassAtomMenu = "DMFAtomMenu";
+
+    /// <summary>Style class for the list in a prompt, and the text above it</summary>
+    public const string StyleClassPromptList = "DMFPromptList";
+
+    /// <summary>Style class for the one-line edit control in a prompt</summary>
+    public const string StyleClassPromptEdit = "DMFPromptEdit";
+
+    /// <summary>The background of what's selected</summary>
+    public static readonly Color SelectionColor = Color.FromHex("#0078D7");
+
     /// <summary>Style class for the row of an entry in a menu, or a button that is one</summary>
     public const string StyleClassMenuItem = "DMFMenuItem";
 
@@ -145,20 +157,26 @@ public static class DreamStylesheet {
             .Prop(LineEdit.StylePropertyCursorColor, textColor); // Has the same name in a TextEdit
     }
 
-    private static readonly Color MenuHoverColor = Color.FromHex("#EFEFEF");
+    private static readonly Color MenuHoverColor = Color.FromHex("#F0F0F0");
 
     private static StyleBoxFlat MakeMenuStyleBox() {
         return new StyleBoxFlat {
             BackgroundColor = Color.FromHex("#F9F9F9"),
-            BorderColor = Color.FromHex("#CCCCCC"),
+            BorderColor = Color.FromHex("#E5E5E5"),
             BorderThickness = new Thickness(1)
         };
     }
 
-    private static StyleBoxFlat MakeMenuItemStyleBox(Color color) {
-        return new StyleBoxFlat {
-            BackgroundColor = color,
-            Padding = new Thickness(3, 1)
+    private static StyleBoxMenuItem MakeMenuItemStyleBox(Color color) {
+        return new StyleBoxMenuItem(color);
+    }
+
+    private static StyleBoxBevel MakePromptEditStyleBox() {
+        return new StyleBoxBevel(StyleBoxBevel.Shape.Sunken, Color.White) {
+            ContentMarginLeftOverride = 3,
+            ContentMarginTopOverride = 3,
+            ContentMarginRightOverride = 3,
+            ContentMarginBottomOverride = 7
         };
     }
 
@@ -198,7 +216,11 @@ public static class DreamStylesheet {
             Element<PanelContainer>().Class("MapBackground")
                 .Prop("panel", new StyleBoxFlat { BackgroundColor = Color. Black}),
 
-            Element<PanelContainer>().Class("ContextMenuBackground").Prop("panel", MakeMenuStyleBox()),
+            Element<PanelContainer>().Class(StyleClassAtomMenu).Prop("panel", new StyleBoxFlat {
+                BackgroundColor = DefaultBackgroundColor,
+                BorderColor = Color.FromHex("#A0A0A0"),
+                BorderThickness = new Thickness(1)
+            }),
             Element<PanelContainer>().Class(StyleClassMenu).Prop("panel", MakeMenuStyleBox()),
 
             Element<PanelContainer>().Class(ControlInfo.StyleClassDMFInfo)
@@ -308,6 +330,10 @@ public static class DreamStylesheet {
                 .Prop("font-color", Color.Black)
                 .Prop("cursor-color", Color.Black),
 
+            // Windows puts the text at the top of an edit control
+            Element<LineEdit>().Class(StyleClassPromptEdit)
+                .Prop(LineEdit.StylePropertyStyleBox, MakePromptEditStyleBox()),
+
             // LineEdit non-editable text color
             Element<LineEdit>().Class(LineEdit.StyleClassLineEditNotEditable)
                 .Prop("font-color", Color.FromHex("#363636")),
@@ -342,6 +368,15 @@ public static class DreamStylesheet {
                     ContentMarginRightOverride = 8,
                     Padding = new Thickness(2, 2, 1, 1)
                 }),
+
+            // The list in a prompt has no space between its entries
+            Element<ItemList>().Class(StyleClassPromptList)
+                .Prop(ItemList.StylePropertyBackground, new StyleBoxFlat { BackgroundColor = Color.White })
+                .Prop(ItemList.StylePropertyItemBackground, new StyleBoxListItem(Color.Transparent))
+                .Prop(ItemList.StylePropertySelectedItemBackground, new StyleBoxListItem(SelectionColor)),
+
+            Element().Class(StyleClassPromptList)
+                .Prop("font", menuFont),
 
             // TabContainer
             Element<TabContainer>()

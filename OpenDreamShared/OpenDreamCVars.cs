@@ -261,10 +261,10 @@ public abstract class OpenDreamCVars {
 
     /// <summary>
     /// The category the 3D view's own verbs are listed in: to turn it on and off, turn its camera and have the camera follow
-    /// the way the player faces. Empty to leave them out.
+    /// the way the player faces. Empty to leave them out, as BYOND has no such tab.
     /// </summary>
     public static readonly CVarDef<string> View3DVerbCategory =
-        CVarDef.Create("opendream.view3d_verb_category", "OOC", CVar.CLIENTONLY | CVar.ARCHIVE);
+        CVarDef.Create("opendream.view3d_verb_category", "", CVar.CLIENTONLY | CVar.ARCHIVE);
 
     /// <summary>
     /// Verbs that only the mob of a player in the lobby has, as they're typed, separated by commas. A lobby is shown in 2D

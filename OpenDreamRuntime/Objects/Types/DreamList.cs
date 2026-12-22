@@ -21,6 +21,19 @@ public class DreamList : DreamObject, IDreamList {
 
     public virtual bool IsAssociative => _associativeValues is { Count: > 0 };
 
+    /// <summary>
+    /// Adds something to the contents of an atom. BYOND has mobs after everything else in there.
+    /// </summary>
+    public static void AddMovable(List<DreamObjectMovable> contents, DreamObjectMovable movable) {
+        var index = contents.Count;
+        if (movable is not DreamObjectMob) {
+            while (index > 0 && contents[index - 1] is DreamObjectMob)
+                index--;
+        }
+
+        contents.Insert(index, movable);
+    }
+
     private readonly List<DreamValue> _elements;
     private Dictionary<DreamValue, DreamValue>? _associativeValues;
 
@@ -1907,7 +1920,7 @@ public sealed class AreaContentsList(DreamObjectDefinition listDef, DreamObjectA
         if (!key.TryGetValueAsInteger(out var index))
             throw new DMException($"Invalid index into area contents list: {key}");
 
-        foreach (var turf in area.Turfs) {
+        foreach (var turf in area.SortedTurfs) {
             if (index < 1)
                 break;
 
@@ -1935,7 +1948,7 @@ public sealed class AreaContentsList(DreamObjectDefinition listDef, DreamObjectA
     }
 
     public override IEnumerable<DreamValue> Enumerate() {
-        foreach (var turf in area.Turfs) {
+        foreach (var turf in area.SortedTurfs) {
             yield return new(turf);
 
             foreach (var movable in turf.Contents.Movables)
@@ -1997,7 +2010,7 @@ public sealed class AreaContentsList(DreamObjectDefinition listDef, DreamObjectA
 // mob.contents, obj.contents list
 public sealed class MovableContentsList(DreamObjectDefinition listDef, DreamObjectMovable owner) : DreamList(listDef, 0) {
     /// <summary>
-    /// What's in the owner, in the order it went in. Null until something does, as most movables never hold anything.
+    /// What's in the owner, in the order it went in but with mobs last. Null until something does, as most movables never hold anything.
     /// </summary>
     private List<DreamObjectMovable>? _movables;
 
@@ -2006,7 +2019,7 @@ public sealed class MovableContentsList(DreamObjectDefinition listDef, DreamObje
     /// this list goes through.
     /// </summary>
     public void OnEntered(DreamObjectMovable movable) {
-        (_movables ??= new(1)).Add(movable);
+        AddMovable(_movables ??= new(1), movable);
     }
 
     /// <inheritdoc cref="OnEntered"/>

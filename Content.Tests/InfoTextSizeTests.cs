@@ -62,13 +62,13 @@ public sealed class InfoTextSizeTests : ContentUnitTest {
     public void StatLinesAreTheSizeOfVerbs() {
         var info = new ControlInfo(new ControlDescriptorInfo(), null!);
         var stats = new StatPanel(info, IoCManager.Resolve<IEntitySystemManager>(), "Status");
-        stats.UpdateLines([("Game Mode:", "Secret", null, 0), ("Player", "(Playing)", null, 0)]);
+        stats.UpdateLines([new("Game Mode:", "Secret"), new("Player", "(Playing)")]);
 
         var verbs = new VerbPanel("OOC");
         verbs.RefreshVerbs([(0, ClientObjectReference.Client, new VerbSystem.VerbInfo {Name = "Who", Category = "OOC", Arguments = []})]);
 
         Assert.Multiple(() => {
-            Assert.That(GetFontSizes<RichTextLabel>(stats), Is.EqualTo(new[] { 8, 8, 8, 8 }));
+            Assert.That(GetFontSizes<RichTextLabel>(stats), Is.EqualTo(new[] { 8, 8, 8, 8, 8, 8 }));
             Assert.That(GetFontSizes<Label>(verbs), Is.EqualTo(new[] { 8 }));
         });
     }

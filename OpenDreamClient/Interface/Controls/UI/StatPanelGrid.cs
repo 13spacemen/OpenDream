@@ -13,43 +13,54 @@ internal static class InfoGridRow {
 }
 
 /// <summary>
-/// Lays out the lines of a stat panel like BYOND does. Its children are the name and the value of each line.
+/// Lays out the lines of a stat panel like BYOND does. Its children are the name, the value and the suffix of each line.
 /// </summary>
 internal sealed class StatPanelGrid : Container {
+    private const int Columns = 3;
     private const float Margins = InfoGridRow.MarginLeft + InfoGridRow.MarginRight;
     private const float RowGap = 4; // Below a line that's higher than one of text
 
-    private float _nameWidth;
+    private readonly float[] _widths = new float[Columns];
 
     protected override Vector2 MeasureOverride(Vector2 availableSize) {
-        // As wide as the longest name. The margins stay if there are no names.
-        _nameWidth = Margins;
-        for (int i = 0; i < ChildCount; i += 2) {
-            GetChild(i).Measure(availableSize);
-            _nameWidth = Math.Max(_nameWidth, GetChild(i).DesiredSize.X + Margins);
+        // Each column is as wide as its longest text. The margins stay if there is none.
+        // The suffixes are measured before the values, which wrap in what's left.
+        foreach (var column in new[] { 0, 2, 1 }) {
+            var available = availableSize;
+            if (column == 1)
+                available.X = Math.Max(0, availableSize.X - _widths[0] - _widths[2] - InfoGridRow.MarginLeft);
+
+            var width = 0f;
+            for (int i = column; i < ChildCount; i += Columns) {
+                GetChild(i).Measure(available);
+                width = Math.Max(width, GetChild(i).DesiredSize.X);
+            }
+
+            _widths[column] = column == 2 && width == 0 ? 0 : width + Margins;
         }
 
-        var valueWidth = 0f;
         var height = 0f;
-        for (int i = 0; i < ChildCount; i += 2) {
-            var value = GetChild(i + 1);
-
-            value.Measure(availableSize with { X = Math.Max(0, availableSize.X - _nameWidth - InfoGridRow.MarginLeft) });
-            valueWidth = Math.Max(valueWidth, value.DesiredSize.X);
+        for (int i = 0; i < ChildCount; i += Columns)
             height += GetRowHeight(i);
-        }
 
-        return new Vector2(_nameWidth + InfoGridRow.MarginLeft + valueWidth, height);
+        return new Vector2(_widths[0] + _widths[1] + _widths[2] - InfoGridRow.MarginRight, height);
     }
 
     protected override Vector2 ArrangeOverride(Vector2 finalSize) {
         var y = 0f;
-        for (int i = 0; i < ChildCount; i += 2) {
+        for (int i = 0; i < ChildCount; i += Columns) {
             var height = GetRowHeight(i);
-            var valueLeft = _nameWidth + InfoGridRow.MarginLeft;
+            var x = 0f;
 
-            GetChild(i).Arrange(new UIBox2(InfoGridRow.MarginLeft, y, _nameWidth, y + height));
-            GetChild(i + 1).Arrange(new UIBox2(valueLeft, y, Math.Max(valueLeft, finalSize.X), y + height));
+            for (int column = 0; column < Columns; column++) {
+                var left = x + InfoGridRow.MarginLeft;
+                x += _widths[column];
+
+                // Without suffixes, all that's left of a line belongs to its value
+                var right = column == 1 && _widths[2] == 0 ? finalSize.X : x;
+                GetChild(i + column).Arrange(new UIBox2(left, y, Math.Max(left, right), y + height));
+            }
+
             y += height;
         }
 
@@ -57,7 +68,9 @@ internal sealed class StatPanelGrid : Container {
     }
 
     private float GetRowHeight(int index) {
-        var content = Math.Max(GetChild(index).DesiredSize.Y, GetChild(index + 1).DesiredSize.Y);
+        var content = 0f;
+        for (int column = 0; column < Columns; column++)
+            content = Math.Max(content, GetChild(index + column).DesiredSize.Y);
 
         return Math.Max(index == 0 ? InfoGridRow.FirstHeight : InfoGridRow.Height, content + RowGap);
     }

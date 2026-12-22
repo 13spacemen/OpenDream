@@ -16,6 +16,7 @@ using Robust.Client.Graphics;
 using Robust.Client.UserInterface;
 using Robust.Client.UserInterface.Controls;
 using Robust.Shared.GameObjects;
+using Robust.Shared.Maths;
 
 namespace Content.IntegrationTests;
 
@@ -194,6 +195,64 @@ public sealed partial class GameTests {
             mob.Delete();
             target.Delete();
             holder.Delete();
+        });
+    }
+
+    /// <summary>
+    /// Turfs can have verbs too. The client didn't offer them, so nobody could use space2003's engine injectors.
+    /// </summary>
+    [Test]
+    public async Task TurfsHaveVerbs() {
+        ClientObjectReference near = new((4, 3), 1), far = new((5, 3), 1), below = new((3, 3), 1), plain = new((2, 3), 1);
+        DreamObjectMovable mob = null;
+
+        await _server.WaitAssertion(() => {
+            var mapManager = _server.ResolveDependency<IDreamMapManager>();
+            var definition = _server.ResolveDependency<DreamObjectTree>().GetTreeEntry("/turf/with_verb").ObjectDefinition;
+
+            foreach (var position in new Vector2i[] { (3, 3), (4, 3), (5, 3) }) {
+                Assert.That(mapManager.TryGetTurfAt(position, 1, out var turf));
+                mapManager.SetTurf(turf, definition, new());
+            }
+
+            Assert.That(mapManager.TryGetTurfAt((3, 3), 1, out var mobTurf));
+            mob = CreateMovable("/mob/test", mobTurf);
+            var connection = _server.ResolveDependency<DreamManager>().Connections.Single(c => c.Session != null);
+            connection.Mob = (DreamObjectMob)mob;
+            connection.Eye = mob;
+        });
+        await RunTicksSync(_client, _server, 10);
+
+        await _client.WaitAssertion(() => {
+            var verbSystem = _client.ResolveDependency<IEntityManager>().System<ClientVerbSystem>();
+            string[] GetVerbs(ClientObjectReference turf) => verbSystem.GetExecutableVerbs()
+                .Where(verb => verb.Src.Equals(turf)).Select(verb => verb.VerbInfo.Name).Order().ToArray();
+
+            Assert.Multiple(() => {
+                Assert.That(GetVerbs(near), Is.EqualTo(new[] { "turf_in_oview" }));
+                Assert.That(GetVerbs(below), Is.EqualTo(new[] { "turf_in_oview", "turf_usr_loc" }));
+                Assert.That(GetVerbs(far), Is.Empty, "Too far away");
+                Assert.That(GetVerbs(plain), Is.Empty);
+                Assert.That(verbSystem.GetExecutableVerbs(near).Select(verb => verb.VerbInfo.Name), Is.EqualTo(new[] { "turf_in_oview" }));
+            });
+
+            var (id, src, _) = verbSystem.GetExecutableVerbs(near).Single();
+            verbSystem.ExecuteVerb(src, id, []);
+        });
+        await RunTicksSync(_client, _server, 10);
+
+        await _server.WaitAssertion(() => {
+            var mapManager = _server.ResolveDependency<IDreamMapManager>();
+            Assert.That(mapManager.TryGetTurfAt((4, 3), 1, out var used));
+            Assert.That(mapManager.TryGetTurfAt((5, 3), 1, out var unused));
+            Assert.That(used.GetVariable("name"), Is.EqualTo(new DreamValue("used")));
+            Assert.That(unused.GetVariable("name"), Is.Not.EqualTo(new DreamValue("used")));
+
+            var definition = _server.ResolveDependency<DreamObjectTree>().GetTreeEntry("/turf").ObjectDefinition;
+            foreach (var position in new Vector2i[] { (3, 3), (4, 3), (5, 3) }) {
+                Assert.That(mapManager.TryGetTurfAt(position, 1, out var turf));
+                mapManager.SetTurf(turf, definition, new());
+            }
         });
     }
 
