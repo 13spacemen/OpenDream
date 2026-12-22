@@ -5,6 +5,7 @@ using System.Text.RegularExpressions;
 using NUnit.Framework;
 using OpenDreamClient.Interface;
 using OpenDreamClient.Interface.Controls;
+using OpenDreamClient.Interface.Controls.UI;
 using OpenDreamShared.Interface.DMF;
 using Robust.Client.Graphics;
 using Robust.Client.UserInterface.Controls;
@@ -82,7 +83,7 @@ public sealed class MultiLineInputTests : ContentUnitTest {
         // Changing something else must not take away what the player typed
         input.SetProperty("background-color", "#102030", manualWinset: true);
         Assert.That(GetText(input), Is.EqualTo("first\nsecond\n\nfourth"));
-        Assert.That(((StyleBoxFlat)((PanelContainer)input.UIElement).PanelOverride!).BackgroundColor, Is.EqualTo(Color.FromHex("#102030")));
+        Assert.That(((StyleBoxBevel)((PanelContainer)input.UIElement).PanelOverride!).Background, Is.EqualTo(Color.FromHex("#102030")));
     }
 
     [Test]

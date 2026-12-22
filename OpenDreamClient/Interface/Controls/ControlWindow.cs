@@ -40,6 +40,9 @@ public sealed partial class ControlWindow : InterfaceControl {
     private const int MaxWorldNameLength = 512;
 
     public string Title => WindowDescriptor.Title.Value;
+
+    /// <summary>Whether browse() opened this for a page, rather than it being in the skin. It has the page's title.</summary>
+    public bool IsBrowsePopup { get; init; }
     public InterfaceMacroSet Macro => InterfaceManager.MacroSets[WindowDescriptor.Macro.AsRaw()];
 
     public WindowDescriptor WindowDescriptor => (WindowDescriptor)ElementDescriptor;
@@ -119,7 +122,7 @@ public sealed partial class ControlWindow : InterfaceControl {
             _menuContainer.PanelOverride = new StyleBoxFlat(Color.White);
             _menuContainer.Stylesheet = null;
             _menuTheme = null;
-            _statusBar.PanelOverride = new StyleBoxFlat(DreamStylesheet.DefaultBackgroundColor);
+            _statusBar.PanelOverride = MakeStatusBarStyleBox(DreamStylesheet.DefaultBackgroundColor);
             _statusLabel.FontColorOverride = Color.Black;
             return;
         }
@@ -131,7 +134,7 @@ public sealed partial class ControlWindow : InterfaceControl {
         if (textColor == Color.Black || textColor == Color.Transparent)
             textColor = DreamStylesheet.ContrastingTextColor(background);
 
-        _statusBar.PanelOverride = new StyleBoxFlat(background);
+        _statusBar.PanelOverride = MakeStatusBarStyleBox(background);
         _statusLabel.FontColorOverride = textColor;
 
         _menuContainer.PanelOverride = new StyleBoxFlat(background);
@@ -508,6 +511,15 @@ public sealed partial class ControlWindow : InterfaceControl {
         _canvas.OnResized += CanvasOnResized;
 
         return container;
+    }
+
+    /// <summary>The status bar has a line above it</summary>
+    private static StyleBoxFlat MakeStatusBarStyleBox(Color background) {
+        return new StyleBoxFlat {
+            BackgroundColor = background,
+            BorderColor = DreamStylesheet.Shade(background, 0.1f),
+            BorderThickness = new Thickness(0, 1, 0, 0)
+        };
     }
 
     private void CanvasOnResized() {

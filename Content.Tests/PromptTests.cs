@@ -119,7 +119,7 @@ public sealed class PromptTests : ContentUnitTest {
         var prompt = new MessagePrompt("Title", "Message", "default", true, (type, value) => _answers.Add((type, value)));
 
         Descendants(prompt).OfType<TextEdit>().Single().InsertAtCursor("BPM: 150\r\nC4,D4\r\n\r\nE4");
-        Call(prompt, "ButtonClicked", "Ok");
+        Call(prompt, "ButtonClicked", "OK");
 
         Assert.That(_answers, Is.EqualTo(new[] { (DreamValueType.Message, (object)"BPM: 150\nC4,D4\n\nE4") }));
     }
@@ -151,7 +151,7 @@ public sealed class PromptTests : ContentUnitTest {
 
         prompt.AddNoneButton();
         Assert.That(Descendants(prompt).OfType<Button>().SelectMany(Descendants).OfType<Label>().Select(label => label.Text),
-            Is.SupersetOf(new[] { "Ok", "Cancel", "None" }));
+            Is.SupersetOf(new[] { "OK", "Cancel", "None" }));
 
         typeof(PromptWindow).GetMethod("ButtonClicked", BindingFlags.NonPublic | BindingFlags.Instance)!.Invoke(prompt, [button]);
         Assert.That(_answers, Is.EqualTo(new[] { (expected, (object?)null) }));
@@ -356,11 +356,12 @@ public sealed class PromptTests : ContentUnitTest {
         Assert.That(GetList(prompt).GlobalRect, Is.EqualTo(GetVisibleBox(prompt)));
         Assert.That(GetList(prompt).Width, Is.EqualTo(prompt.Width - 10));
 
-        // Nor does one that only fits because the message made the window wider
-        var entry = LongEntry[..35];
+        // Nor does one that only fits because the message's scroll bar made the window wider
+        var longMessage = string.Concat(Enumerable.Repeat(LongEntry, 20));
+        var entry = LongEntry[..29];
         Assert.That(GetHorizontalBar(CreateListPrompt([entry, "One", "Two"])), Is.Not.Null);
-        var height = GetList(CreateListPrompt(["Zero", "One", "Two"], message: LongEntry)).Height;
-        prompt = CreateListPrompt([entry, "One", "Two"], message: LongEntry);
+        var height = GetList(CreateListPrompt(["Zero", "One", "Two"], message: longMessage)).Height;
+        prompt = CreateListPrompt([entry, "One", "Two"], message: longMessage);
         Assert.That(GetHorizontalBar(prompt), Is.Null);
         Assert.That(GetList(prompt).Height, Is.EqualTo(height));
     }
@@ -665,12 +666,12 @@ public sealed class PromptTests : ContentUnitTest {
 
         var lines = GetMessage(prompt).Text!.Split('\n');
         Assert.That(lines.Length, Is.GreaterThan(7));
-        Assert.That(lines.Select(line => line.Length), Is.All.LessThanOrEqualTo(45));
+        Assert.That(lines.Select(line => line.Length), Is.All.LessThanOrEqualTo(28));
         Assert.That(string.Concat(lines).Replace(" ", ""), Is.EqualTo(TransmissionMessage.Replace(" ", "")));
         Assert.That(lines, Has.None.StartsWith(" ").And.None.EndsWith(" "));
 
         Assert.That(oneLine.DesiredSize.X, Is.EqualTo(300));
-        Assert.That(prompt.DesiredSize.X, Is.EqualTo(lines.Max(line => line.Length) * 10 + 20));
+        Assert.That(prompt.DesiredSize.X, Is.EqualTo(300));
         Assert.That(GetMessage(prompt).Width, Is.EqualTo(prompt.Width - 20));
         Assert.That(GetMessage(prompt).Height, Is.EqualTo(lines.Length * TestFont.Height));
         AssertButtonsAreShown(oneLine);
@@ -680,20 +681,20 @@ public sealed class PromptTests : ContentUnitTest {
     [TestCase("", "")]
     [TestCase("Message", "Message")]
     [TestCase("[b]Bold[/b] <b>\n\n  Indented", "[b]Bold[/b] <b>\n\n  Indented")]
-    [TestCase("123456789012345678901234567890123456789012345", "123456789012345678901234567890123456789012345")]
-    [TestCase("123456789012345678901234567890123456789012345  ", "123456789012345678901234567890123456789012345")]
-    [TestCase("12345678901234567890123456789012345678 012345 ", "12345678901234567890123456789012345678 012345")]
-    [TestCase("123456789012345678901234567890123456789012345  6", "123456789012345678901234567890123456789012345\n6")]
-    [TestCase("12345678901234567890123456789012345678901 34 6", "12345678901234567890123456789012345678901 34\n6")]
-    [TestCase("12345678901234567890123456789012345678901 3456", "12345678901234567890123456789012345678901\n3456")]
-    [TestCase("1234567890123456789012345678901234567890123456", "123456789012345678901234567890123456789012345\n6")]
-    [TestCase("/obj 123456789012345678901234567890123456789012345", "/obj\n123456789012345678901234567890123456789012345")]
-    [TestCase("  123456789012345678901234567890123456789012345", "  1234567890123456789012345678901234567890123\n45")]
+    [TestCase("1234567890123456789012345678", "1234567890123456789012345678")]
+    [TestCase("1234567890123456789012345678  ", "1234567890123456789012345678")]
+    [TestCase("123456789012345678901 345678 ", "123456789012345678901 345678")]
+    [TestCase("1234567890123456789012345678  9", "1234567890123456789012345678\n9")]
+    [TestCase("123456789012345678901234 67 9", "123456789012345678901234 67\n9")]
+    [TestCase("123456789012345678901234 6789", "123456789012345678901234\n6789")]
+    [TestCase("12345678901234567890123456789", "1234567890123456789012345678\n9")]
+    [TestCase("/obj 1234567890123456789012345678", "/obj\n1234567890123456789012345678")]
+    [TestCase("  1234567890123456789012345678", "  12345678901234567890123456\n78")]
     public void MessageLines(string message, string expected) {
         var prompt = LayOut(new TextPrompt("Title", message, "", true, null));
 
         Assert.That(GetMessage(prompt).Text, Is.EqualTo(expected));
-        Assert.That(prompt.DesiredSize.X, Is.LessThanOrEqualTo(470));
+        Assert.That(prompt.DesiredSize.X, Is.LessThanOrEqualTo(300));
     }
 
     [Test]
@@ -701,7 +702,7 @@ public sealed class PromptTests : ContentUnitTest {
         var text = string.Concat(Enumerable.Repeat(LongEntry, 20));
 
         foreach (var create in PromptTypes)
-            Assert.That(LayOut(create(text)).DesiredSize.X, Is.EqualTo(480), "The scroll bar is 10 wide");
+            Assert.That(LayOut(create(text)).DesiredSize.X, Is.EqualTo(310), "The scroll bar is 10 wide");
 
         Assert.That(LayOut(new TextPrompt(text, "Message", text, true, null)).DesiredSize.X, Is.EqualTo(300));
         Assert.That(LayOut(new MessagePrompt(text, "Message", text, true, null)).DesiredSize.X, Is.EqualTo(300));
@@ -755,7 +756,7 @@ public sealed class PromptTests : ContentUnitTest {
             prompt.Dismiss();
         }
 
-        Assert.That(sizes[1].X, Is.GreaterThan(sizes[0].X).And.LessThanOrEqualTo(470));
+        Assert.That(sizes[1].X, Is.EqualTo(sizes[0].X));
         Assert.That(sizes[1].Y, Is.GreaterThan(sizes[0].Y));
         Assert.That(sizes[2], Is.EqualTo(sizes[0]));
         Assert.That(sizes[3], Is.EqualTo(sizes[1]));

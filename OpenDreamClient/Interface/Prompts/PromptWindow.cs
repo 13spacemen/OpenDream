@@ -10,9 +10,9 @@ namespace OpenDreamClient.Interface.Prompts;
 public abstract class PromptWindow : Control {
     /// <summary>
     /// How wide the message can be before it goes on to the next line.
-    /// That's about 57 characters, as in BYOND's text prompt: its message is 280 pixels wide, in a smaller font.
+    /// That's as wide as it is in BYOND's text prompt, about 57 characters.
     /// </summary>
-    private const float MaxMessageWidth = 450;
+    private const float MaxMessageWidth = 280;
 
     /// <summary>
     /// How high the message can be before it scrolls, so that the buttons below it stay on the screen
@@ -52,7 +52,7 @@ public abstract class PromptWindow : Control {
         _buttonPanel = new BoxContainer();
         _buttonPanel.Margin = new Thickness(5);
         _buttonPanel.Orientation = BoxContainer.LayoutOrientation.Horizontal;
-        _buttonPanel.HorizontalAlignment = HAlignment.Right;
+        _buttonPanel.HorizontalAlignment = HAlignment.Center;
         _buttonPanel.VerticalAlignment = VAlignment.Bottom;
 
         InputControl = new Control {
@@ -75,12 +75,21 @@ public abstract class PromptWindow : Control {
 
     protected void CreateButton(string text, bool isDefault) {
         Button button = new Button() {
-            Margin = new Thickness(15, 0, 0, 0),
-            Children = { new PromptLabel(text, MaxMessageWidth) { Margin = new Thickness(5, 2, 5, 2) } }
+            Margin = new Thickness(15, 0),
+            MinSize = new Vector2(75, 23),
+            Children = {
+                new PromptLabel(text, MaxMessageWidth) {
+                    Margin = new Thickness(5, 2),
+                    HorizontalAlignment = HAlignment.Center,
+                    VerticalAlignment = VAlignment.Center
+                }
+            }
         };
 
-        if (isDefault)
+        if (isDefault) {
             DefaultButton = text;
+            button.AddStyleClass(DreamStylesheet.StyleClassDefaultButton);
+        }
 
         button.OnPressed += _ => ButtonClicked(text);
         _buttonPanel.Children.Add(button);

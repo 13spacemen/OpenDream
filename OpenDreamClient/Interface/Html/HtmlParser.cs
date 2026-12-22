@@ -25,6 +25,13 @@ public static class HtmlParser {
     private static Regex TagRegex => _tagRegex ??= new Regex(@"<\s*/?[a-zA-Z!][^>]*>");
     private static Regex EntityRegex => _entityRegex ??= new Regex(@"&(#?\w+);");
 
+    // A web address in the text, without the punctuation after it
+    private static Regex? _addressRegex;
+    private static Regex AddressRegex => _addressRegex ??= new Regex(@"\bhttps?://[^\s<>""]*[^\s<>""'.,;:!?)\]]", RegexOptions.IgnoreCase);
+
+    private static Regex? _titleRegex;
+    private static Regex TitleRegex => _titleRegex ??= new Regex("<title[^>]*>(.*?)</title", RegexOptions.IgnoreCase | RegexOptions.Singleline);
+
     /// <summary>
     /// The tags in what <see cref="ParseForLabel"/> makes. A label only draws a few of the engine's own unless it's given these.
     /// </summary>
@@ -50,7 +57,12 @@ public static class HtmlParser {
         var outerTags = new Stack<(MapTextStyle Style, MarkupParameter? Href)>();
         foreach (var node in parsed) {
             if (node.Name == null) {
-                appendTo.PushTag(node);
+                if (linkColor != null && href == null && node.Value.StringValue is { } plainText) {
+                    var fontPath = outerTags.Count > 0 ? MapTextFonts.Select(style with { SizePx = 16 }).Path : null;
+                    hasLinks |= PushTextWithLinks(appendTo, plainText, fontPath, linkColor.Value);
+                } else {
+                    appendTo.PushTag(node);
+                }
             } else if (node.Closing) {
                 appendTo.Pop();
                 (style, href) = outerTags.Pop();
@@ -85,6 +97,30 @@ public static class HtmlParser {
         }
 
         return hasLinks;
+    }
+
+    /// <summary>
+    /// Adds text, with the web addresses in it as links. BYOND does so without an &lt;a&gt; around them.
+    /// </summary>
+    /// <returns>Whether there are any</returns>
+    private static bool PushTextWithLinks(FormattedMessage appendTo, string text, string? fontPath, Color linkColor) {
+        var end = 0;
+        foreach (Match address in AddressRegex.Matches(text)) {
+            if (address.Index > end)
+                appendTo.AddText(text[end..address.Index]);
+
+            appendTo.PushTag(new MarkupNode("font", fontPath != null ? new(fontPath) : null, new() {
+                ["color"] = new(linkColor),
+                ["href"] = new(address.Value)
+            }));
+            appendTo.AddText(address.Value);
+            appendTo.Pop();
+            end = address.Index + address.Length;
+        }
+
+        if (end < text.Length)
+            appendTo.AddText(text[end..]);
+        return end > 0;
     }
 
     /// <param name="styleSheet">The control's style parameter, for the classes in the text</param>
@@ -252,6 +288,13 @@ public static class HtmlParser {
     /// </summary>
     public static string GetPlainText(string text) {
         return DecodeEntities(TagRegex.Replace(text, string.Empty));
+    }
+
+    /// <summary>The title of a page, from its &lt;title&gt;, or nothing if it has none</summary>
+    public static string GetTitle(string page) {
+        var title = TitleRegex.Match(page);
+
+        return DecodeEntities(string.Join(" ", title.Groups[1].Value.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries)));
     }
 
     private static string DecodeEntities(string text) {

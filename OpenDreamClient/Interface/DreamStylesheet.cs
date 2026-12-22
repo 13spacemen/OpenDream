@@ -28,6 +28,23 @@ public static class DreamStylesheet {
     /// </summary>
     public const string StyleClassStatusBar = "DMFStatusBar";
 
+    /// <summary>Style class for the panel of a menu</summary>
+    public const string StyleClassMenu = "DMFMenu";
+
+    /// <summary>Style class for the row of an entry in a menu, or a button that is one</summary>
+    public const string StyleClassMenuItem = "DMFMenuItem";
+
+    /// <summary>Style class for the text of a menu</summary>
+    public const string StyleClassMenuText = "DMFMenuText";
+
+    /// <summary>Style class for the button of a prompt that Enter presses</summary>
+    public const string StyleClassDefaultButton = "DMFDefaultButton";
+
+    /// <summary>Style class for the text of an output control</summary>
+    public const string StyleClassOutput = "DMFOutput";
+
+    public static readonly Color MenuSeparatorColor = Color.FromHex("#D7D7D7");
+
     private static StyleRule[] _baseRules = [];
 
     /// <summary>
@@ -69,8 +86,8 @@ public static class DreamStylesheet {
             BackgroundColor = background,
             BorderColor = border,
             BorderThickness = new Thickness(1, 1, 1, 0),
-            ContentMarginLeftOverride = 5,
-            ContentMarginRightOverride = 5,
+            ContentMarginLeftOverride = 6,
+            ContentMarginRightOverride = 6,
             ContentMarginBottomOverride = 5 // The selected button is positioned higher than the rest
         };
 
@@ -78,8 +95,8 @@ public static class DreamStylesheet {
             BackgroundColor = Shade(background, 0.1f),
             BorderColor = border,
             BorderThickness = new Thickness(1, 1, 1, 0),
-            ContentMarginLeftOverride = 5,
-            ContentMarginRightOverride = 5,
+            ContentMarginLeftOverride = 6,
+            ContentMarginRightOverride = 6,
             PaddingTop = 3 // Account for the active button's ContentMarginBottomOverride
         };
 
@@ -96,36 +113,26 @@ public static class DreamStylesheet {
     public static StyleRule[] MakeThemedMenuBarRules(Color background, Color textColor) {
         return [
             new StyleRule(new SelectorChild(
-                    new SelectorElement(typeof(MenuBar.MenuTopButton), null, null, null),
+                    new SelectorElement(typeof(WindowsMenuBar.Title), null, null, null),
                     new SelectorElement(typeof(Label), null, null, null)),
                 [
                     new StyleProperty(Label.StylePropertyFontColor, textColor)
                 ]),
 
-            Element<MenuBar.MenuTopButton>()
-                .Pseudo(MenuBar.MenuTopButton.StylePseudoClassHover)
-                .Prop(PanelContainer.StylePropertyPanel, new StyleBoxFlat {
-                    BackgroundColor = Shade(background, 0.2f),
-                    ContentMarginLeftOverride = 3,
-                    ContentMarginRightOverride = 3,
-                    ContentMarginTopOverride = 2,
-                    ContentMarginBottomOverride = 2,
-                })
+            Element<WindowsMenuBar.Title>().Pseudo("hover")
+                .Prop(PanelContainer.StylePropertyPanel, new StyleBoxFlat(Shade(background, 0.2f)))
         ];
     }
 
     /// <summary>
     /// A text input's box: a sunken border with the text and caret inset from it
     /// </summary>
-    public static StyleBoxFlat MakeLineEditStyleBox(Color background) {
-        return new StyleBoxFlat {
-            BackgroundColor = background,
-            BorderThickness = new Thickness(2, 2, 1, 1),
-            BorderColor = Color.FromHex("#abadb3"),
+    public static StyleBox MakeLineEditStyleBox(Color background) {
+        return new StyleBoxBevel(StyleBoxBevel.Shape.Sunken, background) {
             ContentMarginLeftOverride = 2 + 2,
-            ContentMarginTopOverride = 2 + 2,
+            ContentMarginTopOverride = 2,
             ContentMarginRightOverride = 2 + 1,
-            ContentMarginBottomOverride = 2 + 1,
+            ContentMarginBottomOverride = 2,
         };
     }
 
@@ -138,51 +145,50 @@ public static class DreamStylesheet {
             .Prop(LineEdit.StylePropertyCursorColor, textColor); // Has the same name in a TextEdit
     }
 
+    private static readonly Color MenuHoverColor = Color.FromHex("#EFEFEF");
+
+    private static StyleBoxFlat MakeMenuStyleBox() {
+        return new StyleBoxFlat {
+            BackgroundColor = Color.FromHex("#F9F9F9"),
+            BorderColor = Color.FromHex("#CCCCCC"),
+            BorderThickness = new Thickness(1)
+        };
+    }
+
+    private static StyleBoxFlat MakeMenuItemStyleBox(Color color) {
+        return new StyleBoxFlat {
+            BackgroundColor = color,
+            Padding = new Thickness(3, 1)
+        };
+    }
+
     public static Stylesheet Make() {
         var res = IoCManager.Resolve<IResourceCache>();
         var textureCloseButton = res.GetResource<TextureResource>("/Textures/Interface/cross.svg.png").Texture;
         var notoSansFont = res.GetResource<FontResource>("/Fonts/NotoSans-Regular.ttf");
         var notoSansBoldFont = res.GetResource<FontResource>("/Fonts/NotoSans-Bold.ttf");
-        var notoSansFont8 = new VectorFont(notoSansFont, 8);
-        var notoSansFont10 = new VectorFont(notoSansFont, 10);
-        var notoSansFont12 = new VectorFont(notoSansFont, 12);
+        // BYOND has its controls in 8pt and its output in 9.75pt
+        var controlFont = WindowsFont.Get(WindowsFont.SansSerif, 11) ?? (Font)new VectorFont(notoSansFont, 8);
+        var outputFont = WindowsFont.Get(WindowsFont.SansSerif, 13) ?? (Font)new VectorFont(notoSansFont, 12);
+        var menuFont = WindowsFont.Get(WindowsFont.Menu, 12) ?? (Font)new VectorFont(notoSansFont, 9);
         var notoSansBoldFont14 = new VectorFont(notoSansBoldFont, 14);
 
-        var scrollBarNormal = new StyleBoxFlat {
-            BackgroundColor = Color.Gray.WithAlpha(0.35f), ContentMarginLeftOverride = 10,
-            ContentMarginTopOverride = 10
+        var scrollBarTrack = new StyleBoxFlat(DefaultBackgroundColor);
+
+        var tabButtonActive = new StyleBoxBevel(StyleBoxBevel.Shape.Tab, DefaultBackgroundColor) {
+            ContentMarginTopOverride = 3,
+            ContentMarginLeftOverride = 6,
+            ContentMarginRightOverride = 6,
+            ContentMarginBottomOverride = 4, // The selected button is positioned higher than the rest
+            ExpandBottom = 1
         };
 
-        var scrollBarHovered = new StyleBoxFlat {
-            BackgroundColor = new Color(140, 140, 140).WithAlpha(0.35f), ContentMarginLeftOverride = 10,
-            ContentMarginTopOverride = 10
-        };
-
-        var scrollBarGrabbed = new StyleBoxFlat {
-            BackgroundColor = new Color(160, 160, 160).WithAlpha(0.35f), ContentMarginLeftOverride = 10,
-            ContentMarginTopOverride = 10
-        };
-
-        var tabButtonActive = new StyleBoxColoredTexture {
-            Texture = res.GetResource<TextureResource>("/Textures/Interface/TabButton.png"),
-            PatchMarginTop = 2,
-            PatchMarginBottom = 2,
-            PatchMarginLeft = 2,
-            PatchMarginRight = 2,
-            ContentMarginLeftOverride = 5,
-            ContentMarginRightOverride = 5,
-            ContentMarginBottomOverride = 5 // The selected button is positioned higher than the rest
-        };
-
-        var tabButtonInactive = new StyleBoxColoredTexture {
-            Texture = res.GetResource<TextureResource>("/Textures/Interface/TabButton.png"),
-            PatchMarginTop = 2,
-            PatchMarginBottom = 2,
-            PatchMarginLeft = 2,
-            PatchMarginRight = 2,
-            ContentMarginLeftOverride = 5,
-            ContentMarginRightOverride = 5,
-            PaddingTop = 3 // Account for the active button's ContentMarginBottomOverride
+        var tabButtonInactive = new StyleBoxBevel(StyleBoxBevel.Shape.Tab, DefaultBackgroundColor) {
+            ContentMarginTopOverride = 3,
+            ContentMarginLeftOverride = 6,
+            ContentMarginRightOverride = 6,
+            ContentMarginBottomOverride = 2,
+            PaddingTop = 2 // Account for the active button's ContentMarginBottomOverride
         };
 
         _baseRules = [
@@ -192,44 +198,37 @@ public static class DreamStylesheet {
             Element<PanelContainer>().Class("MapBackground")
                 .Prop("panel", new StyleBoxFlat { BackgroundColor = Color. Black}),
 
-            Element<PanelContainer>().Class("ContextMenuBackground")
-                .Prop("panel", new StyleBoxFlat() {
-                    BackgroundColor = Color.White,
-                    BorderColor = Color.DarkGray,
-                    BorderThickness = new Thickness(1)
-                }),
+            Element<PanelContainer>().Class("ContextMenuBackground").Prop("panel", MakeMenuStyleBox()),
+            Element<PanelContainer>().Class(StyleClassMenu).Prop("panel", MakeMenuStyleBox()),
 
             Element<PanelContainer>().Class(ControlInfo.StyleClassDMFInfo)
                 .Prop(PanelContainer.StylePropertyPanel, new StyleBoxFlat(DefaultBackgroundColor)),
 
             // Default font.
             Element()
-                .Prop("font", notoSansFont12)
+                .Prop("font", controlFont)
                 .Prop("font-color", Color.Black),
 
-            // VScrollBar grabber normal
+            // Scroll bars, which get thicker under the mouse
             Element<VScrollBar>()
-                .Prop(ScrollBar.StylePropertyGrabber, scrollBarNormal),
+                .Prop(ScrollBar.StylePropertyTrack, scrollBarTrack)
+                .Prop(ScrollBar.StylePropertyGrabber, new StyleBoxScrollThumb(true, 2)),
 
-            // VScrollBar grabber hovered
             Element<VScrollBar>().Pseudo(ScrollBar.StylePseudoClassHover)
-                .Prop(ScrollBar.StylePropertyGrabber, scrollBarHovered),
+                .Prop(ScrollBar.StylePropertyGrabber, new StyleBoxScrollThumb(true, 6)),
 
-            // VScrollBar grabber grabbed
             Element<VScrollBar>().Pseudo(ScrollBar.StylePseudoClassGrabbed)
-                .Prop(ScrollBar.StylePropertyGrabber, scrollBarGrabbed),
+                .Prop(ScrollBar.StylePropertyGrabber, new StyleBoxScrollThumb(true, 6)),
 
-            // HScrollBar grabber normal
             Element<HScrollBar>()
-                .Prop(ScrollBar.StylePropertyGrabber, scrollBarNormal),
+                .Prop(ScrollBar.StylePropertyTrack, scrollBarTrack)
+                .Prop(ScrollBar.StylePropertyGrabber, new StyleBoxScrollThumb(false, 2)),
 
-            // HScrollBar grabber hovered
             Element<HScrollBar>().Pseudo(ScrollBar.StylePseudoClassHover)
-                .Prop(ScrollBar.StylePropertyGrabber, scrollBarHovered),
+                .Prop(ScrollBar.StylePropertyGrabber, new StyleBoxScrollThumb(false, 6)),
 
-            // HScrollBar grabber grabbed
             Element<HScrollBar>().Pseudo(ScrollBar.StylePseudoClassGrabbed)
-                .Prop(ScrollBar.StylePropertyGrabber, scrollBarGrabbed),
+                .Prop(ScrollBar.StylePropertyGrabber, new StyleBoxScrollThumb(false, 6)),
 
             // Window background default color.
             Element().Class(DefaultWindow.StyleClassWindowPanel)
@@ -263,38 +262,35 @@ public static class DreamStylesheet {
             Element().Class(DefaultWindow.StyleClassWindowCloseButton).Pseudo(TextureButton.StylePseudoClassPressed)
                 .Prop(Control.StylePropertyModulateSelf, Color.FromHex("#808080")),
 
-            // Button style normal
-            Element<ContainerButton>().Class(ContainerButton.StyleClassButton).Pseudo(ContainerButton.StylePseudoClassNormal)
-                .Prop(ContainerButton.StylePropertyStyleBox, new StyleBoxFlat { BackgroundColor = Color.FromHex("#C0C0C0"), BorderThickness = new Thickness(1), BorderColor = Color.FromHex("#707070")}),
+            Element<ContainerButton>().Class(ContainerButton.StyleClassButton)
+                .Prop(ContainerButton.StylePropertyStyleBox, new StyleBoxBevel(StyleBoxBevel.Shape.RaisedDialog, DefaultBackgroundColor)),
 
-            // Button style hovered
-            Element<ContainerButton>().Class(ContainerButton.StyleClassButton).Pseudo(ContainerButton.StylePseudoClassHover)
-                .Prop(ContainerButton.StylePropertyStyleBox, new StyleBoxFlat { BackgroundColor = Color.FromHex("#D0D0D0"), BorderThickness = new Thickness(1), BorderColor = Color.FromHex("#707070")}),
+            Element<ContainerButton>().Class(ContainerButton.StyleClassButton, StyleClassDefaultButton)
+                .Prop(ContainerButton.StylePropertyStyleBox, new StyleBoxBevel(StyleBoxBevel.Shape.DefaultDialog, DefaultBackgroundColor)),
 
-            // Button style pressed
             Element<ContainerButton>().Class(ContainerButton.StyleClassButton).Pseudo(ContainerButton.StylePseudoClassPressed)
-                .Prop(ContainerButton.StylePropertyStyleBox, new StyleBoxFlat { BackgroundColor = Color.FromHex("#E0E0E0"), BorderThickness = new Thickness(1), BorderColor = Color.FromHex("#707070") }),
-
-            // Button style disabled
-            Element<ContainerButton>().Class(ContainerButton.StyleClassButton).Pseudo(ContainerButton.StylePseudoClassDisabled)
-                .Prop(ContainerButton.StylePropertyStyleBox, new StyleBoxFlat { BackgroundColor = Color.FromHex("#FAFAFA"), BorderThickness = new Thickness(1), BorderColor = Color.FromHex("#707070")}),
+                .Prop(ContainerButton.StylePropertyStyleBox, new StyleBoxBevel(StyleBoxBevel.Shape.Pressed, DefaultBackgroundColor)),
 
             // DMF ControlButton
             Element<Label>().Class(ControlButton.StyleClassDMFButton)
                 .Prop(Label.StylePropertyAlignMode, Label.AlignMode.Center)
-                .Prop(Label.StylePropertyFont, notoSansFont8),
+                .Prop(Label.StylePropertyFont, controlFont),
 
             // Verbs in an info control
             Element<Label>().Class(VerbPanel.StyleClassDMFVerb)
-                .Prop(Label.StylePropertyFont, notoSansFont8),
+                .Prop(Label.StylePropertyFont, controlFont),
 
             // Stat lines in an info control
             Element<RichTextLabel>().Class(StatPanel.StyleClassDMFStat)
-                .Prop(Label.StylePropertyFont, notoSansFont8),
+                .Prop(Label.StylePropertyFont, controlFont),
+
+            // Text in an output control
+            Element<RichTextLabel>().Class(StyleClassOutput)
+                .Prop(Label.StylePropertyFont, outputFont),
 
             // DMF window's status bar
             Element<Label>().Class(StyleClassStatusBar)
-                .Prop(Label.StylePropertyFont, notoSansFont10),
+                .Prop(Label.StylePropertyFont, menuFont),
 
             // CheckBox unchecked
             Element<TextureRect>().Class(CheckBox.StyleClassCheckBox)
@@ -328,18 +324,14 @@ public static class DreamStylesheet {
 
             // ItemList selected item
             Element<ItemList>()
-                .Prop(ItemList.StylePropertyBackground, new StyleBoxFlat {
-                    BackgroundColor = Color.White,
-                    BorderThickness = new Thickness(2, 2, 1, 1), // pretend shadow effect
-                    BorderColor = Color.FromHex("#abadb3")
-                })
+                .Prop(ItemList.StylePropertyBackground, new StyleBoxBevel(StyleBoxBevel.Shape.Sunken, Color.White))
                 .Prop(ItemList.StylePropertyItemBackground, new StyleBoxFlat {
                     ContentMarginLeftOverride = 4,
                     ContentMarginRightOverride = 8,
                     Padding = new Thickness(2, 2, 1, 1)
                 })
                 .Prop(ItemList.StylePropertySelectedItemBackground, new StyleBoxFlat {
-                    BackgroundColor = Color.FromHex("#0000aa99"),
+                    BackgroundColor = Color.FromHex("#0078D7"),
                     // this is INTENDED do not make the overrides a padding
                     ContentMarginLeftOverride = 4,
                     ContentMarginRightOverride = 8,
@@ -353,14 +345,14 @@ public static class DreamStylesheet {
 
             // TabContainer
             Element<TabContainer>()
-                .Prop(TabContainer.StylePropertyPanelStyleBox, new StyleBoxInfoPanel(DefaultBackgroundColor))
+                .Prop(TabContainer.StylePropertyPanelStyleBox, new StyleBoxBevel(StyleBoxBevel.Shape.TabPanel, DefaultBackgroundColor))
                 // Active tab style
                 .Prop(TabContainer.StylePropertyTabStyleBox, tabButtonActive)
                 // Inactive tab style
                 .Prop(TabContainer.StylePropertyTabStyleBoxInactive, tabButtonInactive)
                 .Prop(TabContainer.stylePropertyTabFontColor, Color.Black)
                 .Prop(TabContainer.StylePropertyTabFontColorInactive, Color.Black)
-                .Prop("font", notoSansFont10),
+                .Prop("font", controlFont),
 
             //BarControl - composed of ProgressBar and Slider
             Element<ProgressBar>()
@@ -372,36 +364,27 @@ public static class DreamStylesheet {
                 .Prop(Slider.StylePropertyGrabber, new StyleBoxFlat { BackgroundColor = Color.Transparent, BorderThickness = new Thickness(1), BorderColor = Color.Black, ContentMarginLeftOverride=10, ContentMarginRightOverride=10})
                 .Prop(Slider.StylePropertyFill, new StyleBoxFlat { BackgroundColor = Color.Transparent, BorderThickness = new Thickness(0), BorderColor = Color.Black}),
 
-            // that thing on the top, some might say "topbar"
-            Element<MenuBar>()
-                .Prop(PanelContainer.StylePropertyPanel, new StyleBoxFlat {
-                    Padding = new Thickness(1)
-                }),
+            // Menus, and the names of the menus in a menu bar
+            Element<Label>().Class(StyleClassMenuText)
+                .Prop(Label.StylePropertyFont, menuFont),
 
-            new StyleRule(new SelectorChild(
-                    new SelectorElement(typeof(MenuBar.MenuTopButton), null, null, null),
-                    new SelectorElement(typeof(Label), null, null, null)),
-                [
-                    new StyleProperty("font", notoSansFont10)
-                ]),
+            Element<WindowsMenuBar.Title>().Pseudo("hover")
+                .Prop(PanelContainer.StylePropertyPanel, new StyleBoxFlat(Color.FromHex("#E5F3FF"))),
 
-            Element<MenuBar.MenuTopButton>()
-                .Prop(PanelContainer.StylePropertyPanel, new StyleBoxFlat {
-                    ContentMarginLeftOverride = 3,
-                    ContentMarginRightOverride = 3,
-                    ContentMarginTopOverride = 2,
-                    ContentMarginBottomOverride = 2,
-                }),
+            Element<PanelContainer>().Class(StyleClassMenuItem)
+                .Prop(PanelContainer.StylePropertyPanel, MakeMenuItemStyleBox(Color.Transparent)),
 
-            Element<MenuBar.MenuTopButton>()
-                .Pseudo(MenuBar.MenuTopButton.StylePseudoClassHover)
-                .Prop(PanelContainer.StylePropertyPanel, new StyleBoxFlat {
-                    BackgroundColor = Color.FromHex("#bfbfbf"),
-                    ContentMarginLeftOverride = 3,
-                    ContentMarginRightOverride = 3,
-                    ContentMarginTopOverride = 2,
-                    ContentMarginBottomOverride = 2,
-                }),
+            Element<PanelContainer>().Class(StyleClassMenuItem).Pseudo("hover")
+                .Prop(PanelContainer.StylePropertyPanel, MakeMenuItemStyleBox(MenuHoverColor)),
+
+            Element<ContainerButton>().Class(ContainerButton.StyleClassButton, StyleClassMenuItem)
+                .Prop(ContainerButton.StylePropertyStyleBox, MakeMenuItemStyleBox(Color.Transparent)),
+
+            Element<ContainerButton>().Class(ContainerButton.StyleClassButton, StyleClassMenuItem).Pseudo(ContainerButton.StylePseudoClassHover)
+                .Prop(ContainerButton.StylePropertyStyleBox, MakeMenuItemStyleBox(MenuHoverColor)),
+
+            Element<ContainerButton>().Class(ContainerButton.StyleClassButton, StyleClassMenuItem).Pseudo(ContainerButton.StylePseudoClassPressed)
+                .Prop(ContainerButton.StylePropertyStyleBox, MakeMenuItemStyleBox(MenuHoverColor)),
         ];
 
         return new Stylesheet(_baseRules);

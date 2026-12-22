@@ -199,7 +199,7 @@ internal sealed class StatPanel : InfoPanel {
 
 internal sealed partial class VerbPanel : InfoPanel {
     public const string StyleClassDMFVerb = "DMFVerb";
-    public static readonly string DefaultVerbPanel = "Verbs"; // TODO: default_verb_category
+    public static readonly string DefaultVerbPanel = "Commands"; // TODO: default_verb_category
 
     [Dependency] private IEntitySystemManager _entitySystemManager = default!;
     private readonly ClientVerbSystem? _verbSystem;
@@ -261,12 +261,12 @@ internal sealed partial class VerbPanel : InfoPanel {
         foreach (var (_, _, verbInfo) in panelVerbs) {
             if (!_verbButtons.ContainsKey(verbInfo.Name)) {
                 var verbButton = new Button {
-                    Margin = new Thickness(2, 2, 2, 1),
-                    Text = verbInfo.Name
+                    Margin = new Thickness(2, 2, 2, 6),
+                    Text = verbInfo.Name.Replace('_', ' ') // As in BYOND
                 };
 
                 verbButton.Label.AddStyleClass(StyleClassDMFVerb);
-                verbButton.Label.Margin = new Thickness(3, 0, 9, 0); // Fits about as many verbs as BYOND does
+                verbButton.Label.Margin = new Thickness(3, 0, 15, 0); // Fits about as many verbs as BYOND does
                 verbButton.Label.FontColorOverride = _textColor;
                 verbButton.StyleBoxOverride = new StyleBoxEmpty();
 
@@ -353,7 +353,9 @@ public sealed partial class ControlInfo : InterfaceControl {
     protected override Control CreateUIElement() {
         _container = new PanelContainer {
             Children = {
-                (_tabControl = new InfoTabContainer())
+                (_tabControl = new InfoTabContainer {
+                    Margin = new Thickness(4, 0, 2, 2)
+                })
             },
             StyleClasses = { StyleClassDMFInfo }
         };
@@ -369,7 +371,7 @@ public sealed partial class ControlInfo : InterfaceControl {
         _container.PanelOverride = (InfoDescriptor.TabBackgroundColor.Value != Color.Transparent)
             ? new StyleBoxFlat(InfoDescriptor.TabBackgroundColor.Value)
             : null;
-        _tabControl.PanelStyleBoxOverride = new StyleBoxInfoPanel((InfoDescriptor.BackgroundColor.Value != Color.Transparent)
+        _tabControl.PanelStyleBoxOverride = new StyleBoxBevel(StyleBoxBevel.Shape.TabPanel, (InfoDescriptor.BackgroundColor.Value != Color.Transparent)
             ? InfoDescriptor.BackgroundColor.Value
             : Color.White);
         _tabControl.TabFontColorOverride = (InfoDescriptor.TabTextColor.Value != Color.Transparent)
@@ -387,7 +389,7 @@ public sealed partial class ControlInfo : InterfaceControl {
     }
 
     /// <summary>
-    /// The default tabs are a light texture that tab-background-color can't recolor,
+    /// The default tabs are light boxes that don't take tab-background-color,
     /// so a skin that sets it gets flat tabs drawn in its colors instead
     /// </summary>
     private void UpdateTabTheme() {

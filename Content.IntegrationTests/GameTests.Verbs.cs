@@ -114,15 +114,15 @@ public sealed partial class GameTests {
 
             Assert.Multiple(() => {
                 Assert.That(GetMenu(carried).Select(button => button.Text), Is.EqualTo(new[] {
-                    "menu_default", "menu_in_usr", "menu_in_view", "menu_in_world", "menu_no_category", "menu_obj", "menu_text"
+                    "menu default", "menu in usr", "menu in view", "menu in world", "menu no category", "menu obj", "menu text"
                 }));
                 Assert.That(GetMenu(onFloor).Select(button => button.Text), Is.EqualTo(new[] {
-                    "menu_in_view", "menu_in_world", "menu_obj"
+                    "menu in view", "menu in world", "menu obj"
                 }));
                 Assert.That(GetMenu(mob), Is.Empty);
             });
 
-            Press(GetMenu(carried).Single(button => button.Text == "menu_in_usr"));
+            Press(GetMenu(carried).Single(button => button.Text == "menu in usr"));
         });
         await RunTicksSync(_client, _server, 10);
 

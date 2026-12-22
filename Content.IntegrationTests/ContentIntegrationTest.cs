@@ -61,6 +61,9 @@ public abstract class ContentIntegrationTest : RobustIntegrationTest {
         if (!options.CVarOverrides.ContainsKey(OpenDreamCVars.JsonPath.Name))
             options.CVarOverrides[OpenDreamCVars.JsonPath.Name] = SetupCompileDm.CompiledProject;
 
+        // Any free port, as a server may be running
+        options.CVarOverrides.TryAdd(OpenDreamCVars.TopicPort.Name, "0");
+
         options.ContentStart = true;
 
         options.LoadTestAssembly = false;

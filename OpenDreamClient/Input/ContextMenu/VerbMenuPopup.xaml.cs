@@ -1,4 +1,5 @@
 using System.Linq;
+using OpenDreamClient.Interface;
 using OpenDreamClient.Interface.Controls;
 using OpenDreamClient.Interface.DebugWindows;
 using OpenDreamClient.Rendering;
@@ -106,8 +107,13 @@ internal sealed partial class VerbMenuPopup : Popup {
 
     private Button AddButton(string text) {
         var button = new Button {
-            Text = text
+            Text = text.Replace('_', ' '), // As in BYOND
+            TextAlign = Label.AlignMode.Left,
+            MinHeight = 22,
+            StyleClasses = { DreamStylesheet.StyleClassMenuItem }
         };
+        button.Label.Margin = new Thickness(9, 0, 17, 0);
+        button.Label.AddStyleClass(DreamStylesheet.StyleClassMenuText);
 
         button.OnPressed += _ => {
             Close();

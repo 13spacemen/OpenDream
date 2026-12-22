@@ -7,7 +7,9 @@ using DMCompiler.Compiler;
 using NUnit.Framework;
 using OpenDreamRuntime;
 using OpenDreamRuntime.Objects;
+using OpenDreamShared;
 using Robust.Shared.Asynchronous;
+using Robust.Shared.Configuration;
 using Robust.Shared.IoC;
 using Robust.Shared.Log;
 using Robust.Shared.Timing;
@@ -43,6 +45,7 @@ public sealed partial class DMTests : ContentUnitTest {
         IoCManager.InjectDependencies(this);
         _taskManager.Initialize();
         Compile(dmCompiler, InitializeEnvironment);
+        IoCManager.Resolve<IConfigurationManager>().SetCVar(OpenDreamCVars.TopicPort, (ushort)0); // Any free one, as a server may be running
         _dreamMan.PreInitialize(Path.ChangeExtension(InitializeEnvironment, "json"));
         _dreamMan.OnException += OnException;
         Logger.GetSawmill("root").AddHandler(new TestLogHandler());

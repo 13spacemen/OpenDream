@@ -1,15 +1,15 @@
-﻿using OpenDreamClient.Interface.Controls.UI;
+﻿using System.Linq;
+using OpenDreamClient.Interface.Controls.UI;
 using OpenDreamClient.Resources;
 using OpenDreamClient.Resources.ResourceTypes;
 using OpenDreamShared.Interface.Descriptors;
-using Robust.Client.ResourceManagement;
+using OpenDreamShared.Interface.DMF;
 using Robust.Client.UserInterface;
 using Robust.Client.UserInterface.Controls;
 
 namespace OpenDreamClient.Interface.Controls;
 
 internal sealed partial class ControlButton(ControlDescriptor controlDescriptor, ControlWindow window) : InterfaceControl(controlDescriptor, window) {
-    [Dependency] private IResourceCache _resCache = default!;
     public const string StyleClassDMFButton = "DMFbutton";
 
     private Button _button;
@@ -20,7 +20,8 @@ internal sealed partial class ControlButton(ControlDescriptor controlDescriptor,
         };
 
         _button.OnPressed += OnButtonClick;
-        _button.Label.Margin = new Thickness(0, -2, 0, 0);
+        _button.OnButtonDown += _ => UpdateStyleBox(true);
+        _button.OnButtonUp += _ => UpdateStyleBox(false);
         _button.Label.AddStyleClass(StyleClassDMFButton);
 
         return _button;
@@ -31,19 +32,8 @@ internal sealed partial class ControlButton(ControlDescriptor controlDescriptor,
 
         ControlDescriptorButton controlDescriptor = (ControlDescriptorButton)ElementDescriptor;
 
-        var buttonTexturePath = controlDescriptor.IsChecked.Value
-            ? "/Textures/Interface/ButtonPressed.png"
-            : "/Textures/Interface/Button.png";
-
         _button.Text = controlDescriptor.Text.Value;
-        _button.StyleBoxOverride = new StyleBoxColoredTexture {
-            Texture = _resCache.GetResource<TextureResource>(buttonTexturePath),
-            BackgroundColor = controlDescriptor.BackgroundColor.Value,
-            PatchMarginTop = 2,
-            PatchMarginBottom = 2,
-            PatchMarginLeft = 2,
-            PatchMarginRight = 2
-        };
+        UpdateStyleBox(false);
 
         if (!string.IsNullOrEmpty(controlDescriptor.Image.Value)) {
             TextureRect image = new();
@@ -62,12 +52,43 @@ internal sealed partial class ControlButton(ControlDescriptor controlDescriptor,
         }
     }
 
+    private void UpdateStyleBox(bool pressed) {
+        var descriptor = (ControlDescriptorButton)ElementDescriptor;
+        var background = descriptor.BackgroundColor.Value;
+
+        _button.StyleBoxOverride = new StyleBoxBevel(
+            pressed ? StyleBoxBevel.Shape.Pressed : descriptor.IsChecked.Value ? StyleBoxBevel.Shape.Checked : StyleBoxBevel.Shape.Raised,
+            background != Color.Transparent ? background : DreamStylesheet.DefaultBackgroundColor);
+    }
+
+    public override void SetProperty(string property, string value, bool manualWinset = false) {
+        base.SetProperty(property, value, manualWinset);
+        if (property == "is-checked")
+            SetChecked(((ControlDescriptorButton)ElementDescriptor).IsChecked.Value);
+    }
+
+    /// <summary>Only one button of a group can be down, so the others go up when this goes down</summary>
+    private void SetChecked(bool isChecked) {
+        var descriptor = (ControlDescriptorButton)ElementDescriptor;
+        descriptor.IsChecked = new DMFPropertyBool(isChecked);
+        UpdateStyleBox(false);
+
+        var group = descriptor.Group.Value;
+        if (!isChecked || string.IsNullOrEmpty(group) || Window == null)
+            return;
+
+        foreach (var other in Window.ChildControls.OfType<ControlButton>()) {
+            if (other != this && other.ElementDescriptor is ControlDescriptorButton { IsChecked.Value: true } otherDescriptor && otherDescriptor.Group.Value == group)
+                other.SetChecked(false);
+        }
+    }
+
     private void OnButtonClick(BaseButton.ButtonEventArgs args) {
         ControlDescriptorButton controlDescriptor = (ControlDescriptorButton)ElementDescriptor;
 
         if (controlDescriptor.ButtonType.Value == "pushbox") {
-            controlDescriptor.IsChecked.Value = !controlDescriptor.IsChecked.Value;
-            UpdateElementDescriptor();
+            // One in a group is only let up by another one of it
+            SetChecked(!controlDescriptor.IsChecked.Value || !string.IsNullOrEmpty(controlDescriptor.Group.Value));
         }
 
         if (!string.IsNullOrEmpty(controlDescriptor.Command.Value)) {

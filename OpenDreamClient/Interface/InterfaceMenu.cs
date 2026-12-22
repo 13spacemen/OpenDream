@@ -1,6 +1,6 @@
 ﻿using OpenDreamShared.Interface.Descriptors;
 using OpenDreamShared.Interface.DMF;
-using Robust.Client.UserInterface.Controls;
+using OpenDreamClient.Interface.Controls.UI;
 using Robust.Shared.Serialization.Manager;
 
 namespace OpenDreamClient.Interface;
@@ -8,15 +8,11 @@ namespace OpenDreamClient.Interface;
 public sealed class InterfaceMenu : InterfaceElement {
     public readonly Dictionary<string, MenuElement> MenuElementsById = new();
     public readonly Dictionary<string, MenuElement> MenuElementsByName = new();
-    public readonly MenuBar MenuBar;
+    public readonly WindowsMenuBar MenuBar = new();
 
     private readonly bool _pauseMenuCreation;
 
     public InterfaceMenu(MenuDescriptor descriptor) : base(descriptor) {
-        MenuBar = new MenuBar {
-            Margin = new(4, 0)
-        };
-
         _pauseMenuCreation = true;
         foreach (MenuElementDescriptor menuElement in descriptor.Elements) {
             AddChild(menuElement);
@@ -71,24 +67,15 @@ public sealed class InterfaceMenu : InterfaceElement {
         if (_pauseMenuCreation)
             return;
 
-        MenuBar.Menus.Clear();
-
+        var menus = new List<MenuItem>();
         foreach (MenuElement menuElement in MenuElementsById.Values) {
             if (!string.IsNullOrEmpty(menuElement.Category.Value)) // We only want the root-level menus here
                 continue;
 
-            MenuBar.Menu menu = new() {
-                Title = menuElement.MenuElementDescriptor.Name.AsRaw()
-            };
-
-            // TODO: Character after '&' becomes a selection shortcut
-            menu.Title = menu.Title.Replace("&", string.Empty);
-
-            MenuBar.Menus.Add(menu);
-            //visit each node in the tree, populating the menu from that
-            foreach (MenuElement child in menuElement.Children)
-                menu.Entries.Add(child.CreateMenuEntry());
+            menus.Add(menuElement.CreateMenuItem());
         }
+
+        MenuBar.SetMenus(menus);
     }
 
     public sealed class MenuElement(MenuElementDescriptor data, InterfaceMenu menu) : InterfaceElement(data) {
@@ -98,33 +85,14 @@ public sealed class InterfaceMenu : InterfaceElement {
         public DMFPropertyString Category => MenuElementDescriptor.Category;
         public DMFPropertyString Command => MenuElementDescriptor.Command;
 
-        public MenuBar.MenuEntry CreateMenuEntry() {
+        public MenuItem CreateMenuItem() {
             string text = MenuElementDescriptor.Name.AsRaw();
             text = text.Replace("&", string.Empty); // TODO: Character after '&' becomes a selection shortcut
 
-            if(Children.Count > 0) {
-                MenuBar.SubMenu subMenu = new() {
-                    Text = text
-                };
+            if (Children.Count > 0)
+                return new MenuItem(text, Children: Children.ConvertAll(child => child.CreateMenuItem()));
 
-                foreach(MenuElement child in Children)
-                    subMenu.Entries.Add(child.CreateMenuEntry());
-
-                return subMenu;
-            }
-
-            if (string.IsNullOrEmpty(text))
-                return new MenuBar.MenuSeparator();
-
-            if(MenuElementDescriptor.CanCheck.Value)
-                if(MenuElementDescriptor.IsChecked.Value)
-                    text += " ☑";
-
-            MenuBar.MenuButton menuButton = new() {
-                Text = text
-            };
-
-            menuButton.OnPressed += () => {
+            return new MenuItem(text, MenuElementDescriptor.CanCheck.Value && MenuElementDescriptor.IsChecked.Value, () => {
                 if(MenuElementDescriptor.CanCheck.Value)
                     if(!string.IsNullOrEmpty(MenuElementDescriptor.Group.Value))
                         menu.SetGroupChecked(MenuElementDescriptor.Group.Value, MenuElementDescriptor.Id.AsRaw());
@@ -133,8 +101,7 @@ public sealed class InterfaceMenu : InterfaceElement {
                 menu.CreateMenu();
                 if(!string.IsNullOrEmpty(MenuElementDescriptor.Command.Value))
                     InterfaceManager.RunCommand(Command.AsRaw());
-            };
-            return menuButton;
+            });
         }
 
         public override void AddChild(ElementDescriptor descriptor) {

@@ -32,7 +32,7 @@ internal sealed class BrowsePopup {
                 StatusBar = new DMFPropertyBool(false)
             };
 
-        WindowElement = new ControlWindow(popupWindowDescriptor);
+        WindowElement = new ControlWindow(popupWindowDescriptor) { IsBrowsePopup = true };
         WindowElement.CreateChildControls();
 
         _window = WindowElement.CreateWindow();

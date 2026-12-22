@@ -405,4 +405,60 @@ public sealed class OutputTextTests : ContentUnitTest {
         Assert.That(label.GetLinkAt(new Vector2(110, 10)), Is.EqualTo("?x=1"));
         Assert.That(label.GetLinkAt(new Vector2(90, 10)), Is.Null);
     }
+
+    /// <summary>BYOND makes links of web addresses without an &lt;a&gt; around them</summary>
+    [TestCase("CODE @ http://github.com/a/b", "http://github.com/a/b")]
+    [TestCase("<b>See https://wiki.example/a?b=c&amp;d.</b>", "https://wiki.example/a?b=c&d")]
+    [TestCase("(https://wiki.example/a)", "https://wiki.example/a")]
+    public void WebAddressesAreLinks(string html, string opened) {
+        var label = Show(html);
+        var link = Above(label, Draw(label).Single().Box);
+
+        Drag(link, link);
+        Assert.That(_opened, Is.EqualTo(new[] { opened }));
+    }
+
+    [TestCase("ftp://files.example/a")]
+    [TestCase("file:///C:/a.exe byond://other.example:1 http:// nothttp://")]
+    public void OtherAddressesAreText(string html) {
+        Assert.That(Output(html), Is.TypeOf<RichTextLabel>());
+    }
+
+    [TestCase("<html><head><title>How to Play</title></head>x</html>", "How to Play")]
+    [TestCase("<TITLE>\n A &amp;\n B </TITLE>", "A & B")]
+    [TestCase("<b>none</b>", "")]
+    public void PageTitles(string page, string title) {
+        Assert.That(HtmlParser.GetTitle(page), Is.EqualTo(title));
+    }
+
+    [Test]
+    public void FollowsNewLinesUnlessScrolledUp() {
+        var label = Show("<a href='?x=1'>link</a>");
+        ScrollContainer? scroll = null;
+        OutputControl? output = null;
+        for (Control? parent = label; output == null; parent = parent!.Parent) {
+            scroll ??= parent as ScrollContainer;
+            output = parent as OutputControl;
+        }
+
+        AddLines(100);
+        Assert.That(output.IsScrolledToEnd);
+        var end = scroll!.GetScrollValue().Y;
+        Assert.That(end, Is.GreaterThan(0));
+
+        AddLines(5);
+        Assert.That(scroll.GetScrollValue().Y, Is.GreaterThan(end));
+
+        scroll.SetScrollValue(new Vector2(0, 10));
+        AddLines(5);
+        Assert.That(scroll.GetScrollValue().Y, Is.EqualTo(10));
+        Assert.That(output.IsScrolledToEnd, Is.False);
+
+        void AddLines(int count) {
+            for (int i = 0; i < count; i++)
+                output.AddMessage(FormattedMessage.FromUnformatted("line"));
+            for (int i = 0; i < 4; i++)
+                CallManager("FrameUpdate", new FrameEventArgs(0.1f));
+        }
+    }
 }

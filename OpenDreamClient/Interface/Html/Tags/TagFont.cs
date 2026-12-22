@@ -1,4 +1,5 @@
 ﻿using JetBrains.Annotations;
+using OpenDreamClient.Rendering;
 using Robust.Client.Graphics;
 using Robust.Client.ResourceManagement;
 using Robust.Client.UserInterface.RichText;
@@ -39,11 +40,31 @@ public sealed partial class TagFont : IMarkupTagHandler {
         context.Color.Pop();
     }
 
+    /// <summary>The pixels of each size in HTML. Text is in size 2 where BYOND's output has nothing else.</summary>
+    private static readonly int[] SizePixels = [10, 13, 16, 18, 24, 32, 48];
+
+    /// <summary>The font BYOND would use, or null if the player's system doesn't have it or anything like it</summary>
+    private static Font? CreateWindowsFont(Stack<Font> contextFontStack, MarkupNode node) {
+        contextFontStack.TryPeek(out var previous);
+        var pixels = ((previous is LinkFont link ? link.Font : previous) as WindowsFont)?.Pixels ?? SizePixels[1];
+        if (node.Attributes.TryGetValue("size", out var size) && size.LongValue is { } htmlSize)
+            pixels = SizePixels[Math.Clamp(htmlSize, 1, MaxSize) - 1];
+
+        var path = node.Value.StringValue;
+        return WindowsFont.Get(
+            path == MapTextFonts.MonoRegular ? WindowsFont.Monospace : WindowsFont.SansSerif, pixels,
+            bold: path is MapTextFonts.SansBold or MapTextFonts.SansBoldItalic,
+            italic: path is MapTextFonts.SansItalic or MapTextFonts.SansBoldItalic);
+    }
+
     private static Font CreateFont(
         Stack<Font> contextFontStack,
         MarkupNode node,
         IResourceCache cache,
         IPrototypeManager prototypeManager) {
+        if (CreateWindowsFont(contextFontStack, node) is { } windowsFont)
+            return windowsFont;
+
         var size = 1;
 
         if (contextFontStack.TryPeek(out var previousFont)) {

@@ -12,7 +12,7 @@ internal class InputWindow : PromptWindow {
 
     protected InputWindow(string title, string message, bool canCancel,
         Action<DreamValueType, object?>? onClose) : base(title, message, onClose) {
-        CreateButton("Ok", true);
+        CreateButton("OK", true);
         if (canCancel) CreateButton(CancelButton, false);
         CanCancel = canCancel;
     }
@@ -37,7 +37,7 @@ internal class InputWindow : PromptWindow {
     }
 
     protected override void ButtonClicked(string button) {
-        if (button == "Ok") OkButtonClicked();
+        if (button == "OK") OkButtonClicked();
         else if (button == "None") FinishPrompt(DreamValueType.Anything, null);
         else FinishPrompt(DreamValueType.Null, null);
 

@@ -7,6 +7,7 @@ using OpenDreamShared;
 using OpenDreamShared.Network.Messages;
 using OpenDreamClient.Input;
 using OpenDreamClient.Interface.Controls;
+using OpenDreamClient.Interface.Html;
 using OpenDreamShared.Interface.Descriptors;
 using OpenDreamShared.Interface.DMF;
 using OpenDreamClient.Interface.Prompts;
@@ -419,6 +420,8 @@ internal sealed partial class DreamInterfaceManager : IDreamInterfaceManager {
             }
 
             ShowPage(outputBrowser, pBrowse.Window, pBrowse.HtmlSource);
+            if (outputBrowser.Window is { IsBrowsePopup: true } popupWindow)
+                popupWindow.SetProperty("title", HtmlParser.GetTitle(pBrowse.HtmlSource));
             outputBrowser.SetShownByGame(true);
         }
     }

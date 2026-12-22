@@ -24,6 +24,10 @@ public sealed class OutputControl : Control {
     // Frames left to keep scrolling to the end, since the scroll range only grows once new lines are laid out
     private int _scrollToEndFrames;
 
+    // As of the last frame, to stay at the end when the window is resized
+    private bool _wasScrolledToEnd = true;
+    private Vector2 _lastSize;
+
     public OutputControl() {
         _panelContainer = new PanelContainer {
             HorizontalExpand = true,
@@ -35,7 +39,8 @@ public sealed class OutputControl : Control {
                     HScrollEnabled = false,
                     Children = {
                         (_messageContainer = new BoxContainer {
-                            Orientation = BoxContainer.LayoutOrientation.Vertical
+                            Orientation = BoxContainer.LayoutOrientation.Vertical,
+                            Margin = new Thickness(2, 0)
                         })
                     }
                 })
@@ -46,8 +51,12 @@ public sealed class OutputControl : Control {
     }
 
     /// <param name="linkClicked">Called with the address of a link in it that's clicked, or null if it has none</param>
-    /// <param name="background">The color of the row behind it, or null for none</param>
+    /// <param name="background">The color behind its text, or null for none</param>
+    /// <remarks>Scrolls down to it, unless the player has scrolled up to read something</remarks>
     public void AddMessage(FormattedMessage message, Action<string>? linkClicked = null, Color? background = null) {
+        if (IsScrolledToEnd)
+            ScrollToEnd();
+
         RichTextLabel label;
         if (linkClicked != null) {
             var linkLabel = new LinkLabel();
@@ -57,10 +66,11 @@ public sealed class OutputControl : Control {
             label = new RichTextLabel();
         }
 
+        label.AddStyleClass(DreamStylesheet.StyleClassOutput);
         label.SetMessage(message, HtmlParser.LabelTags);
         if (background is { } color) {
             _messageContainer.AddChild(new PanelContainer {
-                HorizontalExpand = true,
+                HorizontalAlignment = HAlignment.Left, // Only behind the text
                 PanelOverride = new StyleBoxFlat(color),
                 Children = { label }
             });
@@ -95,10 +105,17 @@ public sealed class OutputControl : Control {
     protected override void FrameUpdate(FrameEventArgs args) {
         base.FrameUpdate(args);
 
-        if (_scrollToEndFrames <= 0)
-            return;
+        if (Size != _lastSize) {
+            _lastSize = Size;
+            if (_wasScrolledToEnd)
+                ScrollToEnd();
+        }
 
-        _scrollToEndFrames--;
-        _scrollContainer.SetScrollValue(new Vector2(0, float.MaxValue));
+        if (_scrollToEndFrames > 0) {
+            _scrollToEndFrames--;
+            _scrollContainer.SetScrollValue(new Vector2(0, float.MaxValue));
+        }
+
+        _wasScrolledToEnd = IsScrolledToEnd;
     }
 }
