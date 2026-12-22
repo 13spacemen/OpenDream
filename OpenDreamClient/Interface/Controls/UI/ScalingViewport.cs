@@ -1,9 +1,11 @@
-﻿using Robust.Client.Graphics;
+﻿using OpenDreamClient.Rendering;
+using Robust.Client.Graphics;
 using Robust.Client.Input;
 using Robust.Client.UserInterface;
 using Robust.Client.UserInterface.CustomControls;
 using Robust.Shared.Graphics;
 using Robust.Shared.Map;
+using Robust.Shared.Prototypes;
 using Robust.Shared.Utility;
 using SixLabors.ImageSharp.PixelFormats;
 
@@ -27,6 +29,15 @@ public sealed partial class ScalingViewport : Control, IViewportControl {
     [Dependency] private IClyde _clyde = default!;
     [Dependency] private IInputManager _inputManager = default!;
     [Dependency] private IEntityManager _entityManager = default!;
+    [Dependency] private IPrototypeManager _prototypeManager = default!;
+    [Dependency] private IOverlayManager _overlayManager = default!;
+
+    /// <summary>
+    ///     Where BYOND's "distort" reads each pixel of the screen, from its top left. Measured in BYOND 516.1689.
+    /// </summary>
+    private const float NearestOffset = 0.13f;
+
+    private ShaderInstance? _zoomShader;
 
     // Internal viewport creation is deferred.
     private IClydeViewport? _viewport;
@@ -149,11 +160,47 @@ public sealed partial class ScalingViewport : Control, IViewportControl {
         var drawBox = GetDrawBox();
         var drawBoxGlobal = drawBox.Translated(GlobalPixelPosition);
         _viewport.RenderScreenOverlaysBelow(handle, this, drawBoxGlobal);
+        var shader = GetZoomShader(drawBox);
+        if (shader != null)
+            handle.DrawingHandleScreen.UseShader(shader);
         handle.DrawingHandleScreen.DrawTextureRect(_viewport.RenderTarget.Texture, drawBox);
+        if (shader != null)
+            handle.DrawingHandleScreen.UseShader(null);
         if (!screenshot)
             DrawOver(handle, drawBox, drawBoxGlobal);
         _viewport.RenderScreenOverlaysAbove(handle, this, drawBoxGlobal);
     }
+
+    /// <returns>What to draw the view with, or null if it only needs a texture's own filter</returns>
+    private ShaderInstance? GetZoomShader(UIBox2i drawBox) {
+        if (IsView3D || ViewportSize.X <= 0 || drawBox.Width <= 0)
+            return null;
+
+        var zoom = drawBox.Width / (float)ViewportSize.X;
+        if (IsWhole(zoom) && StretchMode != ScalingViewportStretchMode.Bilinear)
+            return null;
+
+        _zoomShader ??= _prototypeManager.Index<ShaderPrototype>("zoom").InstanceUnique();
+        _zoomShader.SetParameter("viewSize", (Vector2)ViewportSize);
+        _zoomShader.SetParameter("offset", Vector2.Zero);
+        if (StretchMode == ScalingViewportStretchMode.Bilinear || zoom < 1) { // BYOND blends whenever it shrinks the map
+            _zoomShader.SetParameter("sharpness", 1f);
+        } else if (StretchMode == ScalingViewportStretchMode.Sharp) {
+            _zoomShader.SetParameter("sharpness", zoom * 4 / 3);
+        } else {
+            _zoomShader.SetParameter("sharpness", 0f);
+            _zoomShader.SetParameter("offset", new Vector2(NearestOffset - 0.5f, 0.5f - NearestOffset) / zoom); // The texture is upside down
+        }
+
+        return _zoomShader;
+    }
+
+    /// <summary>
+    ///     Whether the view is drawn in 3D, which looks better drawn at the size it's shown at than zoomed.
+    /// </summary>
+    private bool IsView3D => _overlayManager.TryGetOverlay<DreamViewOverlay>(out var overlay) && overlay.View3DActive;
+
+    private static bool IsWhole(float zoom) => zoom >= 1 && MathF.Abs(zoom - MathF.Round(zoom)) < 0.0001f;
 
     private void DrawOver(IRenderHandle handle, UIBox2i drawBox, UIBox2i drawBoxGlobal) {
         // Cut off at the edges of the view, as everything on it is
@@ -230,13 +277,33 @@ public sealed partial class ScalingViewport : Control, IViewportControl {
         if (vpSizeBase.X <= 0 || vpSizeBase.Y <= 0)
             vpSizeBase = Vector2i.One;
 
-        var ourSize = PixelSize;
-        var (ratioX, ratioY) = ourSize / (Vector2) vpSizeBase;
+        _curRenderScale = GetRenderScale();
+        _viewport = _clyde.CreateViewport(
+            vpSizeBase * _curRenderScale,
+            new TextureSampleParameters {
+                Filter = StretchMode == ScalingViewportStretchMode.Bilinear && IsView3D,
+            });
+
+        _viewport.RenderScale = new Vector2(_curRenderScale, _curRenderScale);
+
+        _viewport.Eye = _eye;
+    }
+
+    private int GetRenderScale() {
+        if (ViewportSize.X <= 0 || ViewportSize.Y <= 0)
+            return 1;
+
+        var (ratioX, ratioY) = PixelSize / (Vector2)ViewportSize;
         var ratio = Math.Min(ratioX, ratioY);
+
+        // What isn't drawn at a whole multiple of its size is zoomed from its own size, or there'd be little left to blend
+        if (!IsView3D && (StretchMode == ScalingViewportStretchMode.Bilinear || !IsWhole(ratio)))
+            return 1;
+
         var renderScale = 1;
         switch (_renderScaleMode) {
             case ScalingViewportRenderScaleMode.CeilInt:
-                renderScale = (int) Math.Ceiling(ratio);
+                renderScale = IsWhole(ratio) ? (int) MathF.Round(ratio) : (int) Math.Ceiling(ratio);
                 break;
             case ScalingViewportRenderScaleMode.FloorInt:
                 renderScale = (int) Math.Floor(ratio);
@@ -247,19 +314,7 @@ public sealed partial class ScalingViewport : Control, IViewportControl {
         }
 
         // Always has to be at least one to avoid passing 0,0 to the viewport constructor
-        renderScale = Math.Max(1, renderScale);
-
-        _curRenderScale = renderScale;
-
-        _viewport = _clyde.CreateViewport(
-            vpSizeBase * renderScale,
-            new TextureSampleParameters {
-                Filter = StretchMode == ScalingViewportStretchMode.Bilinear,
-            });
-
-        _viewport.RenderScale = new Vector2(renderScale, renderScale);
-
-        _viewport.Eye = _eye;
+        return Math.Max(1, renderScale);
     }
 
     protected override void Resized() {
@@ -337,6 +392,9 @@ public sealed partial class ScalingViewport : Control, IViewportControl {
     }
 
     private void EnsureViewportCreated() {
+        if (_viewport != null && _curRenderScale != GetRenderScale()) // The 3D view was turned on or off
+            InvalidateViewport();
+
         if (_viewport == null) {
             RegenerateViewport();
         }
@@ -383,7 +441,12 @@ public enum ScalingViewportStretchMode {
     /// <summary>
     ///     Nearest neighbor sampling is used.
     /// </summary>
-    Nearest
+    Nearest,
+
+    /// <summary>
+    ///     Pixels keep their look, but where their edges fall between two pixels of the screen, those are blended.
+    /// </summary>
+    Sharp
 }
 
 /// <summary>

@@ -1,0 +1,32 @@
+// Shows a map at another size, as BYOND's zoom modes do. TEXTURE is the view at one pixel for each pixel of its icons.
+// The colors are blended as they look on the screen (in sRGB), unlike what the engine does with a texture's filter.
+
+light_mode unshaded;
+
+// In pixels
+uniform highp vec2 viewSize;
+// Moves where the view is read, in its pixels
+uniform highp vec2 offset;
+// How narrow the blend between two pixels is: 1 for a bilinear filter, or 0 for none
+uniform highp float sharpness;
+
+highp vec4 readPixel(highp vec2 pixel) {
+    return zToSrgb(zTexture((clamp(pixel, vec2(0.0), viewSize - 1.0) + 0.5) / viewSize));
+}
+
+void fragment() {
+    highp vec2 position = UV * viewSize + offset;
+
+    if (sharpness <= 0.0) {
+        COLOR = zFromSrgb(readPixel(floor(position)));
+    } else {
+        position -= 0.5;
+        highp vec2 pixel = floor(position);
+        highp vec2 blend = clamp((position - pixel - 0.5) * sharpness + 0.5, 0.0, 1.0);
+
+        COLOR = zFromSrgb(mix(
+            mix(readPixel(pixel), readPixel(pixel + vec2(1.0, 0.0)), blend.x),
+            mix(readPixel(pixel + vec2(0.0, 1.0)), readPixel(pixel + vec2(1.0, 1.0)), blend.x),
+            blend.y));
+    }
+}

@@ -230,3 +230,8 @@
     size: 0
     offset: 0
     flags: 0 
+# How a map is shown at another size, not a filter
+- type: shader
+  id: zoom
+  kind: source
+  path: "/Shaders/zoom.swsl"
