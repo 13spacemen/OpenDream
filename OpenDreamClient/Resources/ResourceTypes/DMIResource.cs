@@ -28,6 +28,12 @@ public sealed class DMIResource : DreamResource {
     private Dictionary<Vector2i, FrameShape>? _frameShapes;
 
     private Texture? _textureWithoutBlack;
+
+    /// <summary>
+    /// What <see cref="GetSmallTexture"/> made so far
+    /// </summary>
+    private readonly Dictionary<(Vector2i Frame, int Size, Robust.Shared.Maths.Color Background), Texture> _smallTextures = new();
+
     private Rgba32[]? _pixels;
 
     /// <summary>
@@ -92,6 +98,7 @@ public sealed class DMIResource : DreamResource {
         Description = description;
         _frameShapes = null;
         _textureWithoutBlack = null;
+        _smallTextures.Clear();
         _pixels = null;
 
         _states.Clear();
@@ -219,6 +226,54 @@ public sealed class DMIResource : DreamResource {
         _textureWithoutBlack = IoCManager.Resolve<IClyde>().LoadTextureFromImage(image, name: $"DMI Resource #{Id} without black");
         IoCManager.Resolve<TextureMasks>().Set(_textureWithoutBlack, PixelMask.OfVisible(new Vector2i(image.Width, image.Height), image.GetPixelSpan()));
         return _textureWithoutBlack;
+    }
+
+    /// <summary>
+    /// The first frame of an icon state facing south, shrunk to a square as BYOND does: each pixel is the average of those
+    /// it covers. Made the first time it's asked for.
+    /// </summary>
+    /// <param name="background">What it's drawn on. The engine would make its edges lighter than BYOND does.</param>
+    public Texture? GetSmallTexture(string? stateName, int size, Robust.Shared.Maths.Color background) {
+        if (GetFrame(stateName, AtomDirection.South) is not { } frame)
+            return null;
+        if (_smallTextures.TryGetValue((frame, size, background), out var texture))
+            return texture;
+
+        using var image = new Image<Rgba32>(size, size);
+        Shrink(GetPixels(frame), IconSize, image.GetPixelSpan(), size, new Rgba32(background.RByte, background.GByte, background.BByte));
+        texture = IoCManager.Resolve<IClyde>().LoadTextureFromImage(image, name: $"DMI Resource #{Id} at {size}x{size}");
+        _smallTextures.Add((frame, size, background), texture);
+        return texture;
+    }
+
+    internal static void Shrink(ReadOnlySpan<Rgba32> pixels, Vector2i pixelsSize, Span<Rgba32> shrunk, int size, Rgba32 background) {
+        for (var i = 0; i < size * size; i++) {
+            var left = i % size * pixelsSize.X / size;
+            var top = i / size * pixelsSize.Y / size;
+            var right = Math.Max(left + 1, (i % size + 1) * pixelsSize.X / size);
+            var bottom = Math.Max(top + 1, (i / size + 1) * pixelsSize.Y / size);
+
+            int r = 0, g = 0, b = 0, a = 0;
+            for (var y = top; y < bottom; y++) {
+                for (var x = left; x < right; x++) {
+                    var pixel = pixels[y * pixelsSize.X + x];
+                    r += pixel.R * pixel.A;
+                    g += pixel.G * pixel.A;
+                    b += pixel.B * pixel.A;
+                    a += pixel.A;
+                }
+            }
+
+            if (a == 0) {
+                shrunk[i] = default;
+                continue;
+            }
+
+            var alpha = a / ((right - left) * (bottom - top));
+            shrunk[i] = new Rgba32(Blend(r / a, background.R), Blend(g / a, background.G), Blend(b / a, background.B));
+
+            byte Blend(int color, int behind) => (byte)((color * alpha + behind * (byte.MaxValue - alpha)) / byte.MaxValue);
+        }
     }
 
     /// <summary>

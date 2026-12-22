@@ -494,7 +494,7 @@ namespace OpenDreamRuntime.Procs {
                         // TODO: use postPrefix for \th interpolation
                         // A \proper or \improper in the value's own text isn't part of this one
                         if (interps[nextInterpIndex].TryGetValueAsString(out var interpText))
-                            formattedString.Append(StringFormatDecoder.RemoveFormatting(interpText));
+                            formattedString.Append(StringFormatDecoder.RemoveFormatting(interpText, keepIcons: true));
                         else
                             formattedString.Append(interps[nextInterpIndex].Stringify(state));
 
@@ -514,7 +514,7 @@ namespace OpenDreamRuntime.Procs {
                         if (interps[nextInterpIndex].TryGetValueAsDreamObject<DreamObject>(out var dreamObject)) {
                             formattedString.Append(dreamObject.GetDisplayName(state: state));
                         } else if (interps[nextInterpIndex].TryGetValueAsString(out var interpStr)) {
-                            formattedString.Append(StringFormatDecoder.RemoveFormatting(interpStr));
+                            formattedString.Append(StringFormatDecoder.RemoveFormatting(interpStr, keepIcons: true));
                         } else if (interps[nextInterpIndex].TryGetValueAsType(out var type)) {
                             formattedString.Append(type.Path);
                         }
@@ -645,12 +645,7 @@ namespace OpenDreamRuntime.Procs {
                         if (!appearanceSystem.AddAppearance(appearance).TryGetId(out var appearanceId))
                             continue;
 
-                        // Encode the 4-byte appearance ID as characters in the string
-                        var upper = (char)(((ushort)(appearanceId & 0xFFFF0000)) >> 16);
-                        var lower = (char)((ushort)(appearanceId & 0xFFFF));
-                        formattedString.Append(StringFormatting.Icon);
-                        formattedString.Append(upper);
-                        formattedString.Append(lower);
+                        StringFormatting.AppendIcon(formattedString, appearanceId.Value);
                         continue;
                     default:
                         if (Enum.IsDefined(typeof(FormatSuffix), formatType)) {

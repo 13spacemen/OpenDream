@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Linq;
 using System.Numerics;
 using System.Reflection;
+using System.Text;
 using Moq;
 using NUnit.Framework;
 using OpenDreamClient.Interface;
@@ -10,6 +11,7 @@ using OpenDreamClient.Interface.Controls;
 using OpenDreamClient.Interface.Controls.UI;
 using OpenDreamClient.Interface.Html;
 using OpenDreamClient.Rendering;
+using OpenDreamClient.Resources.ResourceTypes;
 using OpenDreamShared.Dream;
 using OpenDreamShared.Interface.DMF;
 using Robust.Client.Graphics;
@@ -27,6 +29,7 @@ using Robust.Shared.Serialization.Manager;
 using Robust.Shared.Timing;
 using Robust.Shared.Utility;
 using Robust.UnitTesting;
+using SixLabors.ImageSharp.PixelFormats;
 
 namespace Content.Tests;
 
@@ -393,10 +396,88 @@ public sealed class OutputTextTests : ContentUnitTest {
         Assert.That(Output("<a name='x'>anchor</a>"), Is.TypeOf<RichTextLabel>());
     }
 
+    /// <summary>
+    /// An icon is 16x16 and stands on the line that text is written on, which makes only the line it's in taller, as
+    /// measured in BYOND 516.1689's output
+    /// </summary>
+    [Test]
+    public void IconsMakeTheirLineTaller() {
+        var (height, icons) = Lay($"{Icon(5)} text");
+        var plain = Lay($"{Icon(5)} text\ntext").Height - height;
+        Assert.That(icons.Single().Size, Is.EqualTo(new Vector2(16, 16)));
+        Assert.That(icons.Single().TopLeft, Is.EqualTo(Vector2.Zero));
+        Assert.That(height, Is.GreaterThan(plain));
+
+        // Nothing overlaps: every line is below the one before it, and only those with an icon are taller
+        Assert.That(Lay($"{Icon(5)} text\ntext\n{Icon(5)}").Height, Is.EqualTo(height * 2 + plain));
+        Assert.That(Lay($"text\n{Icon(5)}").Icons.Single().Top, Is.EqualTo(plain));
+
+        // As many as fit go on each line
+        icons = Lay(new StringBuilder().Insert(0, Icon(5), 25).ToString(), width: 165).Icons;
+        Assert.That(icons.Select(icon => icon.Left), Is.EqualTo(Enumerable.Range(0, 25).Select(i => i % 10 * 16)));
+        Assert.That(icons.Select(icon => icon.Top).Distinct().Count(), Is.EqualTo(3));
+    }
+
+    private static (float Height, List<UIBox2> Icons) Lay(string html, float width = 1000) {
+        var label = Output(html);
+        label.Orphan();
+        label.Measure(new Vector2(width, float.PositiveInfinity));
+        label.Arrange(UIBox2.FromDimensions(Vector2.Zero, label.DesiredSize));
+
+        return (label.DesiredSize.Y, label.Children.Select(icon => icon.Rect).ToList());
+    }
+
+    /// <summary>Each pixel is the average of the four it covers, over the background, unless they're all empty</summary>
+    [Test]
+    public void IconsShrinkOverTheBackground() {
+        Rgba32 black = new(0, 0, 0), none = default;
+        var shrunk = new Rgba32[4];
+        DMIResource.Shrink([
+            black, none, none, none,
+            none, none, none, none,
+            black, black, black, black,
+            none, none, black, black
+        ], new Vector2i(4, 4), shrunk, 2, new Rgba32(255, 255, 255));
+
+        Assert.That(shrunk, Is.EqualTo(new Rgba32[] { new(192, 192, 192), none, new(128, 128, 128), black }));
+    }
+
+    private static string Icon(uint appearanceId) {
+        var text = new StringBuilder();
+        StringFormatting.AppendIcon(text, appearanceId);
+        return text.ToString();
+    }
+
+    /// <summary>
+    /// The number of an icon's appearance reaches the parser whatever it is, though it has the same bytes as a tab, a tag,
+    /// half a surrogate pair or a formatting marker
+    /// </summary>
+    [TestCase(0u)]
+    [TestCase(9u)]
+    [TestCase(10u)]
+    [TestCase(60u)]
+    [TestCase(0xD83Du)]
+    [TestCase(0xFF21u)]
+    [TestCase(0x12345u)]
+    [TestCase(uint.MaxValue)]
+    public void IconsKeepTheirNumber(uint appearanceId) {
+        var text = $"<B>a-{Icon(appearanceId)}[5]\uFF10</B>";
+        var output = StringFormatDecoder.RemoveFormatting(text, keepIcons: true);
+        output = Encoding.UTF8.GetString(Encoding.UTF8.GetBytes(output)).Replace("\t", "    ");
+
+        var message = new FormattedMessage();
+        HtmlParser.Parse(output, message);
+        Assert.That(message.Nodes.Where(node => node is { Name: "icon", Closing: false }).Select(node => node.Value.LongValue),
+            Is.EqualTo(new long?[] { appearanceId }));
+        Assert.That(string.Concat(message.Nodes.Where(node => node.Name == null).Select(node => node.Value.StringValue)), Is.EqualTo("a-[5]"));
+
+        Assert.That(StringFormatDecoder.RemoveFormatting(text), Is.EqualTo("<B>a-[5]</B>"));
+    }
+
     /// <summary>An icon is a control in the label, which its font doesn't draw</summary>
     [Test]
     public void IconsInLinks() {
-        var icon = (char)StringFormatting.Icon + "\0\u0005";
+        var icon = Icon(5);
         var message = new FormattedMessage();
         HtmlParser.ParseForLabel($"{icon}<a href='?x=1'>{icon}</a>{icon}", message, linkColor: Color.Blue);
         Assert.That(message.Nodes.Where(node => node is { Name: "icon", Closing: false }).Select(node => node.Attributes.GetValueOrDefault("href").StringValue),

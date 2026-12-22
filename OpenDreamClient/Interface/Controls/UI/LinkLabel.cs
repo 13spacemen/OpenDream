@@ -9,7 +9,8 @@ namespace OpenDreamClient.Interface.Controls.UI;
 /// <summary>
 /// Formatted text with links in it that can be clicked. The mouse passes through the rest of it.
 /// </summary>
-public sealed class LinkLabel : RichTextLabel {
+[Virtual]
+public class LinkLabel : RichTextLabel {
     /// <summary>What an icon in the text links to</summary>
     public static readonly AttachedProperty<string?> HrefProperty = AttachedProperty<string?>.CreateNull("Href", typeof(LinkLabel));
 
@@ -46,7 +47,7 @@ public sealed class LinkLabel : RichTextLabel {
         _links.Clear();
         LinkFont.DrawnLinks = _links;
         try {
-            base.Draw(handle);
+            DrawText(handle);
         } finally {
             LinkFont.DrawnLinks = null;
         }
@@ -55,6 +56,8 @@ public sealed class LinkLabel : RichTextLabel {
         foreach (var link in _links)
             handle.DrawRect(new UIBox2(link.Box.Left, link.Underline, link.Box.Right, link.Underline + thickness), link.Color);
     }
+
+    protected virtual void DrawText(DrawingHandleScreen handle) => base.Draw(handle);
 
     protected override void KeyBindDown(GUIBoundKeyEventArgs args) {
         base.KeyBindDown(args);

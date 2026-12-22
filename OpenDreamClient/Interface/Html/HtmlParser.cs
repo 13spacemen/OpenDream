@@ -35,7 +35,7 @@ public static class HtmlParser {
     /// <summary>
     /// The tags in what <see cref="ParseForLabel"/> makes. A label only draws a few of the engine's own unless it's given these.
     /// </summary>
-    public static readonly Type[] LabelTags = [typeof(ColorTag), typeof(TagFont), typeof(TagIcon)];
+    public static readonly Type[] LabelTags = [typeof(ColorTag), typeof(TagFont)];
 
     /// <summary>
     /// Parses HTML for a RichTextLabel: every tag and class becomes a <see cref="TagFont"/> with the font and color inside it.
@@ -261,12 +261,8 @@ public static class HtmlParser {
                     break;
                 default:
                     // Not really HTML, but this is a very convenient place to put this
-                    if (c == StringFormatting.Icon && i + 2 < text.Length) {
-                        // The appearance ID is encoded in the next 2 chars (4 bytes)
-                        var upper = (ushort)text[++i];
-                        var lower = (ushort)text[++i];
-                        var appearanceId = (uint)((upper << 16) | lower);
-
+                    if (StringFormatting.TryReadIcon(text, i, out var appearanceId)) {
+                        i += StringFormatting.IconIdLength;
                         PushCurrentText();
                         appendTo.PushTag(new MarkupNode("icon", new(appearanceId), null), true);
                         break;

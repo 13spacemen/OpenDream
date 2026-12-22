@@ -58,16 +58,17 @@ public sealed class OutputControl : Control {
             ScrollToEnd();
 
         RichTextLabel label;
-        if (linkClicked != null) {
-            var linkLabel = new LinkLabel();
-            linkLabel.LinkClicked += linkClicked;
-            label = linkLabel;
+        if (IconLabel.HasIcons(message)) {
+            label = new IconLabel(message, background ?? (StyleBoxOverride as StyleBoxFlat)?.BackgroundColor ?? Color.White);
         } else {
-            label = new RichTextLabel();
+            label = linkClicked != null ? new LinkLabel() : new RichTextLabel();
+            label.SetMessage(message, HtmlParser.LabelTags);
         }
 
+        if (label is LinkLabel linkLabel && linkClicked != null)
+            linkLabel.LinkClicked += linkClicked;
+
         label.AddStyleClass(DreamStylesheet.StyleClassOutput);
-        label.SetMessage(message, HtmlParser.LabelTags);
         if (background is { } color) {
             _messageContainer.AddChild(new PanelContainer {
                 HorizontalAlignment = HAlignment.Left, // Only behind the text

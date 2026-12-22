@@ -379,10 +379,10 @@ public sealed partial class DreamConnection {
             return;
         }
 
-        // Prune any remaining formatting
+        // Prune any remaining formatting, but the icons are drawn
         var message = value.StringifyWithoutArticle();
         var endsLine = !message.EndsWith(StringFormatDecoder.NoNewline);
-        message = StringFormatDecoder.RemoveFormatting(message);
+        message = StringFormatDecoder.RemoveFormatting(message, keepIcons: true);
 
         OutputControl(endsLine ? message : message + StringFormatDecoder.NoNewline, null);
     }
