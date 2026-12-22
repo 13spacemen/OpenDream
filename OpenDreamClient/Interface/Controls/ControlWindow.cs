@@ -1,4 +1,6 @@
 ﻿using System.Diagnostics.CodeAnalysis;
+using System.Linq;
+using OpenDreamClient.Interface.Controls.UI;
 using OpenDreamShared.Dream;
 using OpenDreamShared.Interface.Descriptors;
 using OpenDreamShared.Interface.DMF;
@@ -8,7 +10,7 @@ using Robust.Client.UserInterface.Controls;
 
 namespace OpenDreamClient.Interface.Controls;
 
-public sealed partial class ControlWindow : InterfaceControl {
+public sealed partial class ControlWindow : InterfaceControl, PaneStack.IPane {
     [Dependency] private IClyde _clyde = default!;
     [Dependency] private IUserInterfaceManager _uiMgr = default!;
     [Dependency] private MainWindowFocus _mainWindowFocus = default!;
@@ -74,8 +76,21 @@ public sealed partial class ControlWindow : InterfaceControl {
         return _myWindow.osWindow is null ? _myWindow.clydeWindow : _myWindow.osWindow.ClydeWindow;
     }
 
+    // As a pane in a CHILD's panes
+    Control PaneStack.IPane.Control => UIElement;
+    Vector2 PaneStack.IPane.FixedSize => WindowDescriptor.Size.Vector;
+
+    float PaneStack.IPane.Weight {
+        get => WindowDescriptor.StackWeight.Value;
+        set => WindowDescriptor.StackWeight = new DMFPropertyNum(value);
+    }
+
     protected override void UpdateElementDescriptor() {
         // Don't call base.UpdateElementDescriptor();
+
+        // A stack it's in lays it out by its stack-weight
+        if (UIElement.Parent is PaneStack stack)
+            stack.InvalidateMeasure();
 
         _menuContainer.RemoveAllChildren();
         if (InterfaceManager.Menus.TryGetValue(WindowDescriptor.Menu.Value, out var menu)) {
@@ -98,6 +113,7 @@ public sealed partial class ControlWindow : InterfaceControl {
             }
         }
 
+        UpdateThemeColors();
         UpdateColors();
 
         if(!WindowDescriptor.IsPane.Value)
@@ -115,12 +131,16 @@ public sealed partial class ControlWindow : InterfaceControl {
     private void UpdateColors() {
         var background = WindowDescriptor.BackgroundColor.Value;
         if (background == Color.Transparent) {
-            _background.PanelOverride = null;
-            _menuContainer.PanelOverride = new StyleBoxFlat(Color.White);
+            // The dark theme's panes have its color, which the player can change, rather than whatever is behind them
+            _background.PanelOverride = (DreamStylesheet.IsNanotrasen && WindowDescriptor.IsPane.Value)
+                ? new StyleBoxFlat(DreamStylesheet.DefaultBackgroundColor)
+                : null;
+            // The dark theme styles its menu bar itself
+            _menuContainer.PanelOverride = DreamStylesheet.IsNanotrasen ? null : new StyleBoxFlat(Color.White);
             _menuContainer.Stylesheet = null;
             _menuTheme = null;
             _statusBar.PanelOverride = new StyleBoxFlat(DreamStylesheet.DefaultBackgroundColor);
-            _statusLabel.FontColorOverride = Color.Black;
+            _statusLabel.FontColorOverride = DreamStylesheet.IsNanotrasen ? null : Color.Black;
             return;
         }
 
@@ -142,6 +162,26 @@ public sealed partial class ControlWindow : InterfaceControl {
     }
 
     private (Color, Color)? _menuTheme;
+
+    public override void ApplyTheme() {
+        _menuTheme = null; // Its stylesheet is made again from the theme's
+        UpdateColors();
+    }
+
+    /// <summary>
+    /// For the default window: the theme's colors and fonts, which the skin or the player can change from Space Station 14's
+    /// </summary>
+    private void UpdateThemeColors() {
+        if (!WindowDescriptor.IsDefault.Value)
+            return;
+
+        var changed = DreamStylesheet.SetThemeSettings(_uiMgr, DreamStylesheet.ThemeSettingsOf(WindowDescriptor));
+
+        if (changed && InterfaceManager.DefaultWindow == this) {
+            InterfaceManager.ApplyTheme();
+            InterfaceManager.SaveParams(this); // If the skin saves them, they're kept even if the client crashes
+        }
+    }
 
     /// <summary>
     /// Closes the window if it is a child window. No effect if it is either a default window or a pane
@@ -255,12 +295,13 @@ public sealed partial class ControlWindow : InterfaceControl {
     }
 
     public void UpdateAnchors() {
+        var layouts = new List<AnchoredLayout>(ChildControls.Count);
+
         for (int i = 0; i < ChildControls.Count; i++) {
             InterfaceControl control = ChildControls[i];
             if (!control.Anchor1.HasValue)
                 continue;
 
-            var element = control.UIElement;
             var anchor1 = control.Anchor1.Value.Vector;
             var anchor2 = control.Anchor2?.Vector;
             if (anchor2 is { } a2 && (a2.X < anchor1.X || a2.Y < anchor1.Y)) {
@@ -278,13 +319,122 @@ public sealed partial class ControlWindow : InterfaceControl {
             var (position, size) = CalculateAnchoredLayout(control.Pos.Vector, control.Size.Vector,
                 anchor1, anchor2, anchorSpace, _canvas.Size);
 
-            LayoutContainer.SetMarginLeft(element, position.X);
-            LayoutContainer.SetMarginTop(element, position.Y);
-            if (size is { } newSize) {
+            layouts.Add(new AnchoredLayout(control, position, size));
+        }
+
+        foreach (var layout in layouts) {
+            if (layout.Control is ControlChild { FitsMap: true } child)
+                FitMap(layouts, layout, child);
+        }
+
+        foreach (var layout in layouts) {
+            var element = layout.Control.UIElement;
+
+            LayoutContainer.SetMarginLeft(element, layout.Position.X);
+            LayoutContainer.SetMarginTop(element, layout.Position.Y);
+            if (layout.Size is { } newSize) {
                 element.SetWidth = newSize.X;
                 element.SetHeight = newSize.Y;
             }
         }
+    }
+
+    /// <summary>Where an anchored control goes, and its size if it has one</summary>
+    private sealed class AnchoredLayout(InterfaceControl control, Vector2 position, Vector2? size) {
+        public readonly InterfaceControl Control = control;
+        public Vector2 Position = position;
+        public Vector2? Size = size;
+    }
+
+    /// <summary>
+    /// Narrows (or shortens) a fit-map CHILD to the shape of its map's view, and gives the space it doesn't use to the
+    /// controls beside it: the ones whose edges meet its edges, and those whose edges meet theirs, and so on, so
+    /// that columns side by side share it. With some on both sides, each side gets half.
+    /// With none, it keeps the space, and the map puts black bars around its view as it would.
+    /// </summary>
+    private static void FitMap(List<AnchoredLayout> layouts, AnchoredLayout fitting, ControlChild child) {
+        if (fitting.Size is not { } size || child.MapViewSize is not { } view)
+            return;
+
+        var spareWidth = size.X - size.Y * view.X / view.Y;
+        if (spareWidth >= 1) {
+            GiveSpace(layouts, fitting, spareWidth, horizontal: true);
+            return;
+        }
+
+        var spareHeight = size.Y - size.X * view.Y / view.X;
+        if (spareHeight >= 1)
+            GiveSpace(layouts, fitting, spareHeight, horizontal: false);
+    }
+
+    private static void GiveSpace(List<AnchoredLayout> layouts, AnchoredLayout fitting, float spare, bool horizontal) {
+        // Along is the direction it shrinks in, and across the other one
+        float Along(Vector2 vector) => horizontal ? vector.X : vector.Y;
+        float Across(Vector2 vector) => horizontal ? vector.Y : vector.X;
+        Vector2 AlongBy(float amount) => horizontal ? new(amount, 0) : new(0, amount);
+
+        var size = fitting.Size!.Value;
+        var start = Along(fitting.Position);
+        var end = start + Along(size);
+        var acrossStart = Across(fitting.Position);
+        var acrossEnd = acrossStart + Across(size);
+
+        // Each control beside it, with how far out it is: 1 for those meeting its edge, 2 for those meeting theirs...
+        var before = new Dictionary<AnchoredLayout, int>();
+        var after = new Dictionary<AnchoredLayout, int>();
+        bool Beside(AnchoredLayout other) {
+            if (other == fitting || other.Size is not { } otherSize || !other.Control.UIElement.Visible)
+                return false;
+
+            // Not past one of its other edges
+            var otherAcrossStart = Across(other.Position);
+            return otherAcrossStart < acrossEnd && otherAcrossStart + Across(otherSize) > acrossStart;
+        }
+
+        void Collect(Dictionary<AnchoredLayout, int> found, float edge, bool isBefore, int level) {
+            foreach (var other in layouts) {
+                if (found.ContainsKey(other) || !Beside(other))
+                    continue;
+
+                var otherStart = Along(other.Position);
+                var otherEnd = otherStart + Along(other.Size!.Value);
+                if (MathF.Abs((isBefore ? otherEnd : otherStart) - edge) >= 1)
+                    continue;
+
+                found[other] = level;
+                Collect(found, isBefore ? otherStart : otherEnd, isBefore, level + 1);
+            }
+        }
+
+        Collect(before, start, isBefore: true, level: 1);
+        Collect(after, end, isBefore: false, level: 1);
+        if (before.Count == 0 && after.Count == 0)
+            return;
+
+        var toBefore = (after.Count == 0) ? spare : (before.Count == 0) ? 0 : spare / 2;
+        var toAfter = spare - toBefore;
+
+        // Every level gets an even share, and those nearer the map move out of the way of the ones further out
+        if (before.Count > 0) {
+            var levels = before.Values.Max();
+            var share = toBefore / levels;
+            foreach (var (other, level) in before) {
+                other.Position += AlongBy(share * (levels - level));
+                other.Size += AlongBy(share);
+            }
+        }
+
+        if (after.Count > 0) {
+            var levels = after.Values.Max();
+            var share = toAfter / levels;
+            foreach (var (other, level) in after) {
+                other.Position -= AlongBy(share * (levels - level + 1));
+                other.Size += AlongBy(share);
+            }
+        }
+
+        fitting.Position += AlongBy(toBefore);
+        fitting.Size = size - AlongBy(spare);
     }
 
     /// <summary>

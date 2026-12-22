@@ -27,6 +27,19 @@ internal class InfoPanel : Control {
     }
 }
 
+/// <summary>
+/// A pane shown as a tab among the stat panels (pane-tabs)
+/// </summary>
+internal sealed class PaneTab : InfoPanel {
+    public readonly string PaneId;
+
+    public PaneTab(string paneId, string title, Control pane) : base(title) {
+        PaneId = paneId;
+        pane.Orphan(); // A pane is shown in one place at a time, like in a CHILD
+        AddChild(pane);
+    }
+}
+
 internal sealed class StatPanel : InfoPanel {
     public const string StyleClassDMFStat = "DMFStat";
 
@@ -52,7 +65,7 @@ internal sealed class StatPanel : InfoPanel {
         private string _name = string.Empty;
         private string _value = string.Empty;
         private string? _atomRef;
-        private Color _textColor = Color.Black;
+        private Color _textColor = DreamStylesheet.DefaultTextColor;
 
         public StatEntry(ControlInfo owner, IEntitySystemManager entitySystemManager) {
             _owner = owner;
@@ -68,8 +81,8 @@ internal sealed class StatPanel : InfoPanel {
             ValueCell.OnKeyBindDown += OnKeyBindDown;
             ValueCell.OnMouseEntered += _ => _owner.Window?.SetStatus(_atomRef != null ? _valueText.ToString() : string.Empty);
             ValueCell.OnMouseExited += _ => _owner.Window?.SetStatus(string.Empty);
-            if (_owner.InfoDescriptor.TextColor.Value != Color.Black) {
-                _textColor = _owner.InfoDescriptor.TextColor.Value;
+            if (DreamStylesheet.SkinTextColor(_owner.InfoDescriptor.TextColor.Value) is { } skinColor) {
+                _textColor = skinColor;
             }
         }
 
@@ -91,6 +104,12 @@ internal sealed class StatPanel : InfoPanel {
             UpdateLabels();
         }
 
+        /// <summary>Writes its text again in the theme's colors, which the text holds from when it was written</summary>
+        public void ApplyTheme(Color textColor) {
+            _textColor = textColor;
+            UpdateLabels();
+        }
+
         public void SetLabels(string name, string value, string? atomRef, uint appearanceId) {
             // TODO: Tabs should align with each other.
             //       Probably should be done by RT, but it just ignores them currently.
@@ -106,8 +125,8 @@ internal sealed class StatPanel : InfoPanel {
             _nameText.Clear();
             _valueText.Clear();
 
-            // Use the default color and font
-            _nameText.PushColor(_textColor);
+            // Use the default color and font. The dark theme greys the names, as Space Station 14 does.
+            _nameText.PushColor(DreamStylesheet.IsNanotrasen ? NanotrasenStylesheet.SubtextColor : _textColor);
             _valueText.PushColor(_textColor);
             _nameText.PushTag(new MarkupNode("font", null, null));
             _valueText.PushTag(new MarkupNode("font", null, null));
@@ -161,9 +180,17 @@ internal sealed class StatPanel : InfoPanel {
 
     public override void UpdateElementDescriptor(ControlDescriptorInfo descriptor) {
         base.UpdateElementDescriptor(descriptor);
-        var textColor = (descriptor.TextColor.Value != Color.Transparent) ? descriptor.TextColor.Value : Color.Black;
+        var textColor = DreamStylesheet.SkinTextColor(descriptor.TextColor.Value) ?? DreamStylesheet.DefaultTextColor;
         foreach (var entry in _entries) {
             entry.SetTextColor(textColor);
+        }
+    }
+
+    /// <summary>Follows a change of the theme's colors, such as the text color the lines were written in</summary>
+    public void ApplyTheme() {
+        var textColor = DreamStylesheet.SkinTextColor(_owner.InfoDescriptor.TextColor.Value) ?? DreamStylesheet.DefaultTextColor;
+        foreach (var entry in _entries) {
+            entry.ApplyTheme(textColor);
         }
     }
 
@@ -204,15 +231,36 @@ internal sealed partial class VerbPanel : InfoPanel {
     [Dependency] private IEntitySystemManager _entitySystemManager = default!;
     private readonly ClientVerbSystem? _verbSystem;
 
-    private readonly VerbPanelGrid _grid;
+    /// <summary>The verb buttons: a <see cref="VerbPanelGrid"/> in a tab, or a <see cref="GridContainer"/> in a menu</summary>
+    private readonly Container _grid;
     private readonly Dictionary<string, Button> _verbButtons = new();
+    private readonly bool _inMenu;
 
     private Color _highlightColor;
-    private Color _textColor;
+    private Color? _textColor;
 
-    public VerbPanel(string name) : base(name) {
+    /// <summary>How many verbs the panel has</summary>
+    public int VerbCount => _verbButtons.Count;
+
+    /// <param name="name">The panel's name, which is the category of its verbs</param>
+    /// <param name="inMenu">Whether it goes in an <see cref="InfoVerbMenu"/>, which scrolls the panel itself</param>
+    public VerbPanel(string name, bool inMenu = false) : base(name) {
         IoCManager.InjectDependencies(this);
         _entitySystemManager.TryGetEntitySystem(out _verbSystem);
+        _inMenu = inMenu;
+
+        if (inMenu) {
+            // Two columns, filled one after the other, so the verbs read in order down each
+            _grid = new GridContainer {
+                Rows = 1,
+                HSeparationOverride = 5,
+                VSeparationOverride = 5,
+                HorizontalExpand = true
+            };
+
+            AddChild(_grid);
+            return;
+        }
 
         var scrollContainer = new ScrollContainer {
             HScrollEnabled = false
@@ -231,7 +279,7 @@ internal sealed partial class VerbPanel : InfoPanel {
         base.UpdateElementDescriptor(descriptor);
 
         _highlightColor = descriptor.HighlightColor.Value;
-        _textColor = (descriptor.TextColor.Value != Color.Transparent) ? descriptor.TextColor.Value : Color.Black;
+        _textColor = DreamStylesheet.SkinTextColor(descriptor.TextColor.Value);
 
         foreach (var child in _grid.Children) {
             if (child is not Button button)
@@ -245,7 +293,7 @@ internal sealed partial class VerbPanel : InfoPanel {
         var panelVerbs = verbs
             .Where(v => v.Item3.GetCategoryOrDefault(DefaultVerbPanel) == PanelName)
             .DistinctBy(v => v.Item3.Name) // Any number of objects can have the same verb
-            .Order(VerbNameComparer.OrdinalInstance)
+            .Order(_inMenu ? VerbNameComparer.IgnoreCaseInstance : VerbNameComparer.OrdinalInstance)
             .ToArray();
 
         // Before adding any, so that those are put in the right place
@@ -261,26 +309,38 @@ internal sealed partial class VerbPanel : InfoPanel {
         foreach (var (_, _, verbInfo) in panelVerbs) {
             if (!_verbButtons.ContainsKey(verbInfo.Name)) {
                 var verbButton = new Button {
-                    Margin = new Thickness(2, 2, 2, 1),
                     Text = verbInfo.Name
                 };
 
                 verbButton.Label.AddStyleClass(StyleClassDMFVerb);
-                verbButton.Label.Margin = new Thickness(3, 0, 9, 0); // Fits about as many verbs as BYOND does
                 verbButton.Label.FontColorOverride = _textColor;
-                verbButton.StyleBoxOverride = new StyleBoxEmpty();
 
-                verbButton.OnButtonDown += _ => {
-                    _verbSystem?.ExecuteVerb(verbInfo.GetCommandName(), []);
-                };
+                if (_inMenu) {
+                    // A button of the theme's, which lights up on hover itself. Names too long for a column are cut short.
+                    verbButton.MinHeight = 30;
+                    verbButton.HorizontalExpand = true;
+                    verbButton.ClipText = true;
+                    verbButton.ToolTip = verbInfo.Name;
+                    verbButton.Label.Align = Label.AlignMode.Left;
+                    verbButton.Label.Margin = new Thickness(4, 0);
+                    verbButton.OnPressed += _ => _verbSystem?.ExecuteVerb(verbInfo.GetCommandName(), []);
+                } else {
+                    verbButton.Margin = new Thickness(2, 2, 2, 1);
+                    verbButton.Label.Margin = new Thickness(3, 0, 9, 0); // Fits about as many verbs as BYOND does
+                    verbButton.StyleBoxOverride = new StyleBoxEmpty();
 
-                verbButton.OnMouseEntered += _ => {
-                    verbButton.Label.FontColorOverride = _highlightColor;
-                };
+                    verbButton.OnButtonDown += _ => {
+                        _verbSystem?.ExecuteVerb(verbInfo.GetCommandName(), []);
+                    };
 
-                verbButton.OnMouseExited += _ => {
-                    verbButton.Label.FontColorOverride = _textColor;
-                };
+                    verbButton.OnMouseEntered += _ => {
+                        verbButton.Label.FontColorOverride = _highlightColor;
+                    };
+
+                    verbButton.OnMouseExited += _ => {
+                        verbButton.Label.FontColorOverride = _textColor;
+                    };
+                }
 
                 _verbButtons[verbInfo.Name] = verbButton;
                 _grid.AddChild(verbButton);
@@ -289,6 +349,9 @@ internal sealed partial class VerbPanel : InfoPanel {
 
             gridIndex++;
         }
+
+        if (_grid is GridContainer menuGrid)
+            menuGrid.Rows = Math.Max(1, (panelVerbs.Length + 1) / 2);
     }
 }
 
@@ -314,6 +377,234 @@ internal sealed class InfoTabContainer : TabContainer {
     }
 }
 
+/// <summary>
+/// An info control's verb panels behind a menu, which isn't BYOND behaviour: a heading names the panel that's showing
+/// and opens a menu of them all, and under it are that panel's verbs in alphabetical order, scrolling if they don't fit.
+/// </summary>
+internal sealed class InfoVerbMenu : BoxContainer {
+    private readonly SortedDictionary<string, VerbPanel> _panels = new(StringComparer.OrdinalIgnoreCase);
+    private readonly ContainerButton _heading;
+    private readonly TextureRect _menuIcon;
+    private readonly Label _title;
+    private readonly Label _count;
+    private readonly ScrollContainer _scroll;
+
+    /// <summary>
+    /// Every panel, with all but the one showing hidden. They stay in the tree: one that changed while out of it
+    /// wouldn't be laid out again when put back.
+    /// </summary>
+    private readonly BoxContainer _panelList;
+
+    private readonly Popup _menu;
+    private readonly BoxContainer _menuList;
+
+    private VerbPanel? _shown;
+
+    /// <summary>The panel the player or the game picked, which stays until it's gone</summary>
+    private string? _picked;
+
+    public InfoVerbMenu() {
+        Orientation = LayoutOrientation.Vertical;
+
+        _menuIcon = new TextureRect {
+            VerticalAlignment = VAlignment.Center,
+            Margin = new Thickness(0, 0, 10, 0),
+            StyleClasses = { NanotrasenStylesheet.StyleClassMenuIcon }
+        };
+
+        _title = new Label {
+            VAlign = Label.VAlignMode.Center,
+            StyleClasses = { NanotrasenStylesheet.StyleClassTitle }
+        };
+
+        _count = new Label {
+            VAlign = Label.VAlignMode.Center,
+            Margin = new Thickness(10, 0, 0, 0),
+            StyleClasses = { NanotrasenStylesheet.StyleClassHeadingCount }
+        };
+
+        _heading = new ContainerButton {
+            MinHeight = 34,
+            Children = {
+                new PanelContainer {
+                    StyleClasses = { NanotrasenStylesheet.StyleClassHeading },
+                    Children = {
+                        new BoxContainer {
+                            Orientation = LayoutOrientation.Horizontal,
+                            Children = { _menuIcon, _title, _count }
+                        }
+                    }
+                }
+            }
+        };
+
+        _heading.OnPressed += _ => OpenMenu();
+        // The stylesheet draws it in the title's color, faded until the mouse is over the heading
+        _heading.OnMouseEntered += _ => _menuIcon.Modulate = Color.White;
+        _heading.OnMouseExited += _ => _menuIcon.Modulate = Color.White.WithAlpha(0.6f);
+        _menuIcon.Modulate = Color.White.WithAlpha(0.6f);
+
+        _panelList = new BoxContainer {
+            Orientation = LayoutOrientation.Vertical
+        };
+
+        _scroll = new ScrollContainer {
+            HScrollEnabled = false,
+            VerticalExpand = true,
+            Margin = new Thickness(10, 10, 6, 14),
+            Children = { _panelList }
+        };
+
+        AddChild(_heading);
+        AddChild(new PanelContainer {
+            MinHeight = 2,
+            StyleClasses = { NanotrasenStylesheet.StyleClassDivider }
+        });
+        AddChild(new PanelContainer {
+            VerticalExpand = true,
+            StyleClasses = { NanotrasenStylesheet.StyleClassPanel },
+            Children = { _scroll }
+        });
+
+        _menuList = new BoxContainer {
+            Orientation = LayoutOrientation.Vertical,
+            SeparationOverride = 2,
+            Margin = new Thickness(4)
+        };
+
+        _menu = new Popup {
+            Children = {
+                new PanelContainer {
+                    StyleClasses = { "ContextMenuBackground" },
+                    Children = {
+                        new ScrollContainer {
+                            HScrollEnabled = false,
+                            Children = { _menuList }
+                        }
+                    }
+                }
+            }
+        };
+
+        _menu.OnPopupHide += () => _menu.Orphan();
+    }
+
+    public void Add(VerbPanel panel) {
+        panel.Margin = new Thickness(0, 0, 4, 0); // Clear of the scroll bar
+        panel.Visible = false;
+        _panels.Add(panel.PanelName, panel);
+        _panelList.AddChild(panel);
+        Update();
+    }
+
+    /// <summary>
+    /// Shows a panel the game picked with client.statpanel, if it's one of these and has verbs
+    /// </summary>
+    public void Pick(string name) {
+        if (!_panels.TryGetValue(name, out var panel) || panel.VerbCount == 0)
+            return;
+
+        _picked = panel.PanelName;
+        Update();
+    }
+
+    /// <summary>
+    /// Shows the panel that was picked, or the first with verbs if it's gone, and how many verbs it has
+    /// </summary>
+    public void Update() {
+        var shown = (_picked != null && _panels.TryGetValue(_picked, out var picked) && picked.VerbCount > 0)
+            ? picked
+            : _panels.Values.FirstOrDefault(panel => panel.VerbCount > 0);
+
+        if (shown != _shown) {
+            if (_shown != null)
+                _shown.Visible = false;
+            if (shown != null)
+                shown.Visible = true;
+
+            _shown = shown;
+            _scroll.SetScrollValue(Vector2.Zero);
+        }
+
+        _title.Text = shown?.PanelName ?? VerbPanel.DefaultVerbPanel;
+        _count.Text = shown == null ? string.Empty : VerbCountText(shown.VerbCount);
+    }
+
+    private static string VerbCountText(int count) {
+        return count == 1 ? "1 verb" : $"{count} verbs";
+    }
+
+    /// <summary>
+    /// Opens the menu of panels under the heading, with the one that's showing checked
+    /// </summary>
+    private void OpenMenu() {
+        if (Root == null)
+            return;
+
+        _menuList.RemoveAllChildren();
+        foreach (var panel in _panels.Values) {
+            if (panel.VerbCount == 0)
+                continue;
+
+            var name = panel.PanelName;
+            var nameLabel = new Label {
+                Text = name,
+                HorizontalExpand = true,
+                VAlign = Label.VAlignMode.Center,
+                StyleClasses = { NanotrasenStylesheet.StyleClassButtonText }
+            };
+            var countLabel = new Label {
+                Text = VerbCountText(panel.VerbCount),
+                VAlign = Label.VAlignMode.Center,
+                StyleClasses = { NanotrasenStylesheet.StyleClassButtonCount }
+            };
+
+            // The menu closes when one is picked, so the checked one stays checked while it's open
+            if (panel == _shown) {
+                nameLabel.AddStyleClass(NanotrasenStylesheet.StyleClassCheckedLabel);
+                countLabel.AddStyleClass(NanotrasenStylesheet.StyleClassCheckedLabel);
+            }
+
+            var entry = new ContainerButton {
+                ToggleMode = true,
+                Pressed = panel == _shown,
+                MinHeight = 30,
+                StyleClasses = { ContainerButton.StyleClassButton, NanotrasenStylesheet.StyleClassOpenBoth },
+                Children = {
+                    new BoxContainer {
+                        Orientation = LayoutOrientation.Horizontal,
+                        Children = { nameLabel, countLabel }
+                    }
+                }
+            };
+
+            entry.OnPressed += _ => {
+                _picked = name;
+                _menu.Close();
+                Update();
+            };
+
+            _menuList.AddChild(entry);
+        }
+
+        if (_menuList.ChildCount == 0)
+            return;
+
+        var position = _heading.GlobalPosition + new Vector2(0, _heading.Size.Y + 2);
+        var available = Root.Size.Y - position.Y - 10;
+        _menuList.Measure(new Vector2(_heading.Size.X, float.PositiveInfinity));
+        var height = Math.Min(_menuList.DesiredSize.Y + 2, Math.Max(available, 100f));
+
+        Root.ModalRoot.AddChild(_menu);
+        _menu.Open(UIBox2.FromDimensions(position, new Vector2(_heading.Size.X, height)));
+    }
+
+    protected override void ExitedTree() {
+        base.ExitedTree();
+        _menu.Close();
+    }
+}
+
 public sealed partial class ControlInfo : InterfaceControl {
     public static readonly string StyleClassDMFInfo = "DMFInfo";
 
@@ -324,8 +615,14 @@ public sealed partial class ControlInfo : InterfaceControl {
 
     private PanelContainer _container;
     private TabContainer _tabControl;
+
+    /// <summary>The verb menu, for a control with panel-style=menu. Null if it has tabs.</summary>
+    private InfoVerbMenu? _verbMenu;
     private readonly Dictionary<string, StatPanel> _statPanels = new();
     private readonly SortedDictionary<string, VerbPanel> _verbPanels = new();
+
+    /// <summary>The panes shown as tabs after the first stat panel (pane-tabs), in order</summary>
+    private readonly List<PaneTab> _paneTabs = new();
 
     /// <summary>
     /// The panel on top. TabContainer only knows the index of its tab, which changes as panels come and go.
@@ -350,13 +647,26 @@ public sealed partial class ControlInfo : InterfaceControl {
         IoCManager.InjectDependencies(this);
     }
 
+    /// <summary>
+    /// Whether it shows the panels BYOND would only show in the default info control, because the skin said which
+    /// </summary>
+    public bool ShowsPanelsOfItsOwn => InfoDescriptor.ShowStatPanels != null || InfoDescriptor.ShowVerbPanels != null;
+
+    private bool ShowsStatPanels => (InfoDescriptor.ShowStatPanels?.Value ?? true) && _verbMenu == null;
+    private bool ShowsVerbPanels => InfoDescriptor.ShowVerbPanels?.Value ?? true;
+
     protected override Control CreateUIElement() {
+        _tabControl = new InfoTabContainer();
         _container = new PanelContainer {
-            Children = {
-                (_tabControl = new InfoTabContainer())
-            },
             StyleClasses = { StyleClassDMFInfo }
         };
+
+        if (InfoDescriptor.PanelStyle.Value.Equals("menu", StringComparison.OrdinalIgnoreCase)) {
+            _verbMenu = new InfoVerbMenu();
+            _container.AddChild(_verbMenu);
+        } else {
+            _container.AddChild(_tabControl);
+        }
 
         _tabControl.OnTabChanged += OnSelectionChanged;
 
@@ -369,9 +679,12 @@ public sealed partial class ControlInfo : InterfaceControl {
         _container.PanelOverride = (InfoDescriptor.TabBackgroundColor.Value != Color.Transparent)
             ? new StyleBoxFlat(InfoDescriptor.TabBackgroundColor.Value)
             : null;
-        _tabControl.PanelStyleBoxOverride = new StyleBoxInfoPanel((InfoDescriptor.BackgroundColor.Value != Color.Transparent)
-            ? InfoDescriptor.BackgroundColor.Value
-            : Color.White);
+
+        // The dark theme draws the panel itself, unless the skin colored it
+        if (InfoDescriptor.BackgroundColor.Value != Color.Transparent)
+            _tabControl.PanelStyleBoxOverride = new StyleBoxInfoPanel(InfoDescriptor.BackgroundColor.Value);
+        else
+            _tabControl.PanelStyleBoxOverride = DreamStylesheet.IsNanotrasen ? null : new StyleBoxInfoPanel(Color.White);
         _tabControl.TabFontColorOverride = (InfoDescriptor.TabTextColor.Value != Color.Transparent)
             ? InfoDescriptor.TabTextColor.Value
             : null;
@@ -379,11 +692,20 @@ public sealed partial class ControlInfo : InterfaceControl {
             ? InfoDescriptor.TabTextColor.Value
             : null;
         UpdateTabTheme();
+        UpdatePaneTabs();
 
         foreach (var panel in _statPanels.Values)
             panel.UpdateElementDescriptor(InfoDescriptor);
         foreach (var panel in _verbPanels.Values)
             panel.UpdateElementDescriptor(InfoDescriptor);
+    }
+
+    public override void ApplyTheme() {
+        _tabTheme = null; // Its stylesheet is made again from the theme's
+        UpdateTabTheme();
+
+        foreach (var panel in _statPanels.Values)
+            panel.ApplyTheme();
     }
 
     /// <summary>
@@ -407,7 +729,37 @@ public sealed partial class ControlInfo : InterfaceControl {
         }
     }
 
+    /// <summary>
+    /// Shows the panes that pane-tabs names as tabs, after the first stat panel
+    /// </summary>
+    private void UpdatePaneTabs() {
+        var paneIds = _verbMenu == null
+            ? InfoDescriptor.PaneTabs.Value.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
+            : [];
+        if (paneIds.SequenceEqual(_paneTabs.Select(tab => tab.PaneId)))
+            return;
+
+        foreach (var tab in _paneTabs) {
+            tab.RemoveAllChildren(); // The pane can go on to be shown elsewhere
+            _tabControl.RemoveChild(tab);
+        }
+
+        _paneTabs.Clear();
+        foreach (var paneId in paneIds) {
+            if (!InterfaceManager.Windows.TryGetValue(paneId, out var pane))
+                continue;
+
+            var title = string.IsNullOrWhiteSpace(pane.Title) ? paneId : pane.Title;
+            var tab = new PaneTab(paneId, title, pane.UIElement);
+            _paneTabs.Add(tab);
+            AddPanel(tab, Math.Min(_statPanels.Count, 1) + _paneTabs.Count - 1);
+        }
+    }
+
     public void RefreshVerbs(ClientVerbSystem verbSystem) {
+        if (!ShowsVerbPanels)
+            return;
+
         IEnumerable<(int, ClientObjectReference, VerbSystem.VerbInfo)> verbs = verbSystem.GetExecutableVerbs();
 
         foreach (var (_, _, verb) in verbs) {
@@ -421,14 +773,24 @@ public sealed partial class ControlInfo : InterfaceControl {
         foreach (var panel in _verbPanels) {
             _verbPanels[panel.Key].RefreshVerbs(verbs);
         }
+
+        _verbMenu?.Update();
     }
 
     public void SelectStatPanel(string statPanelName) {
+        if (_verbMenu != null) {
+            _verbMenu.Pick(statPanelName);
+            return;
+        }
+
         _chosenPanel = statPanelName;
         ShowTopPanel();
     }
 
     public void UpdateStatPanels(MsgUpdateStatPanels pUpdateStatPanels) {
+        if (!ShowsStatPanels)
+            return;
+
         //Remove any panels the packet doesn't contain
         foreach (KeyValuePair<string, StatPanel> existingPanel in _statPanels) {
             if (!pUpdateStatPanels.StatPanels.ContainsKey(existingPanel.Key)) {
@@ -459,10 +821,16 @@ public sealed partial class ControlInfo : InterfaceControl {
     }
 
     public void CreateVerbPanel(string name) {
-        var panel = new VerbPanel(name);
+        var panel = new VerbPanel(name, inMenu: _verbMenu != null);
         panel.UpdateElementDescriptor(InfoDescriptor);
         _verbPanels.Add(name, panel);
-        AddPanel(panel, _statPanels.Count + _verbPanels.Keys.TakeWhile(other => other != name).Count());
+        if (_verbMenu != null) {
+            _verbMenu.Add(panel);
+            UpdateShownByGame();
+            return;
+        }
+
+        AddPanel(panel, _statPanels.Count + _paneTabs.Count + _verbPanels.Keys.TakeWhile(other => other != name).Count());
     }
 
     private StatPanel CreateStatPanel(string name) {
@@ -470,7 +838,10 @@ public sealed partial class ControlInfo : InterfaceControl {
         panel.Margin = new Thickness(20, 2);
         panel.UpdateElementDescriptor(InfoDescriptor);
         _statPanels.Add(name, panel);
-        AddPanel(panel, _statPanels.Count - 1);
+
+        // The pane tabs go after the first
+        var position = _statPanels.Count - 1;
+        AddPanel(panel, position == 0 ? 0 : position + _paneTabs.Count);
         return panel;
     }
 
@@ -491,7 +862,9 @@ public sealed partial class ControlInfo : InterfaceControl {
 
         InfoPanel? top = null;
         if (_chosenPanel != null) {
-            top = _statPanels.GetValueOrDefault(_chosenPanel) ?? (InfoPanel?)_verbPanels.GetValueOrDefault(_chosenPanel);
+            top = _statPanels.GetValueOrDefault(_chosenPanel)
+                  ?? (InfoPanel?)_verbPanels.GetValueOrDefault(_chosenPanel)
+                  ?? _paneTabs.Find(tab => tab.PanelName == _chosenPanel);
             if (top != null) {
                 _chosenPanel = null;
                 _topPanelChosen = true;
@@ -540,6 +913,9 @@ public sealed partial class ControlInfo : InterfaceControl {
     /// Tells the server which panel to send the lines of
     /// </summary>
     private void SendTopPanel() {
+        if (!ShowsStatPanels) // Another info control has them, and says which is on top
+            return;
+
         _defaultPanelSent = true;
         _netManager.ClientSendMessage(new MsgSelectStatPanel { StatPanel = _topPanel!.PanelName });
     }
@@ -576,14 +952,17 @@ public sealed partial class ControlInfo : InterfaceControl {
     }
 }
 
-internal sealed class VerbNameComparer(bool ordinal) : IComparer<(int, ClientObjectReference, VerbSystem.VerbInfo)> {
+internal sealed class VerbNameComparer(StringComparison comparison) : IComparer<(int, ClientObjectReference, VerbSystem.VerbInfo)> {
     // Verbs are displayed alphabetically with uppercase coming first (BYOND behavior)
-    public static VerbNameComparer OrdinalInstance = new(true);
+    public static VerbNameComparer OrdinalInstance = new(StringComparison.Ordinal);
 
     // Verbs are displayed alphabetically according to the user's culture
-    public static VerbNameComparer CultureInstance = new(false);
+    public static VerbNameComparer CultureInstance = new(StringComparison.CurrentCulture);
+
+    // Verbs are displayed alphabetically whatever their case, as a verb menu has them (not BYOND behavior)
+    public static VerbNameComparer IgnoreCaseInstance = new(StringComparison.OrdinalIgnoreCase);
 
     public int Compare((int, ClientObjectReference, VerbSystem.VerbInfo) a,
         (int, ClientObjectReference, VerbSystem.VerbInfo) b) =>
-        string.Compare(a.Item3.Name, b.Item3.Name, ordinal ? StringComparison.Ordinal : StringComparison.CurrentCulture);
+        string.Compare(a.Item3.Name, b.Item3.Name, comparison);
 }

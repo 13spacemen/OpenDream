@@ -43,6 +43,11 @@ public abstract class InterfaceControl : InterfaceElement {
 
     protected abstract Control CreateUIElement();
 
+    public override void ApplyTheme() {
+        if (UIElement is LineEdit { Stylesheet: not null })
+            UpdateElementDescriptor(); // Its text color's stylesheet is made from the theme's
+    }
+
     protected override void UpdateElementDescriptor() {
         UIElement.Name = ControlDescriptor.Id.Value;
 
@@ -66,9 +71,7 @@ public abstract class InterfaceControl : InterfaceElement {
                 break;
         }
 
-        Color? textColor = (ControlDescriptor.TextColor.Value != Color.Transparent)
-            ? ControlDescriptor.TextColor.Value
-            : null;
+        Color? textColor = DreamStylesheet.SkinTextColor(ControlDescriptor.TextColor.Value);
 
         switch (UIElement) {
             case Button button:
@@ -91,9 +94,32 @@ public abstract class InterfaceControl : InterfaceElement {
                 break;
         }
 
+        UpdateStyleClasses();
+
         UIElement.Visible = ControlDescriptor.IsVisible.Value;
         // TODO: enablement
         //UIControl.IsEnabled = !_controlDescriptor.IsDisabled;
+    }
+
+    private string[] _skinStyleClasses = [];
+
+    /// <summary>
+    /// Gives the control the style classes in its style-class attribute, which isn't a BYOND attribute
+    /// </summary>
+    private void UpdateStyleClasses() {
+        var classes = ControlDescriptor.StyleClass.Value.Split(' ', StringSplitOptions.RemoveEmptyEntries);
+
+        foreach (var oldClass in _skinStyleClasses) {
+            if (Array.IndexOf(classes, oldClass) == -1)
+                UIElement.RemoveStyleClass(oldClass);
+        }
+
+        foreach (var newClass in classes) {
+            if (!UIElement.HasStyleClass(newClass))
+                UIElement.AddStyleClass(newClass);
+        }
+
+        _skinStyleClasses = classes;
     }
 
     public override bool TryGetProperty(string property, [NotNullWhen(true)] out IDMFProperty? value) {
