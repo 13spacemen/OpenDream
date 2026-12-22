@@ -83,7 +83,7 @@ public sealed class VerbPanelTests : ContentUnitTest {
         Assert.That(GetShown(panel), Is.EqualTo(new[] { "Eject", "Point To", "Rotate Clockwise" }));
     }
 
-    /// <summary>BYOND fits as many columns as it can, and doesn't spread them over the rest of the width</summary>
+    /// <summary>BYOND fits as many columns as it can, and doesn't spread them over the rest of the width. Its first row is the highest.</summary>
     [TestCase(950, 6)]
     [TestCase(700, 4)]
     [TestCase(400, 2)]
@@ -97,7 +97,7 @@ public sealed class VerbPanelTests : ContentUnitTest {
         grid.Arrange(UIBox2.FromDimensions(Vector2.Zero, new Vector2(width, 250)));
 
         Assert.That(grid.Children.Select(child => child.Position), Is.EqualTo(
-            Enumerable.Range(0, 8).Select(i => new Vector2(i % columns * 149, i / columns * 19))));
+            Enumerable.Range(0, 8).Select(i => new Vector2(i % columns * 159, i / columns == 0 ? 0 : 22 + (i / columns - 1) * 19))));
     }
 
     /// <param name="distances">How far objects 10 to 13 are from the player</param>

@@ -40,7 +40,7 @@ public sealed class OutputControl : Control {
                     Children = {
                         (_messageContainer = new BoxContainer {
                             Orientation = BoxContainer.LayoutOrientation.Vertical,
-                            Margin = new Thickness(2, 0)
+                            Margin = new Thickness(1, 0, 2, 0)
                         })
                     }
                 })

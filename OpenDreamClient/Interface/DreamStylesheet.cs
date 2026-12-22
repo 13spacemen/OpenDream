@@ -176,10 +176,10 @@ public static class DreamStylesheet {
         var scrollBarTrack = new StyleBoxFlat(DefaultBackgroundColor);
 
         var tabButtonActive = new StyleBoxBevel(StyleBoxBevel.Shape.Tab, DefaultBackgroundColor) {
-            ContentMarginTopOverride = 3,
+            ContentMarginTopOverride = 4,
             ContentMarginLeftOverride = 6,
             ContentMarginRightOverride = 6,
-            ContentMarginBottomOverride = 4, // The selected button is positioned higher than the rest
+            ContentMarginBottomOverride = 3, // The selected button is positioned higher than the rest
             ExpandBottom = 1
         };
 

@@ -1,4 +1,5 @@
-﻿using System.Diagnostics.CodeAnalysis;
+using System.Diagnostics.CodeAnalysis;
+using OpenDreamClient.Interface.Controls.UI;
 using OpenDreamShared.Dream;
 using OpenDreamShared.Interface.Descriptors;
 using OpenDreamShared.Interface.DMF;
@@ -513,13 +514,9 @@ public sealed partial class ControlWindow : InterfaceControl {
         return container;
     }
 
-    /// <summary>The status bar has a line above it</summary>
-    private static StyleBoxFlat MakeStatusBarStyleBox(Color background) {
-        return new StyleBoxFlat {
-            BackgroundColor = background,
-            BorderColor = DreamStylesheet.Shade(background, 0.1f),
-            BorderThickness = new Thickness(0, 1, 0, 0)
-        };
+    /// <summary>The status bar has a line above and below it</summary>
+    private static StyleBoxBevel MakeStatusBarStyleBox(Color background) {
+        return new StyleBoxBevel(StyleBoxBevel.Shape.StatusBar, background);
     }
 
     private void CanvasOnResized() {

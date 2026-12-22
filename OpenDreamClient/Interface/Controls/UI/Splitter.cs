@@ -342,7 +342,7 @@ public sealed class Splitter : Container {
                 return;
 
             // Darken a light bar and lighten a dark one, so the highlight shows on either
-            var barColor = (styleBox as StyleBoxColoredTexture)?.BackgroundColor ?? Color.DarkGray;
+            var barColor = (styleBox as StyleBoxBevel)?.Background ?? Color.DarkGray;
             var tint = DreamStylesheet.ContrastingTextColor(barColor);
 
             handle.DrawRect(box, tint.WithAlpha(_pressed ? DragTintAlpha : HoverTintAlpha));

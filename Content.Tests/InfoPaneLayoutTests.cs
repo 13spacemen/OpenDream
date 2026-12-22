@@ -133,7 +133,7 @@ public sealed class InfoPaneLayoutTests : ContentUnitTest {
         var splitter = CreateInfo(tabColor);
         Stat(1);
         UpdateFrame();
-        var grid = Descendants(splitter).OfType<GridContainer>().Single();
+        var grid = Descendants(splitter).OfType<StatPanelGrid>().Single();
         AssertLaidOut(grid, 2);
 
         splitter.Left = new Control();

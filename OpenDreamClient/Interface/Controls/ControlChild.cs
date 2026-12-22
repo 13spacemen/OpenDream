@@ -2,7 +2,6 @@
 using OpenDreamClient.Interface.Controls.UI;
 using OpenDreamShared.Interface.Descriptors;
 using OpenDreamShared.Interface.DMF;
-using Robust.Client.ResourceManagement;
 using Robust.Client.UserInterface;
 
 namespace OpenDreamClient.Interface.Controls;
@@ -43,16 +42,9 @@ internal sealed class ControlChild(ControlDescriptor controlDescriptor, ControlW
             "right" or "bottom" => Splitter.LockMode.Right,
             _ => Splitter.LockMode.None
         };
-        _splitter.DragStyleBoxOverride = new StyleBoxColoredTexture {
-            BackgroundColor = (ChildDescriptor.BackgroundColor.Value != Color.Transparent)
-                ? ChildDescriptor.BackgroundColor.Value
-                : DreamStylesheet.DefaultBackgroundColor,
-            Texture = IoCManager.Resolve<IResourceCache>().GetResource<TextureResource>("/Textures/Interface/SplitterBorder.png"),
-            PatchMarginTop = 1,
-            PatchMarginLeft = 1,
-            PatchMarginRight = 1,
-            PatchMarginBottom = 1
-        };
+        _splitter.DragStyleBoxOverride = new StyleBoxBevel(StyleBoxBevel.Shape.Splitter, (ChildDescriptor.BackgroundColor.Value != Color.Transparent)
+            ? ChildDescriptor.BackgroundColor.Value
+            : DreamStylesheet.DefaultBackgroundColor);
     }
 
     public override void Shutdown() {

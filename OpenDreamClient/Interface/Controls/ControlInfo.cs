@@ -20,7 +20,7 @@ internal class InfoPanel : Control {
 
     protected InfoPanel(string name) {
         PanelName = name;
-        TabContainer.SetTabTitle(this, name);
+        TabContainer.SetTabTitle(this, WindowsFont.PadTabTitle(name));
     }
 
     public virtual void UpdateElementDescriptor(ControlDescriptorInfo descriptor) {
@@ -141,18 +141,15 @@ internal sealed class StatPanel : InfoPanel {
 
     private readonly ControlInfo _owner;
     private readonly IEntitySystemManager _entitySystemManager;
-    private readonly GridContainer _grid;
+    private readonly StatPanelGrid _grid;
     private readonly List<StatEntry> _entries = new();
 
     public StatPanel(ControlInfo owner, IEntitySystemManager entitySystemManager, string name) : base(name) {
         _owner = owner;
         _entitySystemManager = entitySystemManager;
-        _grid = new() {
-            Columns = 2
-        };
+        _grid = new();
 
-        var scrollViewer = new ScrollContainer() {
-            HScrollEnabled = false,
+        var scrollViewer = new InfoScrollContainer {
             Children = { _grid }
         };
 
@@ -214,9 +211,7 @@ internal sealed partial class VerbPanel : InfoPanel {
         IoCManager.InjectDependencies(this);
         _entitySystemManager.TryGetEntitySystem(out _verbSystem);
 
-        var scrollContainer = new ScrollContainer {
-            HScrollEnabled = false
-        };
+        var scrollContainer = new InfoScrollContainer();
 
         _grid = new VerbPanelGrid {
             HorizontalAlignment = HAlignment.Left,
@@ -261,12 +256,12 @@ internal sealed partial class VerbPanel : InfoPanel {
         foreach (var (_, _, verbInfo) in panelVerbs) {
             if (!_verbButtons.ContainsKey(verbInfo.Name)) {
                 var verbButton = new Button {
-                    Margin = new Thickness(2, 2, 2, 6),
                     Text = verbInfo.Name.Replace('_', ' ') // As in BYOND
                 };
 
                 verbButton.Label.AddStyleClass(StyleClassDMFVerb);
-                verbButton.Label.Margin = new Thickness(3, 0, 15, 0); // Fits about as many verbs as BYOND does
+                verbButton.Label.Margin = new Thickness(InfoGridRow.MarginLeft, 0, InfoGridRow.MarginRight, 0);
+                verbButton.Label.VerticalAlignment = VAlignment.Top;
                 verbButton.Label.FontColorOverride = _textColor;
                 verbButton.StyleBoxOverride = new StyleBoxEmpty();
 
@@ -354,7 +349,7 @@ public sealed partial class ControlInfo : InterfaceControl {
         _container = new PanelContainer {
             Children = {
                 (_tabControl = new InfoTabContainer {
-                    Margin = new Thickness(4, 0, 2, 2)
+                    Margin = new Thickness(StyleBoxBevel.TabsLeft, 0, 0, 0)
                 })
             },
             StyleClasses = { StyleClassDMFInfo }
@@ -469,7 +464,6 @@ public sealed partial class ControlInfo : InterfaceControl {
 
     private StatPanel CreateStatPanel(string name) {
         var panel = new StatPanel(this, _entitySystemManager, name);
-        panel.Margin = new Thickness(20, 2);
         panel.UpdateElementDescriptor(InfoDescriptor);
         _statPanels.Add(name, panel);
         AddPanel(panel, _statPanels.Count - 1);

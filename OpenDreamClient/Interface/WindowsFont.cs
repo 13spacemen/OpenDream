@@ -35,14 +35,21 @@ public sealed class WindowsFont : Font {
     /// <summary>How far Windows slants a font that has no italic face</summary>
     private const float Slant = 0.33f;
 
-    /// <summary>
-    /// How far Windows has the letters of Microsoft Sans Serif apart in the sizes BYOND uses, from the space to the tilde, each a
-    /// hexadecimal digit, and its line's ascent and descent. The engine finds others, as Windows fits the letters to the pixels.
-    /// </summary>
-    private static readonly Dictionary<int, (string Advances, int Ascent, int Descent)> WindowsMetrics = new() {
-        [11] = ("33576862334633356666666666336666B7778768835769887887787B777353663666663662262866663536685554247", 11, 2),
-        [13] = ("33577C93445734347777777777337777E999A98AA3787BAA9AA99A9D898444774887883873373B78884737796765359", 13, 3)
-    };
+    /// <summary>Windows makes no tab narrower than 42 pixels, 12 of which are around its title</summary>
+    /// <returns>The title with space around it if it's too short for that</returns>
+    public static string PadTabTitle(string title) {
+        const int minWidth = 30;
+
+        if (Get(SansSerif, 11)?.GetPixelLetters(1) is not { } letters)
+            return title;
+
+        var width = title.EnumerateRunes().Sum(rune => letters.TryGetAdvance(rune, out var advance) ? advance : 0);
+        if (width >= minWidth)
+            return title;
+
+        var left = (minWidth - width) / 2;
+        return new string(PixelLetters.HairSpace, left) + title + new string(PixelLetters.HairSpace, minWidth - width - left);
+    }
 
     /// <summary>The size of the font, in pixels to the em</summary>
     public readonly int Pixels;
@@ -51,11 +58,11 @@ public sealed class WindowsFont : Font {
     private readonly float _dpi;
     private readonly bool _bold;
     private readonly bool _italic;
-    private readonly bool _hasWindowsMetrics;
+    private readonly Dictionary<int, PixelLetters>? _pixelLetters;
 
-    private WindowsFont(Font font, float dpi, int pixels, bool bold, bool italic, bool hasWindowsMetrics) {
+    private WindowsFont(Font font, float dpi, int pixels, bool bold, bool italic, Dictionary<int, PixelLetters>? pixelLetters) {
         _font = font;
-        _hasWindowsMetrics = hasWindowsMetrics;
+        _pixelLetters = pixelLetters;
         _dpi = dpi;
         Pixels = pixels;
         _bold = bold;
@@ -65,6 +72,7 @@ public sealed class WindowsFont : Font {
     private static ISystemFontManager? _facesFrom;
     private static readonly Dictionary<string, ISystemFontFace> Faces = new();
     private static readonly Dictionary<(string[], int, bool, bool), WindowsFont> Fonts = new();
+    private static Dictionary<int, PixelLetters>? _sansSerifLetters;
 
     /// <param name="names">The PostScript names of the fonts to use, the first one that's installed</param>
     /// <returns>Null if none of them is installed</returns>
@@ -91,7 +99,8 @@ public sealed class WindowsFont : Font {
         var noto = IoCManager.Resolve<IResourceCache>().GetResource<FontResource>("/Fonts/NotoSans-Regular.ttf");
         var dpi = Math.Max(1, IoCManager.Resolve<IConfigurationManager>().GetCVar(Robust.Shared.CVars.DisplayFontDpi));
 
-        font = new WindowsFont(new StackedFont(face.Load(LoadedSize), new VectorFont(noto, LoadedSize)), dpi, pixels, bold, italic, face.PostscriptName == SansSerif[0]);
+        font = new WindowsFont(new StackedFont(face.Load(LoadedSize), new VectorFont(noto, LoadedSize)), dpi, pixels, bold, italic,
+            face.PostscriptName == SansSerif[0] ? _sansSerifLetters ??= PixelLetters.Load() : null);
         Fonts.Add((names, pixels, bold, italic), font);
         return font;
     }
@@ -103,43 +112,50 @@ public sealed class WindowsFont : Font {
         return (GetPixels(uiScale) * DpiPerPixel + 0.5f) / _dpi; // The engine rounds the DPI down
     }
 
-    private bool TryGetWindowsMetrics(float uiScale, out (string Advances, int Ascent, int Descent) metrics) {
-        metrics = default;
-        return _hasWindowsMetrics && WindowsMetrics.TryGetValue(GetPixels(uiScale), out metrics);
-    }
+    private PixelLetters? GetPixelLetters(float uiScale) => _pixelLetters?.GetValueOrDefault(GetPixels(uiScale));
 
-    public override int GetAscent(float scale) => TryGetWindowsMetrics(scale, out var metrics) ? metrics.Ascent : _font.GetAscent(GetScale(scale));
-    public override int GetDescent(float scale) => TryGetWindowsMetrics(scale, out var metrics) ? metrics.Descent : _font.GetDescent(GetScale(scale));
+    public override int GetAscent(float scale) => GetPixelLetters(scale)?.Ascent ?? _font.GetAscent(GetScale(scale));
+    public override int GetDescent(float scale) => GetPixelLetters(scale)?.Descent ?? _font.GetDescent(GetScale(scale));
     public override int GetHeight(float scale) => GetAscent(scale) + GetDescent(scale);
-    public override int GetLineHeight(float scale) => TryGetWindowsMetrics(scale, out _) ? GetHeight(scale) : _font.GetLineHeight(GetScale(scale));
+    public override int GetLineHeight(float scale) => GetPixelLetters(scale) != null ? GetHeight(scale) : _font.GetLineHeight(GetScale(scale));
 
     /// <summary>
     /// How much further apart letters are in bold. Microsoft Sans Serif has no bold face, so as in Windows
     /// they're drawn twice, a pixel apart.
     /// </summary>
-    private int GetBoldOffset(float scale) => _bold ? (int)MathF.Max(1, MathF.Round(Pixels * scale / 24)) : 0;
+    private int GetBoldOffset(float scale) {
+        if (!_bold)
+            return 0;
+
+        return GetPixelLetters(scale) != null ? 1 : (int)MathF.Max(1, MathF.Round(Pixels * scale / 24));
+    }
 
     public override CharMetrics? GetCharMetrics(Rune rune, float scale, bool fallback = true) {
+        if (GetPixelLetters(scale) is { } letters && letters.TryGetAdvance(rune, out var advance)) {
+            advance += GetBoldOffset(scale);
+            return new CharMetrics(0, letters.Ascent, advance, advance, letters.Ascent + letters.Descent);
+        }
+
         if (_font.GetCharMetrics(rune, GetScale(scale), fallback) is not { } metrics)
             return null;
 
-        return new CharMetrics(metrics.BearingX, metrics.BearingY, GetAdvance(rune, scale, metrics.Advance), metrics.Width + GetBoldOffset(scale), metrics.Height);
-    }
-
-    private int GetAdvance(Rune rune, float scale, int ownAdvance) {
-        var advance = ownAdvance;
-        if (rune.Value is >= ' ' and <= '~' && TryGetWindowsMetrics(scale, out var metrics)) {
-            var digit = metrics.Advances[rune.Value - ' '];
-            advance = digit <= '9' ? digit - '0' : digit - 'A' + 10;
-        }
-
-        return advance + GetBoldOffset(scale);
+        return new CharMetrics(metrics.BearingX, metrics.BearingY, metrics.Advance + GetBoldOffset(scale), metrics.Width + GetBoldOffset(scale), metrics.Height);
     }
 
     public override float DrawChar(DrawingHandleBase handle, Rune rune, Vector2 baseline, float scale, Color color, bool fallback = true) {
         var transform = BeginDraw(handle, baseline);
         var fontScale = GetScale(scale);
         var offset = GetBoldOffset(scale);
+
+        if (handle is DrawingHandleScreen screen && GetPixelLetters(scale) is { } letters && letters.TryGetAdvance(rune, out var width)) {
+            letters.Draw(screen, rune, baseline, color);
+            if (offset > 0)
+                letters.Draw(screen, rune, baseline + new Vector2(offset, 0), color);
+
+            EndDraw(handle, transform);
+            return width + offset;
+        }
+
         var advance = _font.DrawChar(handle, rune, baseline, fontScale, color, fallback);
 
         // Thin lines come out grey, and black in BYOND, so letters that aren't bold are drawn over themselves
@@ -147,7 +163,7 @@ public sealed class WindowsFont : Font {
             _font.DrawChar(handle, rune, baseline + new Vector2(offset, 0), fontScale, color, fallback);
 
         EndDraw(handle, transform);
-        return advance > 0 ? GetAdvance(rune, scale, (int)advance) : 0;
+        return advance > 0 ? advance + offset : 0;
     }
 
     public override float DrawCharOutline(DrawingHandleBase handle, Rune rune, Vector2 baseline, float scale, TextOutline outline, bool fallback = true) {
@@ -161,7 +177,7 @@ public sealed class WindowsFont : Font {
             _font.DrawCharOutline(handle, rune, baseline + new Vector2(offset, 0), fontScale, scaled, fallback);
 
         EndDraw(handle, transform);
-        return advance > 0 ? GetAdvance(rune, scale, (int)advance) : 0;
+        return advance > 0 ? advance + offset : 0;
     }
 
     private Matrix3x2 BeginDraw(DrawingHandleBase handle, Vector2 baseline) {

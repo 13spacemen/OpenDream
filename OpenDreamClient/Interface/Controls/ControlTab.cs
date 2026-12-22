@@ -33,7 +33,7 @@ internal sealed class ControlTab(ControlDescriptor controlDescriptor, ControlWin
             if (!InterfaceManager.Windows.TryGetValue(tabId, out var pane))
                 continue;
 
-            TabContainer.SetTabTitle(pane.UIElement, pane.Title);
+            TabContainer.SetTabTitle(pane.UIElement, WindowsFont.PadTabTitle(pane.Title));
             _tab.AddChild(pane.UIElement);
             _tabs.Add(pane);
             if (TabDescriptor.CurrentTab.Value == pane.Title)
