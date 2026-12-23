@@ -143,6 +143,22 @@ public sealed class PromptClosingTests : ContentUnitTest {
         Assert.That(_window.Object.IsVisible);
     }
 
+    /// <summary>An alert's buttons have the keyboard: Enter and Space press one, Tab and the arrows go to another</summary>
+    [TestCase("Yes", Keyboard.Key.Return)]
+    [TestCase("Yes", Keyboard.Key.Space)]
+    [TestCase("Cancel", Keyboard.Key.Tab, Keyboard.Key.Return)]
+    [TestCase("Cancel", Keyboard.Key.Right, Keyboard.Key.Return)]
+    [TestCase("Yes", Keyboard.Key.Right, Keyboard.Key.Left, Keyboard.Key.Return)]
+    public void AlertsTakeKeys(string answer, params Keyboard.Key[] keys) {
+        _host.ShowPrompt(Create("alert"));
+        _time += TimeSpan.FromSeconds(1);
+
+        foreach (var key in keys)
+            Assert.That(Press(key), key.ToString());
+
+        Assert.That(_answers, Is.EqualTo(new[] { ("first", DreamValueType.Text, (object?)answer) }));
+    }
+
     [Test]
     public void DoubleClickDoesNotAnswerTheNextPrompt([Values] Closing closing) {
         _host.ShowPrompt(Create("text"));

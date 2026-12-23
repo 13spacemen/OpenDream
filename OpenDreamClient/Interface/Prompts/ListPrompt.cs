@@ -12,7 +12,7 @@ internal sealed class ListPrompt : InputWindow {
 
     public ListPrompt(string title, string message, string defaultValue, bool canCancel, string[] values,
         Action<DreamValueType, object?>? onClose) : base(title, message, canCancel, onClose, spaceAboveButtons: 8) {
-        var scrollingList = new PromptItemList(values);
+        var scrollingList = new PromptItemList(values, this);
         _itemList = scrollingList.Items;
 
         MessageLabel.AddStyleClass(DreamStylesheet.StyleClassPromptList);

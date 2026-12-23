@@ -392,6 +392,19 @@ internal sealed partial class ControlBrowser : InterfaceControl {
         "window.addEventListener('blur', function () { for (var flag in held) held[flag] = false; }, true);" +
         "})();</script>";
 
+    /// <summary>
+    /// Makes a page without a background white by itself, and not only through the white behind it. The letters of a page
+    /// that's see-through are blended with that by the engine, which makes them paler than CEF does.
+    /// </summary>
+    private const string BackgroundScript = "<script>document.addEventListener('DOMContentLoaded', function () {" +
+        "function isClear(e) {" +
+            "var style = getComputedStyle(e);" +
+            "return style.backgroundColor === 'rgba(0, 0, 0, 0)' && style.backgroundImage === 'none';" +
+        "}" +
+        "var root = document.documentElement;" +
+        "if (isClear(root) && (!document.body || isClear(document.body))) root.style.backgroundColor = '#fff';" +
+        "});</script>";
+
     private const string AutoplayRequestPath = "/opendream-autoplay";
 
     /// <summary>
@@ -487,7 +500,7 @@ internal sealed partial class ControlBrowser : InterfaceControl {
             break;
         }
 
-        return html.Insert(insertAt, script + ModifierKeysScript + BrowserDropDowns.PageScript + PageLoadedScript);
+        return html.Insert(insertAt, script + ModifierKeysScript + BackgroundScript + BrowserDropDowns.PageScript + PageLoadedScript);
     }
 
     /// <summary>

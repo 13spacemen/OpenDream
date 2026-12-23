@@ -342,7 +342,8 @@ public sealed class PromptTests : ContentUnitTest {
             Assert.That(verticalBar.Visible);
             Assert.That(verticalBar.Width, Is.EqualTo(10));
             Assert.That(verticalBar.GlobalRect.Right, Is.EqualTo(GetVisibleBox(prompt).Right));
-            Assert.That(verticalBar.MaxValue - verticalBar.Page, Is.EqualTo(100 * TestFont.Height - GetList(prompt).Height));
+            var shown = MathF.Floor(GetList(prompt).Height / TestFont.Height); // Only the entries that fit entirely, as in Windows
+            Assert.That(verticalBar.MaxValue - verticalBar.Page, Is.EqualTo((100 - shown) * TestFont.Height));
         }
     }
 
@@ -676,7 +677,7 @@ public sealed class PromptTests : ContentUnitTest {
         Assert.That(lines.Length, Is.GreaterThan(7));
         Assert.That(lines.Select(line => line.Length * 10), Is.All.LessThanOrEqualTo(maxWidth.Message));
         Assert.That(string.Concat(lines).Replace(" ", ""), Is.EqualTo(TransmissionMessage.Replace(" ", "")));
-        Assert.That(lines, Has.None.StartsWith(" ").And.None.EndsWith(" "));
+        Assert.That(lines, Has.None.StartsWith(" ").And.None.EndsWith("  "));
 
         if (prompt is AlertWindow) {
             Assert.That(oneLine.DesiredSize.X, Is.LessThan(maxWidth.Window));
@@ -699,10 +700,10 @@ public sealed class PromptTests : ContentUnitTest {
     [TestCase("1234567890123456789012345678  ", "1234567890123456789012345678")]
     [TestCase("123456789012345678901 345678 ", "123456789012345678901 345678")]
     [TestCase("1234567890123456789012345678  9", "1234567890123456789012345678\n9")]
-    [TestCase("123456789012345678901234 67 9", "123456789012345678901234 67\n9")]
-    [TestCase("123456789012345678901234 6789", "123456789012345678901234\n6789")]
+    [TestCase("123456789012345678901234 67 9", "123456789012345678901234 67 \n9")]
+    [TestCase("123456789012345678901234 6789", "123456789012345678901234 \n6789")]
     [TestCase("12345678901234567890123456789", "1234567890123456789012345678\n9")]
-    [TestCase("/obj 1234567890123456789012345678", "/obj\n1234567890123456789012345678")]
+    [TestCase("/obj 1234567890123456789012345678", "/obj \n1234567890123456789012345678")]
     [TestCase("  1234567890123456789012345678", "  12345678901234567890123456\n78")]
     public void MessageLines(string message, string expected) {
         var prompt = LayOut(new TextPrompt("Title", message, "", true, null));

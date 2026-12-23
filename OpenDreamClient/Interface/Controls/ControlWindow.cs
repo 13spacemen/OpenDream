@@ -1,4 +1,5 @@
 using System.Diagnostics.CodeAnalysis;
+using System.Linq;
 using OpenDreamClient.Interface.Controls.UI;
 using OpenDreamShared.Dream;
 using OpenDreamShared.Interface.Descriptors;
@@ -28,6 +29,9 @@ public sealed partial class ControlWindow : InterfaceControl {
     /// it's shown would go on drawing it at its old size, stretched to the new one.
     /// </summary>
     private Vector2i? _sizeWhenShown;
+
+    /// <summary>How far the contents of a window are from its top left corner in Windows</summary>
+    private static readonly Vector2 CornerSize = new(8, 31);
 
     /// <summary>The size of the window when it was last closed</summary>
     private Vector2i? _sizeBeforeClosing;
@@ -120,7 +124,7 @@ public sealed partial class ControlWindow : InterfaceControl {
         var background = WindowDescriptor.BackgroundColor.Value;
         if (background == Color.Transparent) {
             _background.PanelOverride = null;
-            _menuContainer.PanelOverride = new StyleBoxFlat(Color.White);
+            _menuContainer.PanelOverride = new StyleBoxBevel(StyleBoxBevel.Shape.MenuBar, Color.White);
             _menuContainer.Stylesheet = null;
             _menuTheme = null;
             _statusBar.PanelOverride = MakeStatusBarStyleBox(DreamStylesheet.DefaultBackgroundColor);
@@ -146,6 +150,9 @@ public sealed partial class ControlWindow : InterfaceControl {
     }
 
     private (Color, Color)? _menuTheme;
+
+    /// <summary>Whether the window is as wide as the screen, as it is when it's maximized. Its status bar has no grip then.</summary>
+    private bool _fillsMonitor;
 
     /// <summary>
     /// Closes the window if it is a child window. No effect if it is either a default window or a pane
@@ -199,9 +206,19 @@ public sealed partial class ControlWindow : InterfaceControl {
         _mainWindowFocus.ReturnAfterClosing(window);
 
         _myWindow = (window, _myWindow.clydeWindow);
+
+        // BYOND centers a page's window as if it had no title bar and borders, but the engine centers what's inside of them.
+        // So it's created smaller, as it keeps its corner when it gets its real size.
+        var fullSize = new Vector2(window.SetWidth, window.SetHeight);
+        var movesCorner = IsBrowsePopup && _mainWindowFocus.IsWindows;
+        if (movesCorner)
+            window.SetSize = Vector2.Max(fullSize - 2 * CornerSize, Vector2.One);
+
         window.Create();
         _requestedSize = null;
         window.ClydeWindow!.Resized += _ => _requestedSize = null;
+        if (movesCorner)
+            ResizeWindow(window, window.ClydeWindow, (Vector2i)(fullSize * window.UIScale));
         UpdateWindowAttributes(_myWindow);
         return window;
     }
@@ -484,7 +501,7 @@ public sealed partial class ControlWindow : InterfaceControl {
                     Orientation = BoxContainer.LayoutOrientation.Vertical,
                     Children = {
                         (_menuContainer = new PanelContainer {
-                            PanelOverride = new StyleBoxFlat(Color.White),
+                            PanelOverride = new StyleBoxBevel(StyleBoxBevel.Shape.MenuBar, Color.White),
                             HorizontalExpand = true
                         }),
                         (_canvas = new LayoutContainer {
@@ -515,12 +532,20 @@ public sealed partial class ControlWindow : InterfaceControl {
     }
 
     /// <summary>The status bar has a line above and below it</summary>
-    private static StyleBoxBevel MakeStatusBarStyleBox(Color background) {
-        return new StyleBoxBevel(StyleBoxBevel.Shape.StatusBar, background);
+    private StyleBoxBevel MakeStatusBarStyleBox(Color background) {
+        return new StyleBoxBevel(_fillsMonitor ? StyleBoxBevel.Shape.StatusBar : StyleBoxBevel.Shape.StatusBarWithGrip, background);
     }
 
     private void CanvasOnResized() {
         UpdateAnchors();
+
+        // The engine doesn't say whether a window is maximized
+        var fillsMonitor = GetClydeWindow() is { } window && _clyde.EnumerateMonitors().Any(monitor => window.Size.X == monitor.Size.X);
+        if (fillsMonitor == _fillsMonitor)
+            return;
+
+        _fillsMonitor = fillsMonitor;
+        UpdateColors();
     }
 
     public override bool TryGetProperty(string property, [NotNullWhen(true)] out IDMFProperty? value) {

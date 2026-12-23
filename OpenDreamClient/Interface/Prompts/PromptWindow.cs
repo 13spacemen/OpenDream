@@ -1,5 +1,6 @@
 ﻿using System.Linq;
 using OpenDreamShared.Dream;
+using Robust.Client.Input;
 using Robust.Client.UserInterface;
 using Robust.Client.UserInterface.Controls;
 
@@ -23,6 +24,12 @@ public abstract class PromptWindow : Control {
     /// The window this is shown in, while it's open
     /// </summary>
     internal PromptHostWindow? Host;
+
+    /// <summary>
+    /// Whether there's a dotted line around what has the keyboard. Windows only has it in a window that was opened with a
+    /// key, or once one of the keys that move the focus is pressed.
+    /// </summary>
+    internal bool ShowsFocus;
 
     protected const string CancelButton = "Cancel";
 
@@ -49,8 +56,7 @@ public abstract class PromptWindow : Control {
             Margin = messageMargin
         };
 
-        var messageScroll = new MessageScrollContainer();
-        messageScroll.AddChild(MessageLabel);
+        var messageScroll = new MessageScrollContainer(MessageLabel);
 
         _buttonPanel = new PromptButtonRow(this) {
             Margin = buttonsMargin,
@@ -101,6 +107,32 @@ public abstract class PromptWindow : Control {
         button.OnPressed += _ => ButtonClicked(text);
         _buttonPanel.Children.Add(button);
     }
+
+    /// <summary>
+    /// Has Enter press the button this many further on, and shows which one that is
+    /// </summary>
+    protected void MoveDefaultButton(int by) {
+        ShowsFocus = true;
+
+        var buttons = _buttonPanel.Children.OfType<Button>().ToList();
+        var current = buttons.FindIndex(button => button.HasStyleClass(DreamStylesheet.StyleClassDefaultButton));
+        if (current == -1)
+            return;
+
+        buttons[current].RemoveStyleClass(DreamStylesheet.StyleClassDefaultButton);
+        buttons[current].RemoveStyleClass(DreamStylesheet.StyleClassFocusedButton);
+
+        var next = buttons[(current + by + buttons.Count) % buttons.Count];
+        next.AddStyleClass(DreamStylesheet.StyleClassDefaultButton);
+        next.AddStyleClass(DreamStylesheet.StyleClassFocusedButton);
+        DefaultButton = next.Children.OfType<PromptLabel>().Single().UnwrappedText;
+    }
+
+    /// <summary>
+    /// Called when a key is pressed while the prompt's window has the focus
+    /// </summary>
+    /// <returns>Whether the key did something</returns>
+    internal virtual bool KeyPressed(KeyEventArgs args) => false;
 
     protected virtual void ButtonClicked(string button) {
         Close();
@@ -198,7 +230,11 @@ public abstract class PromptWindow : Control {
     }
 
     private sealed class MessageScrollContainer : ScrollContainer {
-        public MessageScrollContainer() {
+        private readonly Control _message;
+
+        public MessageScrollContainer(Control message) {
+            _message = message;
+            AddChild(message);
             HScrollEnabled = false;
             ReturnMeasure = true;
             MaxHeight = MaxMessageHeight;
@@ -206,7 +242,8 @@ public abstract class PromptWindow : Control {
 
         protected override Vector2 MeasureOverride(Vector2 availableSize) {
             // The message wraps by itself. With a limited width, room for the scroll bar is taken from it, also without one.
-            return base.MeasureOverride(availableSize with { X = float.PositiveInfinity });
+            // It would be at least as high as its scroll bar can be, too.
+            return base.MeasureOverride(availableSize with { X = float.PositiveInfinity }) with { Y = _message.DesiredSize.Y };
         }
     }
 }

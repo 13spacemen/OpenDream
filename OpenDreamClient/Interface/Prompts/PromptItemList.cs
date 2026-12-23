@@ -3,6 +3,7 @@ using Robust.Client.Graphics;
 using Robust.Client.Input;
 using Robust.Client.UserInterface;
 using Robust.Client.UserInterface.Controls;
+using OpenDreamClient.Interface.Controls.UI;
 using Robust.Shared.Timing;
 
 namespace OpenDreamClient.Interface.Prompts;
@@ -26,10 +27,15 @@ internal sealed class PromptItemList : Control {
     private (Font Font, float Scale)? _measuredWith;
     private float _entriesWidth;
 
-    public PromptItemList(string[] entries) {
+    private readonly PromptWindow? _prompt;
+
+    public PromptItemList(string[] entries, PromptWindow? prompt = null) {
         _entries = entries;
+        _prompt = prompt;
         Items = new WideItemList(this) { CanKeyboardFocus = true };
         Items.AddItems(entries);
+        foreach (var child in Items.Children)
+            child.AddStyleClass(DreamStylesheet.StyleClassList);
 
         MouseFilter = MouseFilterMode.Pass;
         RectClipContent = true;
@@ -119,6 +125,10 @@ internal sealed class PromptItemList : Control {
     }
 
     private sealed class WideItemList(PromptItemList owner) : ItemList {
+        /// <summary>Windows draws the dotted line in the opposite of the colour it's on</summary>
+        private static readonly Color FocusColor = new(1 - DreamStylesheet.SelectionColor.R, 1 - DreamStylesheet.SelectionColor.G,
+            1 - DreamStylesheet.SelectionColor.B);
+
         private static readonly TimeSpan TypingTimeout = TimeSpan.FromSeconds(1);
 
         private readonly IInputManager _inputManager = IoCManager.Resolve<IInputManager>();
@@ -150,12 +160,16 @@ internal sealed class PromptItemList : Control {
             base.Draw(handle);
 
             // The list has one colour for all of its text, and black is hard to read on what's selected
+            var bar = VerticalBar;
+            var right = bar.Visible ? bar.PixelPosition.X : PixelWidth; // The entries go on below the scroll bar
             foreach (var item in GetSelected()) {
                 if (item.Region is not { } region || item.Text == null || !region.Intersects(PixelSizeBox))
                     continue;
 
                 ActualSelectedItemBackground.Draw(handle, region, UIScale);
                 DrawSelectedText(handle, item.Text, ActualSelectedItemBackground.GetContentBox(region, UIScale));
+                if (owner._prompt?.ShowsFocus == true)
+                    StyleBoxBevel.DrawDots(handle, region with { Right = Math.Min(region.Right, right) }, MathF.Max(1, MathF.Round(UIScale)), FocusColor);
             }
         }
 
@@ -192,6 +206,11 @@ internal sealed class PromptItemList : Control {
 
         protected override void FrameUpdate(FrameEventArgs args) {
             base.FrameUpdate(args);
+
+            // A Windows list box only counts the entries that fit in it entirely, and there's always one at its top
+            var entryHeight = GetEntryHeight();
+            VerticalBar.Page = Math.Max(1, MathF.Floor(PixelHeight / entryHeight)) * entryHeight;
+            VerticalBar.Value = MathF.Round(VerticalBar.ValueTarget / entryHeight) * entryHeight;
 
             // Only once the prompt's window has the focus, or the main window would forget which of its controls had it.
             // Clicking something else in the prompt takes it from the list for as long as the mouse button is held.
@@ -232,6 +251,8 @@ internal sealed class PromptItemList : Control {
             if (index == null)
                 return;
 
+            if (owner._prompt != null)
+                owner._prompt.ShowsFocus = true;
             SelectAndShow(Math.Clamp(index.Value, 0, Count - 1));
             args.Handle();
         }

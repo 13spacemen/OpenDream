@@ -31,7 +31,9 @@ internal sealed class SelectedText(Func<string> getText) : Control {
         for (var i = 0; i < lines.Length; i++) {
             var baseLine = new Vector2(0, i * lineHeight + font.GetAscent(UIScale));
 
-            handle.DrawRect(UIBox2.FromDimensions(0, i * lineHeight, widths[i], lineHeight), DreamStylesheet.SelectionColor);
+            // In Windows it goes on for a pixel after the text
+            var end = widths[i] + MathF.Max(1, MathF.Round(UIScale));
+            handle.DrawRect(new UIBox2(0, i * lineHeight, end, (i + 1) * lineHeight), DreamStylesheet.SelectionColor);
             foreach (var rune in lines[i].EnumerateRunes())
                 baseLine.X += font.DrawChar(handle, rune, baseLine, UIScale, Color.White);
         }

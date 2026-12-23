@@ -256,6 +256,46 @@ public sealed partial class GameTests {
         });
     }
 
+    /// <summary>oview() and orange() leave out usr, so a verb in those isn't offered for ourselves</summary>
+    [Test]
+    public async Task OViewVerbsAreForOthers() {
+        DreamObjectMovable mob = null, other = null;
+        NetEntity mobEntity = default, otherEntity = default;
+
+        await _server.WaitAssertion(() => {
+            var mapManager = _server.ResolveDependency<IDreamMapManager>();
+            Assert.That(mapManager.TryGetTurfAt((3, 3), 1, out var mobTurf));
+            Assert.That(mapManager.TryGetTurfAt((4, 3), 1, out var otherTurf));
+            mob = CreateMovable("/mob/with_verb", mobTurf);
+            other = CreateMovable("/mob/with_verb", otherTurf);
+            var entityManager = _server.ResolveDependency<IEntityManager>();
+            mobEntity = entityManager.GetNetEntity(mob.Entity);
+            otherEntity = entityManager.GetNetEntity(other.Entity);
+            var connection = _server.ResolveDependency<DreamManager>().Connections.Single(c => c.Session != null);
+            connection.Mob = (DreamObjectMob)mob;
+            connection.Eye = mob;
+        });
+        await RunTicksSync(_client, _server, 10);
+
+        await _client.WaitAssertion(() => {
+            var entityManager = _client.ResolveDependency<IEntityManager>();
+            var verbSystem = entityManager.System<ClientVerbSystem>();
+            string[] GetVerbs(NetEntity entity) {
+                // Nothing is drawn here, so the client doesn't know what's in view by itself
+                return verbSystem.GetExecutableVerbs(entities: [entityManager.GetEntity(entity)])
+                    .Where(verb => verb.Src.Equals(new ClientObjectReference(entity))).Select(verb => verb.VerbInfo.Name)
+                    .Where(name => name is "others_verb" or "anyones_verb").Order().ToArray();
+            }
+
+            Assert.Multiple(() => {
+                Assert.That(GetVerbs(mobEntity), Is.EqualTo(new[] { "anyones_verb" }));
+                Assert.That(GetVerbs(otherEntity), Is.EqualTo(new[] { "anyones_verb", "others_verb" }));
+            });
+        });
+
+        await _server.WaitPost(() => other.Delete()); // Deleting the mob would disconnect the client
+    }
+
     private DreamObjectMovable CreateMovable(string type, DreamObject loc) {
         var objectTree = _server.ResolveDependency<DreamObjectTree>();
         var created = objectTree.CreateObject<DreamObjectMovable>(objectTree.GetTreeEntry(type));

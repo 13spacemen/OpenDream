@@ -13,6 +13,8 @@ public sealed class StyleBoxBevel(StyleBoxBevel.Shape shape, Color background) :
         RaisedDialog,
         /// <summary>The button in a prompt that Enter presses</summary>
         DefaultDialog,
+        /// <summary>The same, once the player has chosen it with the keyboard</summary>
+        FocusedDialog,
         /// <summary>A button that's held down</summary>
         Pressed,
         /// <summary>A button that stays down, as its is-checked is on</summary>
@@ -26,7 +28,11 @@ public sealed class StyleBoxBevel(StyleBoxBevel.Shape shape, Color background) :
         /// <summary>The bar between two panes</summary>
         Splitter,
         /// <summary>The bar at the bottom of a window</summary>
-        StatusBar
+        StatusBar,
+        /// <summary>The bar at the bottom of a window whose size can be changed at its corner</summary>
+        StatusBarWithGrip,
+        /// <summary>The bar with a window's menus, which has a faint line below it</summary>
+        MenuBar
     }
 
     private static readonly Color Light = Color.White;
@@ -36,6 +42,11 @@ public sealed class StyleBoxBevel(StyleBoxBevel.Shape shape, Color background) :
     private static readonly Color Frame = Color.FromHex("#646464");
     private static readonly Color SoftShadow = Color.FromHex("#D0D0D0");
     private static readonly Color SoftDarkShadow = Color.FromHex("#B0B0B0");
+
+    private static readonly Color MenuLine = Color.FromHex("#F2F2F2");
+
+    /// <summary>The space at the end of a status bar that its lines leave for the window's corner</summary>
+    private const int GripWidth = 19;
 
     /// <summary>How far the first tab is from the left edge of the panel below it</summary>
     public const int TabsLeft = 2;
@@ -58,6 +69,11 @@ public sealed class StyleBoxBevel(StyleBoxBevel.Shape shape, Color background) :
             case Shape.DefaultDialog:
                 box = DrawRaised(handle, DrawEdge(handle, box, line, Frame, Frame), line);
                 break;
+            case Shape.FocusedDialog:
+                var inside = DrawRaised(handle, DrawEdge(handle, box, line, Frame, Frame), line);
+                handle.DrawRect(inside, background);
+                DrawDots(handle, new UIBox2(box.Left + 4 * line, box.Top + 4 * line, box.Right - 4 * line, box.Bottom - 4 * line), line, Color.Black);
+                return;
             case Shape.Pressed:
                 box = DrawEdge(handle, DrawEdge(handle, box, line, SoftDarkShadow, Light), line, SoftShadow, Light);
                 break;
@@ -87,14 +103,44 @@ public sealed class StyleBoxBevel(StyleBoxBevel.Shape shape, Color background) :
             case Shape.Splitter:
                 box = DrawEdge(handle, box, line, Light, SoftDarkShadow);
                 break;
+            case Shape.MenuBar:
+                handle.DrawRect(new UIBox2(box.Left, box.Top, box.Right, box.Bottom - 2 * line), background);
+                handle.DrawRect(new UIBox2(box.Left, box.Bottom - 2 * line, box.Right, box.Bottom - line), MenuLine);
+                handle.DrawRect(new UIBox2(box.Left, box.Bottom - line, box.Right, box.Bottom), DreamStylesheet.DefaultBackgroundColor);
+                return;
             case Shape.StatusBar:
+            case Shape.StatusBarWithGrip:
                 handle.DrawRect(box, background);
+                if (shape == Shape.StatusBarWithGrip)
+                    box.Right -= GripWidth * line;
+
                 handle.DrawRect(new UIBox2(box.Left + line, box.Top + 2 * line, box.Right - 2 * line, box.Top + 4 * line), SoftShadow);
                 handle.DrawRect(new UIBox2(box.Left + line, box.Bottom - 2 * line, box.Right - 2 * line, box.Bottom), Light);
                 return;
         }
 
         handle.DrawRect(box, background);
+    }
+
+    /// <summary>Draws a line of every other pixel around the box, starting with the pixel after its corner</summary>
+    public static void DrawDots(DrawingHandleScreen handle, UIBox2 box, float line, Color color) {
+        var columns = (int)MathF.Round(box.Width / line);
+        var rows = (int)MathF.Round(box.Height / line);
+
+        for (var column = 0; column < columns; column++) {
+            Dot(column, 0);
+            Dot(column, rows - 1);
+        }
+
+        for (var row = 1; row < rows - 1; row++) {
+            Dot(0, row);
+            Dot(columns - 1, row);
+        }
+
+        void Dot(int column, int row) {
+            if ((column + row) % 2 == 1)
+                handle.DrawRect(UIBox2.FromDimensions(box.Left + column * line, box.Top + row * line, line, line), color);
+        }
     }
 
     private static UIBox2 DrawSoftRaised(DrawingHandleScreen handle, UIBox2 box, float line) {
@@ -127,7 +173,7 @@ public sealed class StyleBoxBevel(StyleBoxBevel.Shape shape, Color background) :
                 _ => 6
             },
             Shape.Checked => 1,
-            Shape.Splitter or Shape.StatusBar => 0,
+            Shape.Splitter or Shape.StatusBar or Shape.StatusBarWithGrip or Shape.MenuBar => 0,
             _ => 2
         };
     }

@@ -1,5 +1,6 @@
 using System.Linq;
 using Robust.Client.Graphics;
+using Robust.Client.Input;
 using Robust.Client.UserInterface;
 using Robust.Client.UserInterface.Controls;
 
@@ -20,9 +21,13 @@ namespace OpenDreamClient.Interface;
 internal sealed partial class MainWindowFocus : IPostInjectInit {
     [Dependency] private IClyde _clyde = default!;
     [Dependency] private IUserInterfaceManager _uiManager = default!;
+    [Dependency] private IInputManager _inputManager = default!;
 
     /// <summary>Whether this is needed. Elsewhere the window manager picks the next window, by other rules.</summary>
     internal bool IsWindows = Environment.NewLine == "\r\n"; // The sandbox allows no better way to tell
+
+    /// <summary>Whether the last thing the player pressed was a key, and not a mouse button</summary>
+    public bool UsesKeyboard { get; private set; }
 
     private OSWindow? _steppingWindow;
 
@@ -37,6 +42,10 @@ internal sealed partial class MainWindowFocus : IPostInjectInit {
 
     void IPostInjectInit.PostInject() {
         _clyde.OnWindowFocused += OnWindowFocused;
+        _inputManager.FirstChanceOnKeyEvent += (args, type) => {
+            if (type == KeyEventType.Down)
+                UsesKeyboard = !args.Key.IsMouseKey();
+        };
     }
 
     /// <summary>

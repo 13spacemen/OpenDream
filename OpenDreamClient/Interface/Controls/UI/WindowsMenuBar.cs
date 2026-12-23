@@ -1,7 +1,9 @@
+using System.Linq;
 using Robust.Client.Graphics;
 using Robust.Client.UserInterface;
 using Robust.Client.UserInterface.Controls;
 using Robust.Shared.Input;
+using Robust.Shared.Timing;
 
 namespace OpenDreamClient.Interface.Controls.UI;
 
@@ -15,11 +17,15 @@ public sealed record MenuItem(string Text, bool IsChecked = false, Action? Press
 public sealed class WindowsMenuBar : PanelContainer {
     public const float BarHeight = 20;
 
+    private static readonly Color InactiveTextColor = Color.FromHex("#6D6D6D");
+
     private readonly BoxContainer _titles = new() { Orientation = BoxContainer.LayoutOrientation.Horizontal };
     private MenuPopup? _open;
+    private bool _isInactive;
 
     public WindowsMenuBar() {
         SetHeight = BarHeight;
+        _titles.Margin = new Thickness(0, 0, 0, 1); // The line below the bar
         AddChild(_titles);
     }
 
@@ -45,6 +51,19 @@ public sealed class WindowsMenuBar : PanelContainer {
         }
     }
 
+    /// <summary>Windows greys the menus of a window that isn't in front, except for a bar in the colors of the skin</summary>
+    protected override void FrameUpdate(FrameEventArgs args) {
+        base.FrameUpdate(args);
+
+        var isInactive = Root?.Window is { IsFocused: false } && Parent?.Stylesheet == null;
+        if (isInactive == _isInactive)
+            return;
+
+        _isInactive = isInactive;
+        foreach (var title in _titles.Children.OfType<Title>())
+            title.SetInactive(isInactive);
+    }
+
     private void Open(Title title, MenuItem menu) {
         if (_open?.Menu == menu)
             return;
@@ -53,32 +72,52 @@ public sealed class WindowsMenuBar : PanelContainer {
 
         var popup = new MenuPopup(menu, null);
         popup.OnPopupHide += () => {
+            title.SetOpen(false);
             if (_open == popup)
                 _open = null;
         };
+        title.SetOpen(true);
         popup.OpenAt(title.GlobalPosition + new Vector2(0, title.Height));
         _open = popup;
     }
 
     /// <summary>The name of a menu in the bar</summary>
     public sealed class Title : PanelContainer {
+        private readonly Label _label;
+        private bool _isOpen, _isHovered;
+
         public Title(string text) {
             MouseFilter = MouseFilterMode.Stop;
-            AddChild(new Label {
+            AddChild(_label = new Label {
                 Text = text,
-                Margin = new Thickness(7, 0),
+                Margin = new Thickness(7, 0, 7, -1),
                 StyleClasses = { DreamStylesheet.StyleClassMenuText }
             });
         }
 
+        internal void SetInactive(bool isInactive) {
+            _label.FontColorOverride = isInactive ? InactiveTextColor : null;
+        }
+
+        internal void SetOpen(bool isOpen) {
+            _isOpen = isOpen;
+            UpdateHighlight();
+        }
+
         protected override void MouseEntered() {
             base.MouseEntered();
-            SetOnlyStylePseudoClass("hover");
+            _isHovered = true;
+            UpdateHighlight();
         }
 
         protected override void MouseExited() {
             base.MouseExited();
-            SetOnlyStylePseudoClass(null);
+            _isHovered = false;
+            UpdateHighlight();
+        }
+
+        private void UpdateHighlight() {
+            SetOnlyStylePseudoClass(_isOpen || _isHovered ? "hover" : null);
         }
     }
 }
@@ -113,6 +152,18 @@ internal sealed class MenuPopup : Popup {
             Orphan();
         };
         UserInterfaceManager.ModalRoot.AddChild(this);
+
+        // The shortcuts are in a column, after the longest of the texts
+        var shortcuts = _rows.Children.OfType<Row>().Select(row => row.Shortcut).OfType<Label>().ToArray();
+        var width = 0f;
+        foreach (var shortcut in shortcuts) {
+            shortcut.Measure(Vector2Helpers.Infinity);
+            width = Math.Max(width, shortcut.DesiredSize.X);
+        }
+
+        foreach (var shortcut in shortcuts)
+            shortcut.MinWidth = width;
+
         Open(UIBox2.FromDimensions(position, Vector2.Zero));
     }
 
@@ -157,6 +208,8 @@ internal sealed class MenuPopup : Popup {
         private readonly MenuPopup _menu;
         private readonly MenuItem _item;
 
+        public readonly Label? Shortcut;
+
         public Row(MenuPopup menu, MenuItem item) {
             _menu = menu;
             _item = item;
@@ -165,16 +218,17 @@ internal sealed class MenuPopup : Popup {
             AddStyleClass(DreamStylesheet.StyleClassMenuItem);
 
             var parts = item.Text.Split('\t', 2);
-            var row = new BoxContainer { Orientation = BoxContainer.LayoutOrientation.Horizontal, Margin = new Thickness(3, 0, 20, 0) };
+            var row = new BoxContainer { Orientation = BoxContainer.LayoutOrientation.Horizontal, Margin = new Thickness(3, 0, 25, 0) };
             row.AddChild(new Label {
                 Text = parts[0],
                 HorizontalExpand = true,
-                Margin = new Thickness(35, 0, 36, 0),
+                Margin = new Thickness(34, 0, 34, 0),
                 StyleClasses = { DreamStylesheet.StyleClassMenuText }
             });
             if (parts.Length > 1) {
-                row.AddChild(new Label {
+                row.AddChild(Shortcut = new Label {
                     Text = parts[1],
+                    Align = Label.AlignMode.Right,
                     StyleClasses = { DreamStylesheet.StyleClassMenuText }
                 });
             }

@@ -177,13 +177,13 @@ public sealed class Splitter : Container {
 
         float newPercentage;
         if (Lock == LockMode.Left) {
-            var leftSize = lastAxisSize * SplitterPercentage;
+            var leftSize = GetPaneSpace(lastAxisSize) * SplitterPercentage;
 
-            newPercentage = leftSize / axisSize;
+            newPercentage = leftSize / GetPaneSpace(axisSize);
         } else {
-            var rightSize = lastAxisSize * (1f - SplitterPercentage);
+            var rightSize = GetPaneSpace(lastAxisSize) * (1f - SplitterPercentage);
 
-            newPercentage = 1f - (rightSize / axisSize);
+            newPercentage = 1f - (rightSize / GetPaneSpace(axisSize));
         }
 
         newPercentage = Math.Clamp(newPercentage, 0f, 1f);
@@ -204,11 +204,12 @@ public sealed class Splitter : Container {
         if (axisSize <= 0f)
             return;
 
-        var position = Vertical ? relative.X : relative.Y;
-        var minSize = Math.Min(MinPaneSize, axisSize / 2f);
+        var space = GetPaneSpace(axisSize);
+        var position = (Vertical ? relative.X : relative.Y) - (axisSize - space) / 2f; // The middle of the bar is at the mouse
+        var minSize = Math.Min(MinPaneSize, space / 2f);
 
-        position = Math.Clamp(position, minSize, axisSize - minSize);
-        SplitterPercentage = position / axisSize;
+        position = Math.Clamp(position, minSize, space - minSize);
+        SplitterPercentage = position / space;
         OnSplitterMoved?.Invoke(SplitterPercentage);
     }
 
@@ -229,6 +230,11 @@ public sealed class Splitter : Container {
         OnDragFinished?.Invoke();
     }
 
+    /// <summary>What the bar leaves of the splitter's size for the two panes. BYOND's percentages are of this.</summary>
+    private float GetPaneSpace(float axisSize) {
+        return Math.Max(1f, axisSize - (ShowSplitter ? SplitterWidth : 0f));
+    }
+
     private (UIBox2 LeftBox, UIBox2 DragBox, UIBox2 RightBox) CalculateSpace(Vector2 available) {
         var splitterWidth = ShowSplitter ? SplitterWidth : 0f;
 
@@ -239,12 +245,12 @@ public sealed class Splitter : Container {
         if (_left == null && _right == null)
             return (default, default, default);
 
-        var leftSize = Vertical
-            ? available with { X = MathF.Max(0f, available.X * SplitterPercentage - splitterWidth/2) }
-            : available with { Y = MathF.Max(0f, available.Y * SplitterPercentage - splitterWidth/2) };
-        var rightSize = Vertical
-            ? available with { X = MathF.Max(0f, available.X * (1f - SplitterPercentage) - splitterWidth/2) }
-            : available with { Y = MathF.Max(0f, available.Y * (1f - SplitterPercentage) - splitterWidth/2) };
+        // The left pane gets whole pixels, and the right one what's left
+        var axisSize = Vertical ? available.X : available.Y;
+        var left = MathF.Floor(GetPaneSpace(axisSize) * SplitterPercentage * UIScale + 0.5f) / UIScale;
+        var right = MathF.Max(0f, axisSize - splitterWidth - left);
+        var leftSize = Vertical ? available with { X = left } : available with { Y = left };
+        var rightSize = Vertical ? available with { X = right } : available with { Y = right };
         var dragSize = ShowSplitter
             ? Vertical
                 ? available with { X = splitterWidth }

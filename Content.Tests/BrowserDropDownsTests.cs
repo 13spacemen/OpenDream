@@ -27,6 +27,12 @@ public sealed class BrowserDropDownsTests {
         });
     }
 
+    /// <summary>The engine draws the letters of see-through pages too pale</summary>
+    [Test]
+    public void PagesGetABackground() {
+        Assert.That(ControlBrowser.AddScripts(Content, ""), Does.Contain("root.style.backgroundColor = '#fff'"));
+    }
+
     // Only the end may close the script element, and losing focus has to reach what listens for it
     [Test]
     public void TheScriptIsWhole() {

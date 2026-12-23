@@ -58,15 +58,17 @@ public sealed class WindowsFont : Font {
     private readonly float _dpi;
     private readonly bool _bold;
     private readonly bool _italic;
+    private readonly bool _isSegoe;
     private readonly Dictionary<int, PixelLetters>? _pixelLetters;
 
-    private WindowsFont(Font font, float dpi, int pixels, bool bold, bool italic, Dictionary<int, PixelLetters>? pixelLetters) {
+    private WindowsFont(Font font, float dpi, int pixels, bool bold, bool italic, bool isSegoe, Dictionary<int, PixelLetters>? pixelLetters) {
         _font = font;
         _pixelLetters = pixelLetters;
         _dpi = dpi;
         Pixels = pixels;
         _bold = bold;
         _italic = italic;
+        _isSegoe = isSegoe;
     }
 
     private static ISystemFontManager? _facesFrom;
@@ -99,7 +101,7 @@ public sealed class WindowsFont : Font {
         var noto = IoCManager.Resolve<IResourceCache>().GetResource<FontResource>("/Fonts/NotoSans-Regular.ttf");
         var dpi = Math.Max(1, IoCManager.Resolve<IConfigurationManager>().GetCVar(Robust.Shared.CVars.DisplayFontDpi));
 
-        font = new WindowsFont(new StackedFont(face.Load(LoadedSize), new VectorFont(noto, LoadedSize)), dpi, pixels, bold, italic,
+        font = new WindowsFont(new StackedFont(face.Load(LoadedSize), new VectorFont(noto, LoadedSize)), dpi, pixels, bold, italic, face.PostscriptName == Menu[0],
             face.PostscriptName == SansSerif[0] ? _sansSerifLetters ??= PixelLetters.Load() : null);
         Fonts.Add((names, pixels, bold, italic), font);
         return font;
@@ -139,31 +141,50 @@ public sealed class WindowsFont : Font {
         if (_font.GetCharMetrics(rune, GetScale(scale), fallback) is not { } metrics)
             return null;
 
-        return new CharMetrics(metrics.BearingX, metrics.BearingY, metrics.Advance + GetBoldOffset(scale), metrics.Width + GetBoldOffset(scale), metrics.Height);
+        return new CharMetrics(metrics.BearingX, metrics.BearingY, metrics.Advance + GetExtraAdvance(rune, scale) + GetBoldOffset(scale),
+            metrics.Width + GetBoldOffset(scale), metrics.Height);
     }
 
     public override float DrawChar(DrawingHandleBase handle, Rune rune, Vector2 baseline, float scale, Color color, bool fallback = true) {
-        var transform = BeginDraw(handle, baseline);
         var fontScale = GetScale(scale);
         var offset = GetBoldOffset(scale);
 
         if (handle is DrawingHandleScreen screen && GetPixelLetters(scale) is { } letters && letters.TryGetAdvance(rune, out var width)) {
-            letters.Draw(screen, rune, baseline, color);
-            if (offset > 0)
-                letters.Draw(screen, rune, baseline + new Vector2(offset, 0), color);
+            for (var x = 0; x <= offset; x++) {
+                if (_italic)
+                    letters.DrawItalic(screen, rune, baseline + new Vector2(x, 0), color);
+                else
+                    letters.Draw(screen, rune, baseline + new Vector2(x, 0), color);
+            }
 
-            EndDraw(handle, transform);
             return width + offset;
         }
 
+        var transform = BeginDraw(handle, baseline);
         var advance = _font.DrawChar(handle, rune, baseline, fontScale, color, fallback);
 
-        // Thin lines come out grey, and black in BYOND, so letters that aren't bold are drawn over themselves
-        if (advance > 0 && (offset > 0 || GetPixels(scale) <= SharpPixels))
+        // Thin lines come out grey, and black in BYOND, so letters that aren't bold are drawn over themselves.
+        // Light letters are thinner in Windows, and come out right.
+        var isLight = color.R + color.G + color.B > 2;
+        if (advance > 0 && (offset > 0 || (GetPixels(scale) <= SharpPixels && !isLight)))
             _font.DrawChar(handle, rune, baseline + new Vector2(offset, 0), fontScale, color, fallback);
 
         EndDraw(handle, transform);
-        return advance > 0 ? advance + offset : 0;
+        return advance > 0 ? advance + GetExtraAdvance(rune, scale) + offset : 0;
+    }
+
+    /// <summary>
+    /// How much wider Windows has a letter than the engine. The ones that differ are those of Segoe UI at the size of menus.
+    /// </summary>
+    private int GetExtraAdvance(Rune rune, float scale) {
+        if (!_isSegoe || GetPixels(scale) != 12)
+            return 0;
+
+        return rune.Value switch {
+            'C' or 'T' or 'm' => 1,
+            'x' => -1,
+            _ => 0
+        };
     }
 
     public override float DrawCharOutline(DrawingHandleBase handle, Rune rune, Vector2 baseline, float scale, TextOutline outline, bool fallback = true) {
@@ -177,7 +198,7 @@ public sealed class WindowsFont : Font {
             _font.DrawCharOutline(handle, rune, baseline + new Vector2(offset, 0), fontScale, scaled, fallback);
 
         EndDraw(handle, transform);
-        return advance > 0 ? advance + offset : 0;
+        return advance > 0 ? advance + GetExtraAdvance(rune, scale) + offset : 0;
     }
 
     private Matrix3x2 BeginDraw(DrawingHandleBase handle, Vector2 baseline) {

@@ -1,4 +1,4 @@
-using OpenDreamClient.Interface.Html;
+using System.Linq;
 using Robust.Client.Graphics;
 using Robust.Client.UserInterface;
 using Robust.Client.UserInterface.Controls;
@@ -24,9 +24,10 @@ public sealed class OutputControl : Control {
     // Frames left to keep scrolling to the end, since the scroll range only grows once new lines are laid out
     private int _scrollToEndFrames;
 
-    // As of the last frame, to stay at the end when the window is resized
+    // As of the last frame. If it isn't at the end anymore but didn't scroll, the text below it got longer: a line was added,
+    // or the text wraps differently as the window was resized or the scroll bar appeared.
     private bool _wasScrolledToEnd = true;
-    private Vector2 _lastSize;
+    private float _lastScroll;
 
     public OutputControl() {
         _panelContainer = new PanelContainer {
@@ -40,12 +41,15 @@ public sealed class OutputControl : Control {
                     Children = {
                         (_messageContainer = new BoxContainer {
                             Orientation = BoxContainer.LayoutOrientation.Vertical,
-                            Margin = new Thickness(1, 0, 2, 0)
+                            Margin = new Thickness(1, 0, 1, 0)
                         })
                     }
                 })
             }
         };
+
+        foreach (var bar in _scrollContainer.Children.OfType<VScrollBar>())
+            bar.AddStyleClass(DreamStylesheet.StyleClassOutput);
 
         AddChild(_panelContainer);
     }
@@ -57,27 +61,13 @@ public sealed class OutputControl : Control {
         if (IsScrolledToEnd)
             ScrollToEnd();
 
-        RichTextLabel label;
-        if (IconLabel.HasIcons(message)) {
-            label = new IconLabel(message, background ?? (StyleBoxOverride as StyleBoxFlat)?.BackgroundColor ?? Color.White);
-        } else {
-            label = linkClicked != null ? new LinkLabel() : new RichTextLabel();
-            label.SetMessage(message, HtmlParser.LabelTags);
-        }
+        var label = new OutputLabel(message, background, (StyleBoxOverride as StyleBoxFlat)?.BackgroundColor ?? Color.White) {
+            StyleClasses = { DreamStylesheet.StyleClassOutput }
+        };
+        if (linkClicked != null)
+            label.LinkClicked += linkClicked;
 
-        if (label is LinkLabel linkLabel && linkClicked != null)
-            linkLabel.LinkClicked += linkClicked;
-
-        label.AddStyleClass(DreamStylesheet.StyleClassOutput);
-        if (background is { } color) {
-            _messageContainer.AddChild(new PanelContainer {
-                HorizontalAlignment = HAlignment.Left, // Only behind the text
-                PanelOverride = new StyleBoxFlat(color),
-                Children = { label }
-            });
-        } else {
-            _messageContainer.AddChild(label);
-        }
+        _messageContainer.AddChild(label);
     }
 
     /// <summary>
@@ -105,7 +95,7 @@ public sealed class OutputControl : Control {
             var scrolled = _scrollContainer.GetScrollValue().Y;
             var end = _messageContainer.Height - _scrollContainer.Height;
 
-            return _scrollToEndFrames > 0 || scrolled >= end - 4;
+            return _scrollToEndFrames > 0 || scrolled >= end - 4 || (_wasScrolledToEnd && scrolled == _lastScroll);
         }
     }
 
@@ -119,11 +109,8 @@ public sealed class OutputControl : Control {
     protected override void FrameUpdate(FrameEventArgs args) {
         base.FrameUpdate(args);
 
-        if (Size != _lastSize) {
-            _lastSize = Size;
-            if (_wasScrolledToEnd)
-                ScrollToEnd();
-        }
+        if (_scrollToEndFrames == 0 && IsScrolledToEnd)
+            ScrollToEnd();
 
         if (_scrollToEndFrames > 0) {
             _scrollToEndFrames--;
@@ -131,5 +118,6 @@ public sealed class OutputControl : Control {
         }
 
         _wasScrolledToEnd = IsScrolledToEnd;
+        _lastScroll = _scrollContainer.GetScrollValue().Y;
     }
 }

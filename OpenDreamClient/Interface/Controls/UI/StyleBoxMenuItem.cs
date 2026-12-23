@@ -5,8 +5,8 @@ namespace OpenDreamClient.Interface.Controls.UI;
 /// <summary>
 /// What's behind an entry of a menu: a box with round corners, a little narrower than the menu
 /// </summary>
-public sealed class StyleBoxMenuItem(Color color) : StyleBox {
-    private const float SideMargin = 5;
+/// <param name="sideMargin">How far the box is from the sides of the menu</param>
+public sealed class StyleBoxMenuItem(Color color, float sideMargin = 5) : StyleBox {
 
     /// <summary>How far the top and bottom lines of the box are from its sides</summary>
     private static readonly float[] Corner = [2, 1];
@@ -15,8 +15,8 @@ public sealed class StyleBoxMenuItem(Color color) : StyleBox {
         if (color.A == 0)
             return;
 
-        var left = box.Left + SideMargin * uiScale;
-        var right = box.Right - SideMargin * uiScale;
+        var left = box.Left + sideMargin * uiScale;
+        var right = box.Right - sideMargin * uiScale;
         for (var i = 0; i < Corner.Length; i++) {
             var inset = Corner[i] * uiScale;
 

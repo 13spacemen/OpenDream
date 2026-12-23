@@ -14,6 +14,8 @@ internal sealed class PromptLabel : Label {
     private readonly string _unwrapped;
     private readonly float _maxTextWidth;
 
+    public string UnwrappedText => _unwrapped;
+
     public PromptLabel(string? text, float maxTextWidth) {
         _unwrapped = text ?? string.Empty;
         _maxTextWidth = maxTextWidth;
@@ -46,8 +48,10 @@ internal sealed class PromptLabel : Label {
                     var lineEnd = TrimSpaces(wordStart);
 
                     if (lineEnd > lineStart) { // Not the first word, so it starts the next line
-                        wrapped.Remove(lineEnd, wordStart - lineEnd).Insert(lineEnd, '\n');
-                        lineStart = wordStart = lineEnd + 1;
+                        // Windows counts the space before it in the width of this one, if there's room for that
+                        var lineBreak = widthBeforeWord <= _maxTextWidth ? " \n" : "\n";
+                        wrapped.Remove(lineEnd, wordStart - lineEnd).Insert(lineEnd, lineBreak);
+                        lineStart = wordStart = lineEnd + lineBreak.Length;
                         width -= widthBeforeWord;
                     }
                 }

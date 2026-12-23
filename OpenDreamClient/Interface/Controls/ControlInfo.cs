@@ -452,14 +452,26 @@ public sealed partial class ControlInfo : InterfaceControl {
     }
 
     public void RefreshVerbs(ClientVerbSystem verbSystem) {
-        IEnumerable<(int, ClientObjectReference, VerbSystem.VerbInfo)> verbs = verbSystem.GetExecutableVerbs();
+        var verbs = verbSystem.GetExecutableVerbs().ToArray();
+        var categories = verbs.Select(verb => verb.VerbInfo.GetCategoryOrDefault(VerbPanel.DefaultVerbPanel)).ToHashSet();
 
-        foreach (var (_, _, verb) in verbs) {
-            var category = verb.GetCategoryOrDefault(VerbPanel.DefaultVerbPanel);
-
+        foreach (var category in categories) {
             if (!HasVerbPanel(category)) {
                 CreateVerbPanel(category);
             }
+        }
+
+        // A tab is gone once the last of its verbs is out of reach
+        var emptyPanels = _verbPanels.Where(panel => !categories.Contains(panel.Key)).ToArray();
+        if (emptyPanels.Length > 0) {
+            foreach (var (category, panel) in emptyPanels) {
+                SetTab(0); // Its index has to stay within the tabs that are left
+                _tabControl.RemoveChild(panel);
+                _verbPanels.Remove(category);
+            }
+
+            UpdateShownByGame();
+            ShowTopPanel();
         }
 
         foreach (var panel in _verbPanels) {

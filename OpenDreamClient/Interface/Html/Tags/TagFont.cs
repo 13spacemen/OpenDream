@@ -11,7 +11,7 @@ namespace OpenDreamClient.Interface.Html.Tags;
 /// <summary>
 /// Modified version of RobustToolbox's font tag
 /// Supports text color and uses font sizes that better match BYOND's.
-/// Its value is the path of a font, or nothing for the default one. With an "href", its text is a link.
+/// Its value is the path of a font, or nothing for the default one. Its text is underlined with an "underline" or an "href", which is a link.
 /// </summary>
 [UsedImplicitly]
 public sealed partial class TagFont : IMarkupTagHandler {
@@ -25,8 +25,9 @@ public sealed partial class TagFont : IMarkupTagHandler {
 
     public void PushDrawContext(MarkupNode node, MarkupDrawingContext context) {
         Font font = CreateFont(context.Font, node, _resourceCache, _prototypeManager);
-        if (node.Attributes.TryGetValue("href", out var href) && href.StringValue is { } link)
-            font = new LinkFont(font, link);
+        node.Attributes.TryGetValue("href", out var href);
+        if (href.StringValue != null || node.Attributes.ContainsKey("underline"))
+            font = new UnderlinedFont(font, href.StringValue);
 
         node.Attributes.TryGetValue("color", out var colorParameter);
         var textColor = colorParameter.ColorValue ?? context.Color.Peek();
@@ -41,12 +42,12 @@ public sealed partial class TagFont : IMarkupTagHandler {
     }
 
     /// <summary>The pixels of each size in HTML. Text is in size 2 where BYOND's output has nothing else.</summary>
-    private static readonly int[] SizePixels = [10, 13, 16, 18, 24, 32, 48];
+    private static readonly int[] SizePixels = [10, 13, 16, 24, 32, 48, 64];
 
     /// <summary>The font BYOND would use, or null if the player's system doesn't have it or anything like it</summary>
     private static Font? CreateWindowsFont(Stack<Font> contextFontStack, MarkupNode node) {
         contextFontStack.TryPeek(out var previous);
-        var pixels = ((previous is LinkFont link ? link.Font : previous) as WindowsFont)?.Pixels ?? SizePixels[1];
+        var pixels = ((previous is UnderlinedFont underlined ? underlined.Font : previous) as WindowsFont)?.Pixels ?? SizePixels[1];
         if (node.Attributes.TryGetValue("size", out var size) && size.LongValue is { } htmlSize)
             pixels = SizePixels[Math.Clamp(htmlSize, 1, MaxSize) - 1];
 
@@ -68,7 +69,7 @@ public sealed partial class TagFont : IMarkupTagHandler {
         var size = 1;
 
         if (contextFontStack.TryPeek(out var previousFont)) {
-            switch (previousFont is LinkFont linkFont ? linkFont.Font : previousFont) {
+            switch (previousFont is UnderlinedFont underlinedFont ? underlinedFont.Font : previousFont) {
                 case VectorFont vectorFont:
                     size = (vectorFont.Size - 8) / 2;
                     break;

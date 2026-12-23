@@ -52,8 +52,12 @@ public static class DreamStylesheet {
     /// <summary>Style class for the button of a prompt that Enter presses</summary>
     public const string StyleClassDefaultButton = "DMFDefaultButton";
 
+    /// <summary>Style class for the same button once the player has chosen it with the keyboard</summary>
+    public const string StyleClassFocusedButton = "DMFFocusedButton";
+
     /// <summary>Style class for the text of an output control</summary>
     public const string StyleClassOutput = "DMFOutput";
+    public const string StyleClassList = "DMFList";
 
     public static readonly Color MenuSeparatorColor = Color.FromHex("#D7D7D7");
 
@@ -242,6 +246,28 @@ public static class DreamStylesheet {
             Element<VScrollBar>().Pseudo(ScrollBar.StylePseudoClassGrabbed)
                 .Prop(ScrollBar.StylePropertyGrabber, new StyleBoxScrollThumb(true, 6)),
 
+            // The edge of the output control's is outside of the control, so it's a pixel further to the right
+            Element<VScrollBar>().Class(StyleClassOutput)
+                .Prop(ScrollBar.StylePropertyTrack, new StyleBoxFlat(DefaultBackgroundColor) { Padding = new Thickness(1, 0, 0, 0) })
+                .Prop(ScrollBar.StylePropertyGrabber, new StyleBoxScrollThumb(true, 2, 1)),
+
+            Element<VScrollBar>().Class(StyleClassOutput).Pseudo(ScrollBar.StylePseudoClassHover)
+                .Prop(ScrollBar.StylePropertyGrabber, new StyleBoxScrollThumb(true, 6, 1)),
+
+            Element<VScrollBar>().Class(StyleClassOutput).Pseudo(ScrollBar.StylePseudoClassGrabbed)
+                .Prop(ScrollBar.StylePropertyGrabber, new StyleBoxScrollThumb(true, 6, 1)),
+
+            // In a list, that pixel is the list's own colour, also next to the selected entry
+            Element<VScrollBar>().Class(StyleClassList)
+                .Prop(ScrollBar.StylePropertyTrack, new StyleBoxFlat(DefaultBackgroundColor) { BorderColor = Color.White, BorderThickness = new Thickness(1, 0, 0, 0) })
+                .Prop(ScrollBar.StylePropertyGrabber, new StyleBoxScrollThumb(true, 2, 1)),
+
+            Element<VScrollBar>().Class(StyleClassList).Pseudo(ScrollBar.StylePseudoClassHover)
+                .Prop(ScrollBar.StylePropertyGrabber, new StyleBoxScrollThumb(true, 6, 1)),
+
+            Element<VScrollBar>().Class(StyleClassList).Pseudo(ScrollBar.StylePseudoClassGrabbed)
+                .Prop(ScrollBar.StylePropertyGrabber, new StyleBoxScrollThumb(true, 6, 1)),
+
             Element<HScrollBar>()
                 .Prop(ScrollBar.StylePropertyTrack, scrollBarTrack)
                 .Prop(ScrollBar.StylePropertyGrabber, new StyleBoxScrollThumb(false, 2)),
@@ -289,6 +315,9 @@ public static class DreamStylesheet {
 
             Element<ContainerButton>().Class(ContainerButton.StyleClassButton, StyleClassDefaultButton)
                 .Prop(ContainerButton.StylePropertyStyleBox, new StyleBoxBevel(StyleBoxBevel.Shape.DefaultDialog, DefaultBackgroundColor)),
+
+            Element<ContainerButton>().Class(ContainerButton.StyleClassButton, StyleClassDefaultButton, StyleClassFocusedButton)
+                .Prop(ContainerButton.StylePropertyStyleBox, new StyleBoxBevel(StyleBoxBevel.Shape.FocusedDialog, DefaultBackgroundColor)),
 
             Element<ContainerButton>().Class(ContainerButton.StyleClassButton).Pseudo(ContainerButton.StylePseudoClassPressed)
                 .Prop(ContainerButton.StylePropertyStyleBox, new StyleBoxBevel(StyleBoxBevel.Shape.Pressed, DefaultBackgroundColor)),
@@ -404,7 +433,7 @@ public static class DreamStylesheet {
                 .Prop(Label.StylePropertyFont, menuFont),
 
             Element<WindowsMenuBar.Title>().Pseudo("hover")
-                .Prop(PanelContainer.StylePropertyPanel, new StyleBoxFlat(Color.FromHex("#E5F3FF"))),
+                .Prop(PanelContainer.StylePropertyPanel, new StyleBoxMenuItem(Color.FromHex("#F9F9F9"), 0)),
 
             Element<PanelContainer>().Class(StyleClassMenuItem)
                 .Prop(PanelContainer.StylePropertyPanel, MakeMenuItemStyleBox(Color.Transparent)),

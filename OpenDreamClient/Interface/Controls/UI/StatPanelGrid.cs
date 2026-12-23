@@ -1,3 +1,4 @@
+using System.Linq;
 using Robust.Client.UserInterface.Controls;
 
 namespace OpenDreamClient.Interface.Controls.UI;
@@ -19,6 +20,7 @@ internal sealed class StatPanelGrid : Container {
     private const int Columns = 3;
     private const float Margins = InfoGridRow.MarginLeft + InfoGridRow.MarginRight;
     private const float RowGap = 4; // Below a line that's higher than one of text
+    private const float IconOverlap = 2; // A column is this much less wide than the icon and text in it need
 
     private readonly float[] _widths = new float[Columns];
 
@@ -33,7 +35,7 @@ internal sealed class StatPanelGrid : Container {
             var width = 0f;
             for (int i = column; i < ChildCount; i += Columns) {
                 GetChild(i).Measure(available);
-                width = Math.Max(width, GetChild(i).DesiredSize.X);
+                width = Math.Max(width, GetChild(i).DesiredSize.X - (GetChild(i).Children.Any(child => child is StatIcon { Visible: true }) ? IconOverlap : 0));
             }
 
             _widths[column] = column == 2 && width == 0 ? 0 : width + Margins;

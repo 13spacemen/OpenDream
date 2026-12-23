@@ -39,11 +39,11 @@ public static class HtmlParser {
 
     /// <summary>
     /// Parses HTML for a RichTextLabel: every tag and class becomes a <see cref="TagFont"/> with the font and color inside it.
-    /// Sizes only come from &lt;font size&gt;.
+    /// Sizes only come from &lt;font size&gt;, &lt;big&gt; and &lt;small&gt;.
     /// </summary>
     /// <param name="styleSheet">The control's style parameter, for the classes in the text</param>
     /// <param name="linkColor">The color of links, if the style sheet has none. Without it, links are plain text.</param>
-    /// <returns>Whether there are links, which only a <see cref="Controls.UI.LinkLabel"/> can show. Their tags have an "href".</returns>
+    /// <returns>Whether there are links, which only a <see cref="Controls.UI.OutputLabel"/> can show. Their tags have an "href", and those of underlined text an "underline".</returns>
     public static bool ParseForLabel(string text, FormattedMessage appendTo, StyleSheet? styleSheet = null, Color? linkColor = null) {
         var parsed = new FormattedMessage();
         Parse(text, parsed, styleSheet);
@@ -54,7 +54,9 @@ public static class HtmlParser {
         var hasLinks = false;
         MarkupParameter? href = null;
         var style = new MapTextStyle { Family = "sans-serif", SizePx = 16 };
-        var outerTags = new Stack<(MapTextStyle Style, MarkupParameter? Href)>();
+        var isUnderlined = false;
+        long fontSize = 2;
+        var outerTags = new Stack<(MapTextStyle Style, MarkupParameter? Href, bool IsUnderlined, long FontSize)>();
         foreach (var node in parsed) {
             if (node.Name == null) {
                 if (linkColor != null && href == null && node.Value.StringValue is { } plainText) {
@@ -65,9 +67,9 @@ public static class HtmlParser {
                 }
             } else if (node.Closing) {
                 appendTo.Pop();
-                (style, href) = outerTags.Pop();
+                (style, href, isUnderlined, fontSize) = outerTags.Pop();
             } else {
-                outerTags.Push((style, href));
+                outerTags.Push((style, href, isUnderlined, fontSize));
                 if (node.Name == "icon") {
                     appendTo.PushTag(href is { } iconHref ? new MarkupNode("icon", node.Value, new() { ["href"] = iconHref }) : node);
                     continue;
@@ -77,7 +79,11 @@ public static class HtmlParser {
 
                 var attributes = new Dictionary<string, MarkupParameter>();
                 if (node.Attributes.TryGetValue("size", out var size))
-                    attributes["size"] = size;
+                    fontSize = Math.Clamp(size.LongValue ?? fontSize, 1, 7);
+                else if (node.Name is "big" or "small")
+                    fontSize = Math.Clamp(fontSize + (node.Name == "big" ? 1 : -1), 1, 7);
+                if (size.LongValue != null || node.Name is "big" or "small")
+                    attributes["size"] = new(fontSize);
                 if (node.Attributes.TryGetValue("color", out var color))
                     attributes["color"] = color;
 
@@ -89,6 +95,10 @@ public static class HtmlParser {
 
                 if (href != null)
                     attributes["href"] = href.Value;
+
+                isUnderlined |= node.Name is "u" or "ins";
+                if (isUnderlined)
+                    attributes["underline"] = new(1);
 
                 // At 16 pixels, as maptext has no real bold face for small text
                 var font = MapTextFonts.Select(style with { SizePx = 16 }).Path;

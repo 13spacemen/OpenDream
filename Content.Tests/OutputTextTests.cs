@@ -221,7 +221,7 @@ public sealed class OutputTextTests : ContentUnitTest {
     }
 
     /// <summary>Puts the text in a window of this width, and draws it</summary>
-    private static LinkLabel Show(string html, float width = 1000, float scale = 1, string style = Style) {
+    private static OutputLabel Show(string html, float width = 1000, float scale = 1, string style = Style) {
         var root = IoCManager.Resolve<IUserInterfaceManager>().RootControl;
         root.GetType().GetProperty("UIScaleSet", BindingFlags.Instance | BindingFlags.NonPublic)!.SetValue(root, scale);
 
@@ -237,7 +237,7 @@ public sealed class OutputTextTests : ContentUnitTest {
         root.AddChild(output);
         CallManager("FrameUpdate", new FrameEventArgs(0.01f));
 
-        var label = Descendants(output).OfType<LinkLabel>().Single();
+        var label = Descendants(output).OfType<OutputLabel>().Single();
         Draw(label);
         return label;
     }
@@ -270,7 +270,7 @@ public sealed class OutputTextTests : ContentUnitTest {
     }
 
     /// <summary>Just above the middle of an underline, in the window</summary>
-    private static Vector2 Above(LinkLabel label, UIBox2 underline) => label.GlobalPixelPosition + new Vector2(underline.Center.X, underline.Top - 4);
+    private static Vector2 Above(OutputLabel label, UIBox2 underline) => label.GlobalPixelPosition + new Vector2(underline.Center.X, underline.Top - 4);
 
     [TestCase(1f)]
     [TestCase(1.5f)]
@@ -392,8 +392,8 @@ public sealed class OutputTextTests : ContentUnitTest {
         Assert.That(Width("<font size=4><a href='?x=1'><b>big</b></a></font>"), Is.EqualTo(Width("<font size=4><b>big</b></font>")));
         Assert.That(Width("<a href='?x=1'><font size=4>big</font></a>"), Is.EqualTo(Width("<font size=4>big</font>")));
 
-        Assert.That(Output("<a href='?x=1'>link</a>"), Is.TypeOf<LinkLabel>());
-        Assert.That(Output("<a name='x'>anchor</a>"), Is.TypeOf<RichTextLabel>());
+        Assert.That(Draw(Show("<a href='?x=1'>link</a>")), Has.Count.EqualTo(1));
+        Assert.That(Draw(Show("<a name='x'>anchor</a>")), Is.Empty);
     }
 
     /// <summary>
@@ -485,7 +485,7 @@ public sealed class OutputTextTests : ContentUnitTest {
 
         var label = Show("<a href='?x=2'>link</a>");
         var control = new Control { SetSize = new Vector2(32, 32) };
-        control.SetValue(LinkLabel.HrefProperty, "?x=1");
+        control.SetValue(OutputLabel.HrefProperty, "?x=1");
         label.AddChild(control);
         control.Arrange(UIBox2.FromDimensions(100, 0, 32, 32));
         Assert.That(label.GetLinkAt(new Vector2(110, 10)), Is.EqualTo("?x=1"));
@@ -507,7 +507,7 @@ public sealed class OutputTextTests : ContentUnitTest {
     [TestCase("ftp://files.example/a")]
     [TestCase("file:///C:/a.exe byond://other.example:1 http:// nothttp://")]
     public void OtherAddressesAreText(string html) {
-        Assert.That(Output(html), Is.TypeOf<RichTextLabel>());
+        Assert.That(Draw(Show(html)), Is.Empty);
     }
 
     [TestCase("<html><head><title>How to Play</title></head>x</html>", "How to Play")]

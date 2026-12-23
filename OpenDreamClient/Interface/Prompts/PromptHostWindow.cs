@@ -13,11 +13,14 @@ namespace OpenDreamClient.Interface.Prompts;
 internal sealed partial class PromptHostWindow : OSWindow {
     [Dependency] private MainWindowFocus _mainWindowFocus = default!;
 
+    /// <summary>How much larger Windows makes a window than its contents</summary>
+    private static readonly Vector2i FrameSize = new(15, 39);
+
     private readonly IClydeWindow _owner;
     private readonly Vector2i _ownerSize;
     private readonly Vector2 _ownerScale;
 
-    private Vector2i _centeredSize; // The size this was centered with, before scaling
+    private Vector2i _centeredSize; // The size this was centered with
     private Vector2i _firstSize;
     private PromptWindow? _prompt;
     private bool _discarding;
@@ -37,7 +40,6 @@ internal sealed partial class PromptHostWindow : OSWindow {
         _ownerSize = owner.Size;
         _ownerScale = owner.ContentScale;
 
-        SizeToContent = WindowSizeToContent.WidthAndHeight;
         StartupLocation = WindowStartupLocation.CenterOwner;
         WindowStyles = OSWindowStyles.NoTitleOptions;
         Closing += OnClosing;
@@ -73,29 +75,41 @@ internal sealed partial class PromptHostWindow : OSWindow {
     public void ShowPrompt(PromptWindow prompt) {
         _prompt = prompt;
         prompt.Host = this;
+        prompt.ShowsFocus = _mainWindowFocus.UsesKeyboard;
         Title = prompt.Title;
         _mainWindowFocus.OpeningPrompt(this);
 
+        var isNew = false;
         if (ClydeWindow is { } window) {
             var size = MeasurePrompt(prompt);
 
             AddChild(prompt);
             window.Size = ScaledSize(size);
         } else {
-            _centeredSize = MeasurePrompt(prompt);
+            // BYOND centers a prompt as if it had no title bar and borders, so it's a bit further down and to the right.
+            // A window can only be centered here, but it keeps its corner when it gets its real size.
+            var size = MeasurePrompt(prompt);
+            _firstSize = ScaledSize(size);
+            _centeredSize = _mainWindowFocus.IsWindows ? Vector2i.ComponentMax(_firstSize - ScaledSize(FrameSize), Vector2i.One) : size;
 
             AddChild(prompt);
+            SetSize = _centeredSize;
             Create();
             _mainWindowFocus.Prepare();
-            _firstSize = ScaledSize(_centeredSize);
+            isNew = true;
         }
 
         // It was only for deciding the window's size. If the window ends up smaller, its contents have to fit in it.
         prompt.MinSize = Vector2.Zero;
 
         Show();
+        if (isNew) { // If a window changes its size before it's visible, that never reaches what's drawn in it
+            SetSize = (Vector2)_firstSize / UIScale;
+            ClydeWindow!.Size = _firstSize;
+        }
+
         _shownAt = _timing.RealTime;
-        _inputManager.FirstChanceOnKeyEvent += CancelOnEscape;
+        _inputManager.FirstChanceOnKeyEvent += OnKey;
     }
 
     public void HidePrompt() {
@@ -132,7 +146,7 @@ internal sealed partial class PromptHostWindow : OSWindow {
             return;
 
         _prompt = null;
-        _inputManager.FirstChanceOnKeyEvent -= CancelOnEscape;
+        _inputManager.FirstChanceOnKeyEvent -= OnKey;
         prompt.Host = null;
         prompt.Visible = false; // Or the window gives the next prompt's keyboard focus to this one, if it had it last
         prompt.Orphan();
@@ -147,7 +161,12 @@ internal sealed partial class PromptHostWindow : OSWindow {
         CancelPrompt();
     }
 
-    private void CancelOnEscape(KeyEventArgs args, KeyEventType type) {
+    private void OnKey(KeyEventArgs args, KeyEventType type) {
+        if (type == KeyEventType.Down && ClydeWindow is { IsFocused: true } && _prompt?.KeyPressed(args) == true) {
+            args.Handle();
+            return;
+        }
+
         if (args.Key != Keyboard.Key.Escape || type == KeyEventType.Up)
             return;
         if (_prompt is not { CanCancel: true } || ClydeWindow is not { IsFocused: true })

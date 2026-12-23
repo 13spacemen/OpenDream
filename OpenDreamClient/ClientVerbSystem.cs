@@ -30,6 +30,12 @@ public sealed partial class ClientVerbSystem : VerbSystem {
     /// <summary>How far away the turfs can be that are searched for verbs, whatever the verbs' range is</summary>
     private const int MaxTurfVerbRange = 10;
 
+    /// <summary>
+    /// How many seconds go by between looks at which verbs can be executed. What's in reach changes with every step, and
+    /// nothing says so.
+    /// </summary>
+    private const float RefreshInterval = 0.2f;
+
     [Dependency] private IDreamInterfaceManager _interfaceManager = default!;
     [Dependency] private FileUploadManager _uploadManager = default!;
     [Dependency] private IPlayerManager _playerManager = default!;
@@ -56,6 +62,8 @@ public sealed partial class ClientVerbSystem : VerbSystem {
     private int _lobbyVerbCount;
     private bool _inLobby;
 
+    private float _sinceRefresh;
+
     public override void Initialize() {
         _spriteQuery = _entityManager.GetEntityQuery<DMISpriteComponent>();
         _sightQuery = _entityManager.GetEntityQuery<DreamMobSightComponent>();
@@ -77,6 +85,12 @@ public sealed partial class ClientVerbSystem : VerbSystem {
             _lobbyVerbs.UnionWith(verbs.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries));
             _lobbyAppearance = null;
         }, true);
+    }
+
+    public override void FrameUpdate(float frameTime) {
+        _sinceRefresh += frameTime;
+        if (_sinceRefresh >= RefreshInterval && _clientVerbs != null)
+            RefreshVerbs();
     }
 
     public override void Shutdown() {
@@ -261,6 +275,8 @@ public sealed partial class ClientVerbSystem : VerbSystem {
                         if(usr is null)
                             continue;
                         if(verb.Range < 0)
+                            continue;
+                        if(entity == usr && verb.Accessibility.IsO()) // It's only others that are in oview() and orange()
                             continue;
 
                         var usrUid = usr;
@@ -525,6 +541,7 @@ public sealed partial class ClientVerbSystem : VerbSystem {
     }
 
     public void RefreshVerbs() {
+        _sinceRefresh = 0;
         _interfaceManager.DefaultInfo?.RefreshVerbs(this);
     }
 }

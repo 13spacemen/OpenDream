@@ -52,7 +52,7 @@ public sealed partial class ControlOutput(ControlDescriptor controlDescriptor, C
             _openLine = value = value[..^1];
 
         // Each <div> with a background is its own row, shaded with it
-        foreach (var (html, background) in HtmlBlocks.Split(value.Replace("\t", "    "))) {
+        foreach (var (html, background) in HtmlBlocks.Split(value)) {
             var msg = new FormattedMessage(2);
 
             msg.PushColor(ControlDescriptor.TextColor.Value);

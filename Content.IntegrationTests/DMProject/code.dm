@@ -45,6 +45,12 @@ var/global/list/areas_by_type = list()
 /mob/with_verb/verb/own_verb()
 	src.name = "used"
 
+/mob/with_verb/verb/others_verb()
+	set src in oview(1)
+
+/mob/with_verb/verb/anyones_verb()
+	set src in view(1)
+
 /mob/with_verb/verb/say_verb(message as text)
 	set name = "Say"
 	usr.desc = message

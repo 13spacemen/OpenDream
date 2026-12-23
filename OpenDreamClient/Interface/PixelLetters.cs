@@ -62,4 +62,24 @@ internal sealed class PixelLetters {
 
         handle.DrawTexture(_letters[rune.Value].Texture, position, color);
     }
+
+    /// <summary>
+    /// Draws a letter slanted. There's no italic face, so as in Windows every two rows of pixels are one further to the right.
+    /// </summary>
+    public void DrawItalic(DrawingHandleScreen handle, Rune rune, Vector2 baseline, Color color) {
+        var texture = _letters[rune.Value].Texture;
+        var position = new Vector2(MathF.Round(baseline.X) - _padding, MathF.Round(baseline.Y) - Ascent);
+        var height = Ascent + Descent;
+
+        for (int top = 0, bottom; top < height; top = bottom) {
+            var offset = GetSlant(top);
+            for (bottom = top + 1; bottom < height && GetSlant(bottom) == offset;)
+                bottom++;
+
+            var rows = new UIBox2(0, top, texture.Width, bottom);
+            handle.DrawTextureRectRegion(texture, rows.Translated(position + new Vector2(offset, 0)), rows, color);
+        }
+
+        int GetSlant(int row) => (height - row - 1) / 2;
+    }
 }
