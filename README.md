@@ -76,3 +76,7 @@ _Version of [Paradise with a 64-bit rustg DLL](https://github.com/ike709/Paradis
 _[Goonstation](https://github.com/goonstation/goonstation)_
 
 [DM Language]: http://secure.byond.com/
+
+## Copyright of BYOND and Microsoft
+
+This fork has a few images that don't fall under its license: BYOND's logo and Dream Seeker's icon (© BYOND Software, see [Logo/COPYRIGHT.txt](Resources/OpenDream/Logo/COPYRIGHT.txt)), and pictures of letters of Microsoft's fonts (© Microsoft Corporation, see [Fonts/COPYRIGHT.txt](Resources/Fonts/COPYRIGHT.txt)). It isn't affiliated with either of them.

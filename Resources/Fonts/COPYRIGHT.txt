@@ -1,0 +1,14 @@
+NotoSans-*.ttf are under the license in LICENSE.txt. These images are not, nor
+are they covered by OpenDream's license:
+
+  MSSansSerif/     letters of MS Sans Serif
+  Courier/         letters of Courier
+  SegoeUI/         letters of Segoe UI
+
+They are pictures of the letters as Windows draws them, not the fonts.
+The fonts are Copyright (c) Microsoft Corporation. All rights reserved.
+Microsoft, Windows, Segoe and ClearType are trademarks of the Microsoft group of
+companies.
+
+They are only used so that the interface looks as it does in BYOND on Windows.
+This project is not affiliated with or endorsed by Microsoft.

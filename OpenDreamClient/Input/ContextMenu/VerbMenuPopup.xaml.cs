@@ -112,7 +112,7 @@ internal sealed partial class VerbMenuPopup : Popup {
 
     private Button AddButton(string text) {
         var button = new Button {
-            Text = text.Replace('_', ' '), // As in BYOND
+            Text = WindowsFont.KernMenuText(text.Replace('_', ' ')), // As in BYOND
             TextAlign = Label.AlignMode.Left,
             MinHeight = 22,
             StyleClasses = { DreamStylesheet.StyleClassMenuItem }

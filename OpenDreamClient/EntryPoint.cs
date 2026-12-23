@@ -91,8 +91,6 @@ public sealed partial class EntryPoint : GameClient {
 
         // Load localization. Needed for some engine texts, such as the ones in Robust ViewVariables.
         IoCManager.Resolve<ILocalizationManager>().LoadCulture(new CultureInfo("en-US"));
-
-        IoCManager.Resolve<IClyde>().SetWindowTitle(ControlWindow.DefaultMainTitle);
     }
 
     public override void PostInit() {

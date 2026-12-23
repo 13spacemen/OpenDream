@@ -15,24 +15,10 @@ public sealed partial class ConnectingControl : Control {
 
         Panel.PanelOverride = new StyleBoxFlat(Color.Black);
 
-        ConnectingLabel.FontOverride = new VectorFont(resCache.GetResource<FontResource>("/Fonts/NotoSans-Regular.ttf"), 24);
-        WIPLabel.FontOverride = new VectorFont(resCache.GetResource<FontResource>("/Fonts/NotoSans-Bold.ttf"), 32);
-
         LayoutContainer.SetAnchorPreset(this, LayoutContainer.LayoutPreset.Wide);
 
-        LayoutContainer.SetAnchorPreset(VBox, LayoutContainer.LayoutPreset.Center);
-        LayoutContainer.SetGrowHorizontal(VBox, LayoutContainer.GrowDirection.Both);
-        LayoutContainer.SetGrowVertical(VBox, LayoutContainer.GrowDirection.Both);
-
-        LayoutContainer.SetAnchorPreset(ConnectingLabel, LayoutContainer.LayoutPreset.Center);
-        LayoutContainer.SetGrowHorizontal(ConnectingLabel, LayoutContainer.GrowDirection.Both);
-        LayoutContainer.SetGrowVertical(ConnectingLabel, LayoutContainer.GrowDirection.Both);
-
-        LayoutContainer.SetAnchorPreset(WIP, LayoutContainer.LayoutPreset.VerticalCenterWide);
-        LayoutContainer.SetGrowHorizontal(WIP, LayoutContainer.GrowDirection.Both);
-        LayoutContainer.SetGrowVertical(WIP, LayoutContainer.GrowDirection.Both);
-
-        var logoTexture = resCache.GetResource<TextureResource>("/OpenDream/Logo/logo.png");
+        // Where the engine draws it while the client starts, so that it stays there
+        var logoTexture = resCache.GetResource<TextureResource>("/OpenDream/Logo/byond_logo.png");
         Logo.Texture = logoTexture;
     }
 }

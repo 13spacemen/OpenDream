@@ -492,6 +492,49 @@ public sealed class OutputTextTests : ContentUnitTest {
         Assert.That(label.GetLinkAt(new Vector2(90, 10)), Is.Null);
     }
 
+    /// <summary>Headings and paragraphs are on lines of their own, with an empty line between them and other text, as in BYOND</summary>
+    [TestCase("<h1>big</h1>", "big\n")]
+    [TestCase("<h2>two</h2>same", "two\n\nsame")]
+    [TestCase("before<h3>inside</h3>after", "before\n\ninside\n\nafter")]
+    [TestCase("<h3>x</h3><h3>y</h3>", "x\ny\n")]
+    [TestCase("<br><h3>after br</h3>", "\nafter br\n")]
+    [TestCase("<h3>line br</h3><br>next", "line br\n\n\nnext")]
+    [TestCase("a<p>par</p>tail", "a\n\npar\n\ntail")]
+    [TestCase("<p>one<p>two", "one\ntwo")]
+    [TestCase("a<pre>pre</pre>b", "apreb")]
+    [TestCase("<b>plain</b>", "plain")]
+    public void Blocks(string html, string expected) {
+        var message = new FormattedMessage();
+        HtmlParser.ParseForLabel(html, message);
+        Assert.That(string.Concat(message.Nodes.Where(node => node.Name == null).Select(node => node.Value.StringValue)), Is.EqualTo(expected));
+    }
+
+    /// <summary>The largest headings are larger than the text they're in</summary>
+    [TestCase("<h1>x</h1>", 4)]
+    [TestCase("<h2>x</h2>", 3)]
+    [TestCase("<h3>x</h3>", null)]
+    [TestCase("<h1><small>x</small></h1>", 3)]
+    [TestCase("<font size=4><h1>x</h1></font>", 6)]
+    public void HeadingSizes(string html, int? size) {
+        var message = new FormattedMessage();
+        HtmlParser.ParseForLabel(html, message);
+
+        var tags = message.Nodes.TakeWhile(node => node.Name != null).ToList();
+        Assert.That(tags.Select(node => node.Attributes.GetValueOrDefault("size").LongValue).LastOrDefault(value => value != null), Is.EqualTo((long?)size));
+        Assert.That(tags[^1].Value.StringValue, Is.EqualTo(MapTextFonts.SansBold));
+    }
+
+    /// <summary>The only fixed-width font has no bold and italic faces</summary>
+    [Test]
+    public void BoldFixedWidthText() {
+        var message = new FormattedMessage();
+        HtmlParser.ParseForLabel("<b><i><tt>x</tt></i></b>", message);
+
+        var tag = message.Nodes.TakeWhile(node => node.Name != null).Last();
+        Assert.That(tag.Value.StringValue, Is.EqualTo(MapTextFonts.MonoRegular));
+        Assert.That(tag.Attributes.Keys, Is.SupersetOf(new[] { "bold", "italic" }));
+    }
+
     /// <summary>BYOND makes links of web addresses without an &lt;a&gt; around them</summary>
     [TestCase("CODE @ http://github.com/a/b", "http://github.com/a/b")]
     [TestCase("<b>See https://wiki.example/a?b=c&amp;d.</b>", "https://wiki.example/a?b=c&d")]

@@ -1,5 +1,6 @@
 using System.Diagnostics.CodeAnalysis;
 using System.Linq;
+using OpenDreamClient.Interface.Controls.UI;
 using OpenDreamShared.Interface.Descriptors;
 using OpenDreamShared.Interface.DMF;
 using Robust.Client.UserInterface;
@@ -15,7 +16,7 @@ internal sealed class ControlTab(ControlDescriptor controlDescriptor, ControlWin
     private readonly List<ControlWindow> _tabs = new();
 
     protected override Control CreateUIElement() {
-        _tab = new TabContainer();
+        _tab = new WindowsTabContainer();
 
         return _tab;
     }

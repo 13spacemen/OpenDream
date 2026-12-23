@@ -48,6 +48,21 @@ public sealed partial class OutputLabel : RichTextLabel {
     private readonly Color? _shade;
     private Font _defaultFont = default!;
     private string? _pressedLink;
+    private OutputLabel? _next;
+
+    /// <summary>
+    /// The message below this one, if this one ends with a heading or paragraph. The empty line between them is in its font.
+    /// </summary>
+    public OutputLabel? Next {
+        get => _next;
+        set {
+            if (_next == value)
+                return;
+
+            _next = value;
+            InvalidateMeasure();
+        }
+    }
 
     /// <param name="shade">The color behind the text, or null for none</param>
     /// <param name="background">The color of the control it's in</param>
@@ -278,8 +293,13 @@ public sealed partial class OutputLabel : RichTextLabel {
 
         // There's an empty line after a newline at the end, and in a message without text
         if (_pieces.Count == 0 || _pieces[^1].IsNewline)
-            size.Y += (_pieces.Count == 0 ? _defaultFont : _pieces[^1].Font).GetLineHeight(UIScale);
+            size.Y += (Next?.GetFirstFont() ?? (_pieces.Count == 0 ? _defaultFont : _pieces[^1].Font)).GetLineHeight(UIScale);
 
         return size;
+    }
+
+    private Font? GetFirstFont() {
+        FindPieces();
+        return _pieces.Count > 0 ? _pieces[0].Font : null;
     }
 }

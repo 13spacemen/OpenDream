@@ -235,3 +235,9 @@
   id: zoom
   kind: source
   path: "/Shaders/zoom.swsl"
+
+# How letters are drawn that Windows has smoothed for LCD screens, not a filter
+- type: shader
+  id: smooth_letters
+  kind: source
+  path: "/Shaders/smooth_letters.swsl"

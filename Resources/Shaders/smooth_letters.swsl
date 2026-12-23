@@ -1,0 +1,12 @@
+light_mode unshaded;
+blend_mode multiply;
+
+// The texture has black letters on white, whose edges have colors as they're smoothed for LCD screens. This multiplies
+// what's behind by them, for letters of any color on something light.
+void fragment() {
+    highp vec3 letters = zToSrgb(zTexture(UV)).rgb;
+    highp vec3 color = zToSrgb(MODULATE).rgb;
+
+    COLOR = zFromSrgb(vec4(mix(color, vec3(1.0), letters), 1.0));
+    MODULATE = vec4(1.0);
+}

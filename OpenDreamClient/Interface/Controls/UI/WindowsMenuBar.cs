@@ -200,7 +200,7 @@ internal sealed class MenuPopup : Popup {
         protected override void Draw(DrawingHandleScreen handle) {
             var top = MathF.Round(4 * UIScale);
 
-            handle.DrawRect(new UIBox2(9 * UIScale, top, PixelWidth - 9 * UIScale, top + MathF.Max(1, MathF.Floor(UIScale))), DreamStylesheet.MenuSeparatorColor);
+            handle.DrawRect(new UIBox2(8 * UIScale, top, PixelWidth - 8 * UIScale, top + MathF.Max(1, MathF.Floor(UIScale))), DreamStylesheet.MenuSeparatorColor);
         }
     }
 
@@ -220,14 +220,14 @@ internal sealed class MenuPopup : Popup {
             var parts = item.Text.Split('\t', 2);
             var row = new BoxContainer { Orientation = BoxContainer.LayoutOrientation.Horizontal, Margin = new Thickness(3, 0, 25, 0) };
             row.AddChild(new Label {
-                Text = parts[0],
+                Text = WindowsFont.KernMenuText(parts[0]),
                 HorizontalExpand = true,
                 Margin = new Thickness(34, 0, 34, 0),
                 StyleClasses = { DreamStylesheet.StyleClassMenuText }
             });
             if (parts.Length > 1) {
                 row.AddChild(Shortcut = new Label {
-                    Text = parts[1],
+                    Text = WindowsFont.KernMenuText(parts[1]),
                     Align = Label.AlignMode.Right,
                     StyleClasses = { DreamStylesheet.StyleClassMenuText }
                 });
@@ -256,13 +256,32 @@ internal sealed class MenuPopup : Popup {
             _menu.Press(_item);
         }
 
+        /// <summary>How dark each pixel is of the tick that Windows draws</summary>
+        private static readonly float[,] Tick = {
+            { 0, 0, 0, 0, 0, 0, 0, 0, .603f, .123f },
+            { 0, 0, 0, 0, 0, 0, 0, .732f, .939f, 0 },
+            { 0, 0, 0, 0, 0, 0, .732f, .939f, .123f, 0 },
+            { .237f, .960f, .229f, 0, 0, .732f, .939f, .123f, 0, 0 },
+            { 0, .603f, .960f, .229f, .732f, .939f, .123f, 0, 0, 0 },
+            { 0, 0, .603f, .978f, .939f, .123f, 0, 0, 0, 0 },
+            { 0, 0, 0, .341f, .123f, 0, 0, 0, 0, 0 }
+        };
+
+        private const int TickLeft = 11;
+
         protected override void Draw(DrawingHandleScreen handle) {
             base.Draw(handle);
 
             var middle = PixelHeight / 2f;
             if (_item.IsChecked) {
-                DrawLine(handle, new Vector2(12, 0), new Vector2(15, 3), middle);
-                DrawLine(handle, new Vector2(15, 3), new Vector2(21, -3), middle);
+                var pixel = MathF.Max(1, MathF.Floor(UIScale));
+                var position = new Vector2(MathF.Round(TickLeft * UIScale), MathF.Floor(middle) - 3 * pixel);
+                for (var row = 0; row < Tick.GetLength(0); row++) {
+                    for (var column = 0; column < Tick.GetLength(1); column++) {
+                        if (Tick[row, column] > 0)
+                            handle.DrawRect(UIBox2.FromDimensions(position + new Vector2(column, row) * pixel, new Vector2(pixel, pixel)), Color.Black.WithAlpha(Tick[row, column]));
+                    }
+                }
             }
 
             if (_item.Children is { Count: > 0 }) {

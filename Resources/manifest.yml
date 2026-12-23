@@ -2,6 +2,6 @@ modules:
 - Robust.Client.WebView
 assemblyPrefix: OpenDream
 windowIconSet: /OpenDream/Logo/icon
-splashLogo: /OpenDream/Logo/logo.png
-defaultWindowTitle: OpenDream
+splashLogo: /OpenDream/Logo/byond_logo.png
+defaultWindowTitle: "BYOND: Your Game Is Starting"
 multiWindow: true

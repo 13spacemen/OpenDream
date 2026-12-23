@@ -61,7 +61,7 @@ public sealed partial class ControlOutput(ControlDescriptor controlDescriptor, C
             msg.Pop();
             msg.Pop();
 
-            _textBox.AddMessage(msg, hasLinks ? OpenLink : null, background);
+            _textBox.AddMessage(msg, hasLinks ? OpenLink : null, background, HtmlParser.EndsWithBlock(html));
             _openLineRows++;
         }
     }

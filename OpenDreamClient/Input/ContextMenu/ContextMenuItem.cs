@@ -21,7 +21,7 @@ internal sealed class ContextMenuItem : Control {
     private const float HighlightLeft = 23;
     private const float HighlightRightMargin = 2;
 
-    private const float TextLeft = 26;
+    private const float TextLeft = 27;
 
     /// <summary>What's in the menu's width besides the name</summary>
     private const float ExtraWidth = 45;
@@ -60,7 +60,7 @@ internal sealed class ContextMenuItem : Control {
         MinSize = new Vector2(MeasureName(name) + ExtraWidth, ItemHeight);
 
         _nameLabel = new Label {
-            Text = name,
+            Text = WindowsFont.KernMenuText(name),
             Margin = new Thickness(TextLeft, 0, 0, 2),
             VerticalAlignment = VAlignment.Center,
             StyleClasses = { DreamStylesheet.StyleClassMenuText }

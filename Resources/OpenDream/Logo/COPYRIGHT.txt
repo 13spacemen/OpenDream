@@ -1,0 +1,12 @@
+These images are not covered by OpenDream's license:
+
+  byond_logo.png   BYOND's logo, from byond.exe
+  icon/*.png       Dream Seeker's icon, from dreamseeker.exe
+
+Copyright (c) 2026 BYOND Software. All rights reserved. http://www.byond.com
+BYOND, Dream Seeker and their logos belong to BYOND Software.
+
+They are only used so that the game looks as it does in BYOND. This project is
+not affiliated with or endorsed by BYOND Software.
+
+logo.png and icon.svg are OpenDream's own.

@@ -54,8 +54,8 @@ public sealed partial class TagFont : IMarkupTagHandler {
         var path = node.Value.StringValue;
         return WindowsFont.Get(
             path == MapTextFonts.MonoRegular ? WindowsFont.Monospace : WindowsFont.SansSerif, pixels,
-            bold: path is MapTextFonts.SansBold or MapTextFonts.SansBoldItalic,
-            italic: path is MapTextFonts.SansItalic or MapTextFonts.SansBoldItalic);
+            bold: node.Attributes.ContainsKey("bold") || path is MapTextFonts.SansBold or MapTextFonts.SansBoldItalic,
+            italic: node.Attributes.ContainsKey("italic") || path is MapTextFonts.SansItalic or MapTextFonts.SansBoldItalic);
     }
 
     private static Font CreateFont(

@@ -29,6 +29,10 @@ public static class HtmlParser {
     private static Regex? _addressRegex;
     private static Regex AddressRegex => _addressRegex ??= new Regex(@"\bhttps?://[^\s<>""]*[^\s<>""'.,;:!?)\]]", RegexOptions.IgnoreCase);
 
+    // A heading or paragraph that's closed at the end of the text
+    private static Regex? _blockEndRegex;
+    private static Regex BlockEndRegex => _blockEndRegex ??= new Regex(@"<\s*/\s*(h[1-6]|p)\s*>(\s|<\s*/[^>]*>)*$", RegexOptions.IgnoreCase);
+
     private static Regex? _titleRegex;
     private static Regex TitleRegex => _titleRegex ??= new Regex("<title[^>]*>(.*?)</title", RegexOptions.IgnoreCase | RegexOptions.Singleline);
 
@@ -39,7 +43,7 @@ public static class HtmlParser {
 
     /// <summary>
     /// Parses HTML for a RichTextLabel: every tag and class becomes a <see cref="TagFont"/> with the font and color inside it.
-    /// Sizes only come from &lt;font size&gt;, &lt;big&gt; and &lt;small&gt;.
+    /// Sizes only come from &lt;font size&gt;, &lt;big&gt;, &lt;small&gt; and headings.
     /// </summary>
     /// <param name="styleSheet">The control's style parameter, for the classes in the text</param>
     /// <param name="linkColor">The color of links, if the style sheet has none. Without it, links are plain text.</param>
@@ -56,8 +60,27 @@ public static class HtmlParser {
         var style = new MapTextStyle { Family = "sans-serif", SizePx = 16 };
         var isUnderlined = false;
         long fontSize = 2;
-        var outerTags = new Stack<(MapTextStyle Style, MarkupParameter? Href, bool IsUnderlined, long FontSize)>();
+        var outerTags = new Stack<(MapTextStyle Style, MarkupParameter? Href, bool IsUnderlined, long FontSize, bool IsBlock)>();
+        var isLineStart = true;
+        var isAfterBlock = false; // A heading or paragraph was just closed
         foreach (var node in parsed) {
+            if (node.Name == null || (node.Name == "icon" && !node.Closing)) {
+                // There's an empty line between a heading or paragraph and other text
+                if (isAfterBlock)
+                    appendTo.AddText("\n\n");
+
+                isAfterBlock = false;
+                isLineStart = node.Value.StringValue?.EndsWith('\n') ?? false;
+            } else if (IsBlock(node.Name) && !node.Closing) {
+                if (isAfterBlock || (!isLineStart && outerTags.Any(tag => tag.IsBlock)))
+                    appendTo.AddText("\n");
+                else if (!isLineStart)
+                    appendTo.AddText("\n\n");
+
+                isAfterBlock = false;
+                isLineStart = true;
+            }
+
             if (node.Name == null) {
                 if (linkColor != null && href == null && node.Value.StringValue is { } plainText) {
                     var fontPath = outerTags.Count > 0 ? MapTextFonts.Select(style with { SizePx = 16 }).Path : null;
@@ -67,9 +90,10 @@ public static class HtmlParser {
                 }
             } else if (node.Closing) {
                 appendTo.Pop();
-                (style, href, isUnderlined, fontSize) = outerTags.Pop();
+                (style, href, isUnderlined, fontSize, _) = outerTags.Pop();
+                isAfterBlock |= IsBlock(node.Name) && !isLineStart;
             } else {
-                outerTags.Push((style, href, isUnderlined, fontSize));
+                outerTags.Push((style, href, isUnderlined, fontSize, IsBlock(node.Name)));
                 if (node.Name == "icon") {
                     appendTo.PushTag(href is { } iconHref ? new MarkupNode("icon", node.Value, new() { ["href"] = iconHref }) : node);
                     continue;
@@ -77,12 +101,17 @@ public static class HtmlParser {
 
                 style = MapTextStyle.Apply(style, node.Name, node.Attributes);
 
+                // Headings are bold, and the two largest ones are larger than the text they're in
+                var larger = node.Name switch { "h1" => 2, "h2" => 1, "big" => 1, "small" => -1, _ => 0 };
+                if (IsHeading(node.Name))
+                    style = style with { Bold = true };
+
                 var attributes = new Dictionary<string, MarkupParameter>();
                 if (node.Attributes.TryGetValue("size", out var size))
                     fontSize = Math.Clamp(size.LongValue ?? fontSize, 1, 7);
-                else if (node.Name is "big" or "small")
-                    fontSize = Math.Clamp(fontSize + (node.Name == "big" ? 1 : -1), 1, 7);
-                if (size.LongValue != null || node.Name is "big" or "small")
+                else
+                    fontSize = Math.Clamp(fontSize + larger, 1, 7);
+                if (size.LongValue != null || larger != 0)
                     attributes["size"] = new(fontSize);
                 if (node.Attributes.TryGetValue("color", out var color))
                     attributes["color"] = color;
@@ -102,12 +131,27 @@ public static class HtmlParser {
 
                 // At 16 pixels, as maptext has no real bold face for small text
                 var font = MapTextFonts.Select(style with { SizePx = 16 }).Path;
+                if (font == MapTextFonts.MonoRegular) { // It's the only one without a bold and an italic face
+                    if (style.Bold)
+                        attributes["bold"] = new(1);
+                    if (style.Italic)
+                        attributes["italic"] = new(1);
+                }
+
                 appendTo.PushTag(new MarkupNode("font", new(font), attributes));
             }
         }
 
+        if (isAfterBlock && EndsWithBlock(text))
+            appendTo.AddText("\n");
         return hasLinks;
     }
+
+    private static bool IsHeading(string tag) => tag is ['h', >= '1' and <= '6'];
+    private static bool IsBlock(string tag) => tag == "p" || IsHeading(tag);
+
+    /// <summary>Whether the text ends with a heading or paragraph, which has an empty line below it. Not if it was never closed.</summary>
+    public static bool EndsWithBlock(string text) => BlockEndRegex.IsMatch(text);
 
     /// <summary>
     /// Adds text, with the web addresses in it as links. BYOND does so without an &lt;a&gt; around them.

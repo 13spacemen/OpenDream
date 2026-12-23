@@ -29,6 +29,9 @@ public sealed class OutputControl : Control {
     private bool _wasScrolledToEnd = true;
     private float _lastScroll;
 
+    /// <summary>Whether the newest message ends with a heading or paragraph</summary>
+    private bool _endsWithBlock;
+
     public OutputControl() {
         _panelContainer = new PanelContainer {
             HorizontalExpand = true,
@@ -56,8 +59,9 @@ public sealed class OutputControl : Control {
 
     /// <param name="linkClicked">Called with the address of a link in it that's clicked, or null if it has none</param>
     /// <param name="background">The color behind its text, or null for none</param>
+    /// <param name="endsWithBlock">Whether there's an empty line below it because it ends with a heading or paragraph</param>
     /// <remarks>Scrolls down to it, unless the player has scrolled up to read something</remarks>
-    public void AddMessage(FormattedMessage message, Action<string>? linkClicked = null, Color? background = null) {
+    public void AddMessage(FormattedMessage message, Action<string>? linkClicked = null, Color? background = null, bool endsWithBlock = false) {
         if (IsScrolledToEnd)
             ScrollToEnd();
 
@@ -67,6 +71,10 @@ public sealed class OutputControl : Control {
         if (linkClicked != null)
             label.LinkClicked += linkClicked;
 
+        if (_endsWithBlock && _messageContainer.ChildCount > 0)
+            ((OutputLabel)_messageContainer.GetChild(_messageContainer.ChildCount - 1)).Next = label;
+
+        _endsWithBlock = endsWithBlock;
         _messageContainer.AddChild(label);
     }
 
@@ -79,12 +87,19 @@ public sealed class OutputControl : Control {
         for (; count > 0 && _messageContainer.ChildCount > 0; count--)
             _messageContainer.RemoveChild(_messageContainer.ChildCount - 1);
 
+        _endsWithBlock = false;
+        if (_messageContainer.ChildCount > 0 && _messageContainer.GetChild(_messageContainer.ChildCount - 1) is OutputLabel { Next: not null } last) {
+            last.Next = null;
+            _endsWithBlock = true;
+        }
+
         if (stayAtEnd)
             ScrollToEnd();
     }
 
     public void Clear() {
         _messageContainer.RemoveAllChildren();
+        _endsWithBlock = false;
     }
 
     /// <summary>

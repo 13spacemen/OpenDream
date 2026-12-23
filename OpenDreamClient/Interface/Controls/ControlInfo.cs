@@ -342,7 +342,7 @@ internal sealed partial class VerbPanel : InfoPanel {
 /// the control for one that's still waiting for it from then on. RT restyles what's put in a window, which has it all
 /// laid out again, but not below a control with a stylesheet of its own, as these tabs have in a skin's colors.
 /// </remarks>
-internal sealed class InfoTabContainer : TabContainer {
+internal sealed class InfoTabContainer : WindowsTabContainer {
     protected override void EnteredTree() {
         base.EnteredTree();
         InvalidateLayout(this);

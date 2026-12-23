@@ -3,6 +3,8 @@ using System.Text;
 using Robust.Client.Graphics;
 using Robust.Client.ResourceManagement;
 using Robust.Shared.Configuration;
+using Robust.Shared.ContentPack;
+using Robust.Shared.Prototypes;
 
 namespace OpenDreamClient.Interface;
 
@@ -51,6 +53,38 @@ public sealed class WindowsFont : Font {
         return new string(PixelLetters.HairSpace, left) + title + new string(PixelLetters.HairSpace, minWidth - width - left);
     }
 
+    /// <summary>
+    /// Windows moves some letters in menus closer to the one before, such as the "e" in "Text". The engine can't.
+    /// </summary>
+    /// <returns>The text with something between those letters that takes up less than no space</returns>
+    public static string KernMenuText(string text) {
+        if (Get(Menu, 12) is not { _isSegoe: true })
+            return text;
+
+        _kerning ??= LoadKerning(IoCManager.Resolve<IResourceManager>().ContentFileReadAllText(PixelLetters.SegoeUI / "kerning.txt"));
+        return Kern(text, _kerning);
+    }
+
+    /// <param name="lines">On each line a letter, a space, and every character that's a pixel closer after it</param>
+    internal static HashSet<(char, char)> LoadKerning(string lines) {
+        return lines.Split('\n', StringSplitOptions.RemoveEmptyEntries)
+            .SelectMany(line => line.Skip(2).Select(next => (line[0], next)))
+            .ToHashSet();
+    }
+
+    internal static string Kern(string text, HashSet<(char, char)> kerning) {
+        var result = new StringBuilder(text.Length);
+
+        for (var i = 0; i < text.Length; i++) {
+            if (i > 0 && kerning.Contains((text[i - 1], text[i])))
+                result.Append(PixelLetters.Kern);
+
+            result.Append(text[i]);
+        }
+
+        return result.ToString();
+    }
+
     /// <summary>The size of the font, in pixels to the em</summary>
     public readonly int Pixels;
 
@@ -74,7 +108,9 @@ public sealed class WindowsFont : Font {
     private static ISystemFontManager? _facesFrom;
     private static readonly Dictionary<string, ISystemFontFace> Faces = new();
     private static readonly Dictionary<(string[], int, bool, bool), WindowsFont> Fonts = new();
-    private static Dictionary<int, PixelLetters>? _sansSerifLetters;
+    private static Dictionary<int, PixelLetters>? _sansSerifLetters, _courierLetters, _smoothLetters;
+    private static ShaderInstance? _multiply;
+    private static HashSet<(char, char)>? _kerning;
 
     /// <param name="names">The PostScript names of the fonts to use, the first one that's installed</param>
     /// <returns>Null if none of them is installed</returns>
@@ -102,9 +138,17 @@ public sealed class WindowsFont : Font {
         var dpi = Math.Max(1, IoCManager.Resolve<IConfigurationManager>().GetCVar(Robust.Shared.CVars.DisplayFontDpi));
 
         font = new WindowsFont(new StackedFont(face.Load(LoadedSize), new VectorFont(noto, LoadedSize)), dpi, pixels, bold, italic, face.PostscriptName == Menu[0],
-            face.PostscriptName == SansSerif[0] ? _sansSerifLetters ??= PixelLetters.Load() : null);
+            GetLetters());
         Fonts.Add((names, pixels, bold, italic), font);
         return font;
+
+        Dictionary<int, PixelLetters>? GetLetters() {
+            if (face.PostscriptName == SansSerif[0])
+                return _sansSerifLetters ??= PixelLetters.Load(PixelLetters.SansSerif);
+
+            // BYOND's fixed-width text is in Courier, which the engine can't load
+            return face.PostscriptName == Monospace[0] ? _courierLetters ??= PixelLetters.Load(PixelLetters.Courier) : null;
+        }
     }
 
     private int GetPixels(float uiScale) => (int)Math.Clamp(MathF.Round(Pixels * uiScale), 1, MaxPixels);
@@ -115,6 +159,27 @@ public sealed class WindowsFont : Font {
     }
 
     private PixelLetters? GetPixelLetters(float uiScale) => _pixelLetters?.GetValueOrDefault(GetPixels(uiScale));
+
+    /// <summary>
+    /// The letters of Segoe UI as Windows smooths them, for dark text. They only come in the size of menus.
+    /// </summary>
+    private PixelLetters? GetSmoothLetters(float uiScale) {
+        if (!_isSegoe || _bold || _italic)
+            return null;
+
+        _smoothLetters ??= PixelLetters.Load(PixelLetters.SegoeUI);
+        return _smoothLetters.GetValueOrDefault(GetPixels(uiScale));
+    }
+
+    private static bool IsDark(Color color) => color is { A: 1, R: < 0.5f, G: < 0.5f, B: < 0.5f };
+
+    /// <returns>Null while the prototypes aren't loaded yet</returns>
+    private static ShaderInstance? GetMultiplyShader() {
+        if (_multiply is { Disposed: false })
+            return _multiply;
+
+        return _multiply = IoCManager.Resolve<IPrototypeManager>().TryIndex<ShaderPrototype>("smooth_letters", out var shader) ? shader.Instance() : null;
+    }
 
     public override int GetAscent(float scale) => GetPixelLetters(scale)?.Ascent ?? _font.GetAscent(GetScale(scale));
     public override int GetDescent(float scale) => GetPixelLetters(scale)?.Descent ?? _font.GetDescent(GetScale(scale));
@@ -133,6 +198,9 @@ public sealed class WindowsFont : Font {
     }
 
     public override CharMetrics? GetCharMetrics(Rune rune, float scale, bool fallback = true) {
+        if (rune.Value == PixelLetters.Kern)
+            return new CharMetrics(0, 0, GetKern(scale), 0, 0);
+
         if (GetPixelLetters(scale) is { } letters && letters.TryGetAdvance(rune, out var advance)) {
             advance += GetBoldOffset(scale);
             return new CharMetrics(0, letters.Ascent, advance, advance, letters.Ascent + letters.Descent);
@@ -146,6 +214,9 @@ public sealed class WindowsFont : Font {
     }
 
     public override float DrawChar(DrawingHandleBase handle, Rune rune, Vector2 baseline, float scale, Color color, bool fallback = true) {
+        if (rune.Value == PixelLetters.Kern)
+            return GetKern(scale);
+
         var fontScale = GetScale(scale);
         var offset = GetBoldOffset(scale);
 
@@ -158,6 +229,12 @@ public sealed class WindowsFont : Font {
             }
 
             return width + offset;
+        }
+
+        if (handle is DrawingHandleScreen smoothScreen && IsDark(color) && GetSmoothLetters(scale) is { } smoothLetters
+            && smoothLetters.TryGetAdvance(rune, out _) && GetMultiplyShader() is { } multiply) {
+            smoothLetters.DrawSmooth(smoothScreen, rune, baseline, color, multiply);
+            return GetCharMetrics(rune, scale, fallback)?.Advance ?? 0;
         }
 
         var transform = BeginDraw(handle, baseline);
@@ -186,6 +263,8 @@ public sealed class WindowsFont : Font {
             _ => 0
         };
     }
+
+    private int GetKern(float scale) => -(int)MathF.Round(GetPixels(scale) / 12f);
 
     public override float DrawCharOutline(DrawingHandleBase handle, Rune rune, Vector2 baseline, float scale, TextOutline outline, bool fallback = true) {
         var transform = BeginDraw(handle, baseline);
