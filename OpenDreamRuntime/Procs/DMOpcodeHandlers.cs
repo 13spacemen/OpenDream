@@ -317,15 +317,7 @@ namespace OpenDreamRuntime.Procs {
             }
 
             var newObject = state.Proc.ObjectTree.CreateObject(objectType);
-            if (overrides is not null) {
-                foreach (var varOverride in overrides) {
-                    using var overrideValue = state.Proc.ObjectTree.GetDreamValueFromJsonElement(varOverride.Value);
-
-                    newObject.SetVariable(varOverride.Key, overrideValue);
-                }
-            }
-
-            var s = newObject.InitProc(state.Thread, state.Usr, newArguments);
+            var s = newObject.InitProc(state.Thread, state.Usr, newArguments, overrides);
 
             state.Thread.PushProcState(s);
             newObject.DecRef();

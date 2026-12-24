@@ -18,7 +18,7 @@ internal sealed class InitDreamObjectState(DreamManager dreamManager, DreamObjec
         Return,
     }
 
-    public void Initialize(DreamThread thread, DreamObject dreamObject, DreamObject? usr, [HandlesResourceDisposal] DreamProcArguments arguments) {
+    public void Initialize(DreamThread thread, DreamObject dreamObject, DreamObject? usr, [HandlesResourceDisposal] DreamProcArguments arguments, Dictionary<string, object?>? varOverrides) {
         base.Initialize(thread, true);
 
         _dreamObject = dreamObject;
@@ -27,6 +27,7 @@ internal sealed class InitDreamObjectState(DreamManager dreamManager, DreamObjec
         _usr?.IncRef();
         arguments.Values.CopyTo(_arguments);
         _argumentCount = arguments.Count;
+        _varOverrides = varOverrides;
         _stage = Stage.Init;
     }
 
@@ -34,6 +35,7 @@ internal sealed class InitDreamObjectState(DreamManager dreamManager, DreamObjec
     private DreamObject? _usr;
     private readonly DreamValue[] _arguments = new DreamValue[256];
     private int _argumentCount;
+    private Dictionary<string, object?>? _varOverrides;
     private Stage _stage = Stage.Init;
 
     public override DreamProc? Proc => null;
@@ -72,8 +74,28 @@ internal sealed class InitDreamObjectState(DreamManager dreamManager, DreamObjec
         _usr?.DecRef();
         _usr = null;
         _argumentCount = 0;
+        _varOverrides = null;
 
         Pool.Push(this);
+    }
+
+    /// <summary>
+    /// Sets the variables that a map or a modified type edits. As in BYOND, this comes after the init proc,
+    /// which would set them to the type's own values, and before New(), which sees the edited values.
+    /// </summary>
+    private void ApplyVarOverrides() {
+        if (_dreamObject.ObjectDefinition.InitProcVarOverrides is { } mapOverrides) {
+            foreach (var (varName, value) in mapOverrides)
+                _dreamObject.SetVariable(varName, value);
+        }
+
+        if (_varOverrides is not null) {
+            foreach (var (varName, jsonValue) in _varOverrides) {
+                using var value = objectTree.GetDreamValueFromJsonElement(jsonValue);
+
+                _dreamObject.SetVariable(varName, value);
+            }
+        }
     }
 
     public override ProcStatus Resume() {
@@ -96,6 +118,7 @@ internal sealed class InitDreamObjectState(DreamManager dreamManager, DreamObjec
 
             case Stage.OnObjectCreated: {
                 _stage = Stage.Return;
+                ApplyVarOverrides();
 
                 using var initArgs = new DreamProcArguments(_arguments.AsSpan(0, _argumentCount));
                 _dreamObject.Initialize(initArgs);
