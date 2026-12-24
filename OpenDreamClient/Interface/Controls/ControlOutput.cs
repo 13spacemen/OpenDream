@@ -27,6 +27,7 @@ public sealed partial class ControlOutput(ControlDescriptor controlDescriptor, C
 
     protected override Control CreateUIElement() {
         _textBox = new OutputControl();
+        _textBox.Pressed += () => InterfaceManager.ActiveOutput = this;
 
         return _textBox;
     }
@@ -99,6 +100,14 @@ public sealed partial class ControlOutput(ControlDescriptor controlDescriptor, C
         _textBox.Clear();
         _openLine = null;
     }
+
+    /// <inheritdoc cref="OutputControl.Copy"/>
+    public void Copy() => _textBox.Copy();
+
+    /// <summary>
+    /// Selects all of its text
+    /// </summary>
+    public void SelectAll() => _textBox.SelectAll();
 
     /// <inheritdoc cref="OutputControl.IsScrolledToEnd"/>
     public bool IsScrolledToEnd => _textBox.IsScrolledToEnd;

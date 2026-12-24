@@ -464,10 +464,7 @@ public static class HtmlParser {
                     parameter = new(attributeTextValue.Trim().ToLowerInvariant());
                     break;
                 case "color":
-                    if (!Color.TryFromName(attributeTextValue, out var color))
-                        color = Color.TryFromHex(attributeTextValue, out var parsedColor) ? parsedColor : Color.Black;
-
-                    parameter = new(color);
+                    parameter = new(TryParseColor(attributeTextValue, out var color) ? color : Color.Black);
                     break;
                 case "align":
                     parameter = new(attributeTextValue.ToLowerInvariant());
@@ -533,7 +530,13 @@ public static class HtmlParser {
 
     private static readonly string[] FontProperties = ["font-family", "font-size", "font-weight", "font-style", "line-height"];
 
-    private static bool TryParseColor(string text, out Color color) {
+    /// <summary>
+    /// Reads a color of HTML or CSS. BYOND has its own for some names, such as a brighter green.
+    /// </summary>
+    internal static bool TryParseColor(string text, out Color color) {
+        if (text != ColorHelpers.Transparent && ColorHelpers.Colors.TryGetValue(text.ToLowerInvariant(), out color))
+            return true;
+
         return Color.TryFromName(text, out color) || Color.TryFromHex(text, out color);
     }
 

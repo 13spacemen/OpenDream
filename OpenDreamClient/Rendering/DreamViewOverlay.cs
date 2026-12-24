@@ -277,7 +277,7 @@ internal sealed partial class DreamViewOverlay : Overlay {
         RefreshRenderTargets(viewportSize, targetSize);
 
         // Line-of-sight shadows per pixel, which isn't BYOND behaviour (opendream.pixel_shadows)
-        var pixelShadows = _pixelShadowsEnabled && (sight & SightFlags.Blind) == 0;
+        var pixelShadows = _pixelShadowsEnabled && !IsTextMode && (sight & SightFlags.Blind) == 0;
         _shadowMaskActive = pixelShadows && !View3DActive;
         _sight3DActive = pixelShadows && View3DActive;
         _sight3DSeesTurfs = (sight & SightFlags.SeeTurfs) != 0;
@@ -297,13 +297,17 @@ internal sealed partial class DreamViewOverlay : Overlay {
         CollectVisibleSprites(tiles, gridUid, grid, eye, eyeTile, mob, seeVis, sight, worldAABB, lookupAABB);
         ClearPlanes();
         ProcessSprites(worldHandle, targetSize, worldAABB);
-        CollectScreenTexts(args.Viewport, viewportSize, worldAABB);
+        if (!IsTextMode)
+            CollectScreenTexts(args.Viewport, viewportSize, worldAABB);
 
         //Final draw
         if (_shadowMaskActive) // What's shown in shadow
             DrawPlanes(worldHandle, worldAABB, _shadowHiddenRenderTarget!, skipShadowMasked: true);
 
+        // In text mode too, as clicks go by what's drawn
         DrawPlanes(worldHandle, worldAABB, _baseRenderTarget!);
+        if (IsTextMode)
+            DrawMapLetters(worldHandle, _baseRenderTarget!);
         if (MouseMapRenderEnabled)
             DrawMouseMap(worldHandle, viewportSize, worldAABB);
 
@@ -957,6 +961,8 @@ internal sealed partial class DreamViewOverlay : Overlay {
     /// </summary>
     private void CollectVisibleSprites(ViewAlgorithm.Tile?[,] tiles, EntityUid gridUid, MapGridComponent grid, EntityUid eye, TileRef eyeTile, EntityUid? mob, sbyte seeVis, SightFlags sight, Box2 worldAABB, Box2 lookupAABB) {
         _spriteContainer.Clear();
+        _mapLetters.Clear();
+        _screenLetters.Clear();
         if (View3DActive)
             FindView3DLightingPlane(eye);
 
@@ -986,6 +992,7 @@ internal sealed partial class DreamViewOverlay : Overlay {
             var firstSprite = _spriteContainer.Count;
             var turfIcon = _appearanceSystem.GetTurfIcon((uint)tileRef.Tile.TypeId, tilePos.X, tilePos.Y, (int) worldPos.MapId);
             ProcessIconComponents(turfIcon, worldPos.Position - Vector2.One, EntityUid.Invalid, false, false, ref tValue, _spriteContainer, seeVis, turfCoords: turfCoords, flick: flick);
+            CollectLetters(_mapLetters, firstSprite, GetViewTile(worldPos.Position - Vector2.One, worldAABB));
             if (!seeTurfs)
                 MarkShadowMasked(firstSprite);
 
@@ -1021,6 +1028,7 @@ internal sealed partial class DreamViewOverlay : Overlay {
                 tValue = 0;
                 var firstSprite = _spriteContainer.Count;
                 ProcessIconComponents(sprite.Icon, worldPos - new Vector2(0.5f), entity, false, false, ref tValue, _spriteContainer, seeVis, flick: flick);
+                CollectLetters(_mapLetters, firstSprite, GetViewTile(worldPos - new Vector2(0.5f), worldAABB));
                 if (!seenEverywhere)
                     MarkShadowMasked(firstSprite);
 
@@ -1050,7 +1058,9 @@ internal sealed partial class DreamViewOverlay : Overlay {
                 for (int x = 0; x < repeat.X; x++) {
                     for (int y = 0; y < repeat.Y; y++) {
                         tValue = 0;
+                        var firstSprite = _spriteContainer.Count;
                         ProcessIconComponents(sprite.Icon, position + iconSize * new Vector2(x, y), uid, true, false, ref tValue, _spriteContainer, seeVis, flick: flick);
+                        CollectLetters(_screenLetters, firstSprite, sprite.ScreenLocation.GetViewTile(_interfaceManager.View) + new Vector2i(x, y));
                     }
                 }
             }

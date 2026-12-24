@@ -25,6 +25,7 @@ using Robust.Client.UserInterface.Controls;
 using Robust.Shared.Configuration;
 using Robust.Shared.Input.Binding;
 using Robust.Shared.ContentPack;
+using Robust.Shared.Input;
 using Robust.Shared.Network;
 using Robust.Shared.Random;
 using Robust.Shared.Serialization.Manager;
@@ -71,6 +72,7 @@ internal sealed partial class DreamInterfaceManager : IDreamInterfaceManager {
     public ControlOutput? DefaultOutput { get; private set; }
     public ControlInfo? DefaultInfo { get; private set; }
     public ControlMap? DefaultMap { get; private set; }
+    public ControlOutput? ActiveOutput { get; set; }
     public ControlInput? DefaultInput { get; private set; }
 
     public Dictionary<string, ControlWindow> Windows { get; } = new();
@@ -280,6 +282,10 @@ internal sealed partial class DreamInterfaceManager : IDreamInterfaceManager {
             InputCmdHandler.FromDelegate(_ => TurnView3D(1), handle: false));
         _inputManager.SetInputCommand(OpenDreamKeyFunctions.View3DTurnCounterClockwise,
             InputCmdHandler.FromDelegate(_ => TurnView3D(-1), handle: false));
+        _inputManager.SetInputCommand(EngineKeyFunctions.TextCopy,
+            InputCmdHandler.FromDelegate(_ => ActiveOutput?.Copy(), handle: false));
+        _inputManager.SetInputCommand(EngineKeyFunctions.TextSelectAll,
+            InputCmdHandler.FromDelegate(_ => ActiveOutput?.SelectAll(), handle: false));
 
         Cursors = new(_clyde);
 
@@ -1388,6 +1394,7 @@ internal sealed partial class DreamInterfaceManager : IDreamInterfaceManager {
         DefaultOutput = null;
         DefaultInfo = null;
         DefaultMap = null;
+        ActiveOutput = null;
         DefaultInput = null;
     }
 
@@ -1549,6 +1556,10 @@ public interface IDreamInterfaceManager {
     public ControlOutput? DefaultOutput { get; }
     public ControlInfo? DefaultInfo { get; }
     public ControlMap? DefaultMap { get; }
+
+    /// <summary>The output control that the player last clicked. The keys to select all and copy work on it while nothing is typed in.</summary>
+    public ControlOutput? ActiveOutput { get; set; }
+
     public ViewRange View { get; }
     public bool ShowPopupMenus { get; }
     public int IconSize { get; }

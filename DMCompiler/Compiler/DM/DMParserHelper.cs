@@ -280,11 +280,12 @@ public partial class DMParser {
                                 case "blue":
                                 case "green":
                                 case "black":
+                                case "white":
                                 case "yellow":
-                                case "navy":
-                                case "teal":
                                 case "cyan":
-                                    stringBuilder.Append($"<font color={escapeSequence}>");
+                                case "magenta":
+                                    // \green is pure green, which HTML calls lime. The HTML color "green" is darker.
+                                    stringBuilder.Append($"<font color={(escapeSequence == "green" ? "lime" : escapeSequence)}>");
                                     consumeSpaceCharacter = true;
                                     break;
                                 //Plurals, ordinals, etc

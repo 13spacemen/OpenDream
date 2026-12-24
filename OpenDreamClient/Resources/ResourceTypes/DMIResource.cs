@@ -32,7 +32,7 @@ public sealed class DMIResource : DreamResource {
     /// <summary>
     /// What <see cref="GetSmallTexture"/> made so far
     /// </summary>
-    private readonly Dictionary<(Vector2i Frame, int Size, Robust.Shared.Maths.Color Background), Texture> _smallTextures = new();
+    private readonly Dictionary<(Vector2i Frame, int Size, Robust.Shared.Maths.Color Background, bool IsInverted), Texture> _smallTextures = new();
 
     private Rgba32[]? _pixels;
 
@@ -233,16 +233,26 @@ public sealed class DMIResource : DreamResource {
     /// it covers. Made the first time it's asked for.
     /// </summary>
     /// <param name="background">What it's drawn on. The engine would make its edges lighter than BYOND does.</param>
-    public Texture? GetSmallTexture(string? stateName, int size, Robust.Shared.Maths.Color background) {
+    /// <param name="isInverted">Whether to invert its colors, and those of the background behind it</param>
+    public Texture? GetSmallTexture(string? stateName, int size, Robust.Shared.Maths.Color background, bool isInverted = false) {
         if (GetFrame(stateName, AtomDirection.South) is not { } frame)
             return null;
-        if (_smallTextures.TryGetValue((frame, size, background), out var texture))
+        if (_smallTextures.TryGetValue((frame, size, background, isInverted), out var texture))
             return texture;
 
         using var image = new Image<Rgba32>(size, size);
-        Shrink(GetPixels(frame), IconSize, image.GetPixelSpan(), size, new Rgba32(background.RByte, background.GByte, background.BByte));
+        var behind = new Rgba32(background.RByte, background.GByte, background.BByte);
+        var pixels = image.GetPixelSpan();
+        Shrink(GetPixels(frame), IconSize, pixels, size, behind);
+        if (isInverted) {
+            foreach (ref var pixel in pixels) {
+                var color = pixel.A == 0 ? behind : pixel;
+                pixel = new Rgba32((byte)~color.R, (byte)~color.G, (byte)~color.B);
+            }
+        }
+
         texture = IoCManager.Resolve<IClyde>().LoadTextureFromImage(image, name: $"DMI Resource #{Id} at {size}x{size}");
-        _smallTextures.Add((frame, size, background), texture);
+        _smallTextures.Add((frame, size, background, isInverted), texture);
         return texture;
     }
 

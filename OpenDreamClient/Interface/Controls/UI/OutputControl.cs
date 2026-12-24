@@ -11,7 +11,7 @@ namespace OpenDreamClient.Interface.Controls.UI;
 /// Similar functionality to RobustToolbox's OutputPanel
 /// Works with inline controls in the rich texts
 /// </summary>
-public sealed class OutputControl : Control {
+public sealed partial class OutputControl : Control {
     public StyleBox? StyleBoxOverride {
         get => _panelContainer.PanelOverride;
         set => _panelContainer.PanelOverride = value;
@@ -20,6 +20,7 @@ public sealed class OutputControl : Control {
     private readonly PanelContainer _panelContainer;
     private readonly ScrollContainer _scrollContainer;
     private readonly BoxContainer _messageContainer;
+    private readonly VScrollBar[] _scrollBars;
 
     // Frames left to keep scrolling to the end, since the scroll range only grows once new lines are laid out
     private int _scrollToEndFrames;
@@ -33,6 +34,9 @@ public sealed class OutputControl : Control {
     private bool _endsWithBlock;
 
     public OutputControl() {
+        IoCManager.InjectDependencies(this);
+        MouseFilter = MouseFilterMode.Pass;
+
         _panelContainer = new PanelContainer {
             HorizontalExpand = true,
             VerticalExpand = true,
@@ -41,6 +45,7 @@ public sealed class OutputControl : Control {
                     HorizontalExpand = true,
                     VerticalExpand = true,
                     HScrollEnabled = false,
+                    DefaultCursorShape = CursorShape.IBeam,
                     Children = {
                         (_messageContainer = new BoxContainer {
                             Orientation = BoxContainer.LayoutOrientation.Vertical,
@@ -51,7 +56,8 @@ public sealed class OutputControl : Control {
             }
         };
 
-        foreach (var bar in _scrollContainer.Children.OfType<VScrollBar>())
+        _scrollBars = _scrollContainer.Children.OfType<VScrollBar>().ToArray();
+        foreach (var bar in _scrollBars)
             bar.AddStyleClass(DreamStylesheet.StyleClassOutput);
 
         AddChild(_panelContainer);
@@ -84,8 +90,13 @@ public sealed class OutputControl : Control {
     public void RemoveLast(int count) {
         var stayAtEnd = IsScrolledToEnd;
 
-        for (; count > 0 && _messageContainer.ChildCount > 0; count--)
-            _messageContainer.RemoveChild(_messageContainer.ChildCount - 1);
+        for (; count > 0 && _messageContainer.ChildCount > 0; count--) {
+            var label = _messageContainer.GetChild(_messageContainer.ChildCount - 1);
+            if (_selection?.End.Label == label || _dragStart?.End.Label == label)
+                ClearSelection();
+
+            _messageContainer.RemoveChild(label);
+        }
 
         _endsWithBlock = false;
         if (_messageContainer.ChildCount > 0 && _messageContainer.GetChild(_messageContainer.ChildCount - 1) is OutputLabel { Next: not null } last) {
@@ -98,6 +109,7 @@ public sealed class OutputControl : Control {
     }
 
     public void Clear() {
+        ClearSelection();
         _messageContainer.RemoveAllChildren();
         _endsWithBlock = false;
     }
@@ -126,6 +138,8 @@ public sealed class OutputControl : Control {
 
         if (_scrollToEndFrames == 0 && IsScrolledToEnd)
             ScrollToEnd();
+
+        ScrollWhileDragging(args.DeltaSeconds);
 
         if (_scrollToEndFrames > 0) {
             _scrollToEndFrames--;

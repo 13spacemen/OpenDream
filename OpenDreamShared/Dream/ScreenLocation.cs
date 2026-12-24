@@ -103,7 +103,7 @@ public sealed class ScreenLocation {
     /// <summary>
     /// The tile of the view this is on, 0-based from the bottom-left
     /// </summary>
-    private Vector2i GetViewTile(ViewRange view) {
+    public Vector2i GetViewTile(ViewRange view) {
         // LEFT, RIGHT, TOP and BOTTOM aren't for ranges in BYOND. They're taken for the map's edges.
         var x = HorizontalAnchor switch {
             HorizontalAnchor.Center => view.CenterX,

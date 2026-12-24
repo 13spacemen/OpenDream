@@ -28,6 +28,9 @@ public sealed partial class ControlMap(ControlDescriptor controlDescriptor, Cont
     public MapTextDefaults MapTextDefaults =>
         new(Style, MapDescriptor.FontFamily.Value, MapDescriptor.FontSize.Value, MapDescriptor.FontStyle.Value);
 
+    /// <summary>Whether it shows a letter for each tile, instead of icons. TODO: Secondary maps always show icons.</summary>
+    public bool IsTextMode => MapDescriptor.TextMode.Value && SecondaryView == null;
+
     private ClientObjectReference? _atomUnderMouse;
 
     /// <summary>
@@ -61,6 +64,7 @@ public sealed partial class ControlMap(ControlDescriptor controlDescriptor, Cont
             "normal" or _ => ScalingViewportStretchMode.Sharp
         };
 
+        Viewport.IsTextMode = IsTextMode;
         UpdateViewRange(InterfaceManager.View);
     }
 
@@ -94,7 +98,9 @@ public sealed partial class ControlMap(ControlDescriptor controlDescriptor, Cont
         Viewport.ViewportSize = new Vector2i(viewWidth, viewHeight) * InterfaceManager.IconSize;
         if (MapDescriptor.IconSize.Value != 0) {
             // BYOND supports a negative number here (flips the view), but we're gonna enforce a positive number instead
-            var iconSize = Math.Max(MapDescriptor.IconSize.Value, 1);
+            float iconSize = Math.Max(MapDescriptor.IconSize.Value, 1);
+            if (IsTextMode) // A letter is half the size of an icon
+                iconSize /= 2;
 
             Viewport.SetWidth = iconSize * viewWidth;
             Viewport.SetHeight = iconSize * viewHeight;

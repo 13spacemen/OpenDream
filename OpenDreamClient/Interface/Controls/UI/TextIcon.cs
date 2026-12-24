@@ -21,6 +21,9 @@ internal sealed partial class TextIcon : Control {
     private DMIResource? _icon;
     private string? _iconState;
 
+    /// <summary>Whether it's part of the text the player selected, which inverts its colors</summary>
+    public bool IsSelected { get; set; }
+
     /// <param name="background">The color of what it's drawn on</param>
     public TextIcon(uint appearanceId, Color background) {
         IoCManager.InjectDependencies(this);
@@ -42,7 +45,7 @@ internal sealed partial class TextIcon : Control {
     }
 
     protected override void Draw(DrawingHandleScreen handle) {
-        if (_icon?.GetSmallTexture(_iconState, IconSize, _background) is { } texture)
+        if (_icon?.GetSmallTexture(_iconState, IconSize, _background, IsSelected) is { } texture)
             handle.DrawTextureRect(texture, PixelSizeBox);
     }
 }

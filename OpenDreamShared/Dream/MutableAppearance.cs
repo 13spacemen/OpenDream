@@ -59,6 +59,10 @@ public sealed class MutableAppearance : IEquatable<MutableAppearance>, IDisposab
     [ViewVariables] public Vector2i MaptextSize = new(32,32);
     [ViewVariables] public Vector2i MaptextOffset = new(0,0);
     [ViewVariables] public string? Maptext;
+
+    /// <summary>The atom's text var: HTML with the letter that stands for it in the map's text mode. Several take turns.</summary>
+    [ViewVariables] public string? Text;
+
     [ViewVariables] public int MouseDragPointer;
     [ViewVariables] public bool MouseDropZone;
     [ViewVariables] public int MouseOverPointer;
@@ -147,6 +151,7 @@ public sealed class MutableAppearance : IEquatable<MutableAppearance>, IDisposab
         MouseOpacity = appearance.MouseOpacity;
         Override = appearance.Override;
         Maptext = appearance.Maptext;
+        Text = appearance.Text;
         MaptextSize = appearance.MaptextSize;
         MaptextOffset = appearance.MaptextOffset;
         EnabledMouseEvents = appearance.EnabledMouseEvents;
@@ -212,6 +217,7 @@ public sealed class MutableAppearance : IEquatable<MutableAppearance>, IDisposab
         if (appearance.Verbs.Count != Verbs.Count) return false;
         if (appearance.Override != Override) return false;
         if (appearance.Maptext != Maptext) return false;
+        if (appearance.Text != Text) return false;
         if (appearance.MaptextSize != MaptextSize) return false;
         if (appearance.MaptextOffset != MaptextOffset) return false;
         if (MouseDragPointer != appearance.MouseDragPointer) return false;
@@ -311,6 +317,7 @@ public sealed class MutableAppearance : IEquatable<MutableAppearance>, IDisposab
         hashCode.Add(AppearanceFlags);
         hashCode.Add(VisFlags);
         hashCode.Add(Maptext);
+        hashCode.Add(Text);
         hashCode.Add(MaptextOffset);
         hashCode.Add(MaptextSize);
         hashCode.Add(MouseDragPointer);
@@ -511,5 +518,6 @@ public enum IconAppearanceProperty : byte {
         End,
 
         // After End, so the properties before it keep their values in recorded replays
-        VisTurfs
+        VisTurfs,
+        Text
     }

@@ -110,7 +110,7 @@ public static class HtmlBlocks {
 
             // "background" can have more than a color in it
             foreach (var part in value.Split(' ', StringSplitOptions.RemoveEmptyEntries)) {
-                if (Color.TryFromName(part, out background) || Color.TryFromHex(part, out background))
+                if (HtmlParser.TryParseColor(part, out background))
                     return true;
             }
         }

@@ -175,6 +175,7 @@ public sealed partial class AtomManager {
             case "verbs":
             case "overlays":
             case "underlays":
+            case "text":
             case "maptext":
             case "maptext_width":
             case "maptext_height":
@@ -331,6 +332,9 @@ public sealed partial class AtomManager {
                 }
 
                 break;
+            case "text":
+                value.TryGetValueAsString(out appearance.Text);
+                break;
             case "maptext":
                 if(value == DreamValue.Null)
                     appearance.Maptext = null;
@@ -467,6 +471,8 @@ public sealed partial class AtomManager {
                     transform[1], transform[3], transform[5]);
 
                 return new(matrix);
+            case "text":
+                return appearance.Text != null ? new DreamValue(appearance.Text) : DreamValue.Null;
             case "maptext":
                 return (appearance.Maptext != null)
                     ? new DreamValue(appearance.Maptext)
@@ -703,6 +709,7 @@ public sealed partial class AtomManager {
         def.TryGetVariable("blend_mode", out var blendModeVar);
         def.TryGetVariable("appearance_flags", out var appearanceFlagsVar);
         def.TryGetVariable("vis_flags", out var visFlagsVar);
+        def.TryGetVariable("text", out var textVar);
         def.TryGetVariable("maptext", out var maptextVar);
         def.TryGetVariable("maptext_width", out var maptextWidthVar);
         def.TryGetVariable("maptext_height", out var maptextHeightVar);
@@ -735,6 +742,7 @@ public sealed partial class AtomManager {
         SetAppearanceVar(appearance, "blend_mode", blendModeVar);
         SetAppearanceVar(appearance, "appearance_flags", appearanceFlagsVar);
         SetAppearanceVar(appearance, "vis_flags", visFlagsVar);
+        SetAppearanceVar(appearance, "text", textVar);
         SetAppearanceVar(appearance, "maptext", maptextVar);
         SetAppearanceVar(appearance, "maptext_width", maptextWidthVar);
         SetAppearanceVar(appearance, "maptext_height", maptextHeightVar);
@@ -778,6 +786,7 @@ public sealed partial class AtomManager {
         renderTargetVar.Dispose();
         blendModeVar.Dispose();
         appearanceFlagsVar.Dispose();
+        textVar.Dispose();
         maptextVar.Dispose();
         maptextWidthVar.Dispose();
         maptextHeightVar.Dispose();

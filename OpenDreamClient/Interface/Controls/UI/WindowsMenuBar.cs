@@ -9,7 +9,8 @@ namespace OpenDreamClient.Interface.Controls.UI;
 
 /// <summary>An entry of a menu. One without text is a line between two others.</summary>
 /// <param name="Text">What it says, with its shortcut after a tab character if it has one</param>
-public sealed record MenuItem(string Text, bool IsChecked = false, Action? Pressed = null, IReadOnlyList<MenuItem>? Children = null);
+/// <param name="IsEnabled">Whether it can be chosen. It's grey if not.</param>
+public sealed record MenuItem(string Text, bool IsChecked = false, Action? Pressed = null, IReadOnlyList<MenuItem>? Children = null, bool IsEnabled = true);
 
 /// <summary>
 /// A window's menu bar, that looks as Windows draws it for BYOND. The engine's own has buttons for its entries.
@@ -17,7 +18,7 @@ public sealed record MenuItem(string Text, bool IsChecked = false, Action? Press
 public sealed class WindowsMenuBar : PanelContainer {
     public const float BarHeight = 20;
 
-    private static readonly Color InactiveTextColor = Color.FromHex("#6D6D6D");
+    internal static readonly Color InactiveTextColor = Color.FromHex("#6D6D6D");
 
     private readonly BoxContainer _titles = new() { Orientation = BoxContainer.LayoutOrientation.Horizontal };
     private MenuPopup? _open;
@@ -181,7 +182,7 @@ internal sealed class MenuPopup : Popup {
     }
 
     private void Press(MenuItem item) {
-        if (item.Children is { Count: > 0 })
+        if (item.Children is { Count: > 0 } || !item.IsEnabled)
             return;
 
         var root = this;
@@ -223,6 +224,7 @@ internal sealed class MenuPopup : Popup {
                 Text = WindowsFont.KernMenuText(parts[0]),
                 HorizontalExpand = true,
                 Margin = new Thickness(34, 0, 34, 0),
+                FontColorOverride = item.IsEnabled ? null : WindowsMenuBar.InactiveTextColor,
                 StyleClasses = { DreamStylesheet.StyleClassMenuText }
             });
             if (parts.Length > 1) {

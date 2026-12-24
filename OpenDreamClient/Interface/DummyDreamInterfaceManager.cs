@@ -18,6 +18,7 @@ public sealed partial class DummyDreamInterfaceManager : IDreamInterfaceManager 
     public ControlOutput? DefaultOutput => null;
     public ControlInfo? DefaultInfo => null;
     public ControlMap? DefaultMap => null;
+    public ControlOutput? ActiveOutput { get; set; }
     public ViewRange View => new(5);
     public bool ShowPopupMenus => true;
     public int IconSize => 32;

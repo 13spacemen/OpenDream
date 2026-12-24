@@ -375,7 +375,7 @@ public sealed class OutputTextTests : ContentUnitTest {
     [Test]
     public void LinkColors() {
         Assert.That(UnderlineColors("<font color=red><a href='?x=5'>in red</a></font>"), Is.EqualTo(new[] { Color.Blue }));
-        Assert.That(UnderlineColors("<a href='?x=6'><font color=green>green</font>rest</a>"), Is.EqualTo(new[] { Color.Green, Color.Blue }));
+        Assert.That(UnderlineColors("<a href='?x=6'><font color=green>green</font>rest</a>"), Is.EqualTo(new[] { ColorHelpers.Colors["green"], Color.Blue }));
         Assert.That(UnderlineColors("<a href='?x=1'>link</a><a name='q'>no href</a>"), Is.EqualTo(new[] { Color.Blue }));
 
         Assert.That(UnderlineColors("<a href='?x=1'>link</a>", "window1.msay_output.link-color=#123456"), Is.EqualTo(new[] { Color.FromHex("#123456") }));
@@ -589,6 +589,136 @@ public sealed class OutputTextTests : ContentUnitTest {
             for (int i = 0; i < 4; i++)
                 CallManager("FrameUpdate", new FrameEventArgs(0.1f));
         }
+    }
+
+    // As in BYOND 516.1689, which has its own green and gold
+    [TestCase("green", "#00C000")]
+    [TestCase("Green", "#00C000")]
+    [TestCase("lime", "#00FF00")]
+    [TestCase("gold", "#808000")]
+    [TestCase("#123456", "#123456")]
+    [TestCase("#0f0", "#00FF00")]
+    public void ColorNames(string name, string expected) {
+        var color = Color.FromHex(expected);
+
+        Assert.That(Runs(Output($"<font color={name}>a</font>")).Single().Color, Is.EqualTo(color));
+        Assert.That(Runs(Output($"<span style='color: {name}'>a</span>")).Single().Color, Is.EqualTo(color));
+        Assert.That(HtmlBlocks.Split($"<div style='background-color: {name}'>a</div>").Single().Background, Is.EqualTo(color));
+    }
+
+    [Test, Description("Dragging selects letters, a double-click a word and a triple-click a message")]
+    public void SelectsText() {
+        var output = ShowLines("one two  three", "", $"{Icon(5)}<b>four</b>\nfive", "six");
+        var labels = Descendants(output).OfType<OutputLabel>().ToArray();
+
+        Press(At(0, 4));
+        Assert.That(output.HasSelection, Is.False);
+        Move(At(0, 7));
+        Assert.That(output.GetSelectedText(), Is.EqualTo("two"));
+        Move(At(0, 0)); // Back over where it started
+        Assert.That(output.GetSelectedText(), Is.EqualTo("one "));
+        Move(At(3, 2)); // Without the icon, and with the empty line
+        Assert.That(output.GetSelectedText(), Is.EqualTo("two  three\r\n\r\nfour\r\nfive\r\nsi"));
+        Move(new Vector2(500, 390)); // Below it all
+        Assert.That(output.GetSelectedText(), Does.EndWith("\r\nsix"));
+        Release(new Vector2(500, 390));
+        Move(At(0, 0));
+        Assert.That(output.GetSelectedText(), Does.StartWith("two").And.EndWith("six"));
+
+        // The spaces after a word are part of it, and a drag goes on by words
+        Press(At(0, 5));
+        Release(At(0, 5));
+        Press(At(0, 5));
+        Assert.That(output.GetSelectedText(), Is.EqualTo("two  "));
+        Move(At(0, 1));
+        Assert.That(output.GetSelectedText(), Is.EqualTo("one two  "));
+        Release(At(0, 1));
+
+        // A third press soon after selects it all
+        for (var i = 0; i < 3; i++) {
+            Press(At(2, 3));
+            Release(At(2, 3));
+        }
+
+        Assert.That(output.GetSelectedText(), Is.EqualTo("four\r\nfive"));
+
+        output.SelectAll();
+        Assert.That(output.GetSelectedText(), Is.EqualTo("one two  three\r\n\r\nfour\r\nfive\r\nsix"));
+
+        // What's added later isn't selected, and removing what is ends it
+        output.AddMessage(FormattedMessage.FromUnformatted("seven"));
+        Assert.That(output.GetSelectedText(), Does.EndWith("six"));
+        output.RemoveLast(1);
+        Assert.That(output.HasSelection, Is.True);
+        output.RemoveLast(1);
+        Assert.That(output.HasSelection, Is.False);
+        Assert.That(output.GetSelectedText(), Is.Empty);
+        output.SelectAll();
+        output.Clear();
+        Assert.That(output.HasSelection, Is.False);
+        output.SelectAll();
+        Assert.That(output.HasSelection, Is.False);
+
+        // In the window, just right of the left edge of a letter
+        Vector2 At(int message, int letter) {
+            var label = labels[message];
+            for (var x = 0f; x < 300; x++) {
+                if (label.GetPositionAt(new Vector2(x, 3)) == letter)
+                    return label.GlobalPixelPosition + new Vector2(x, 3);
+            }
+
+            throw new ArgumentException($"There's no letter {letter}");
+        }
+    }
+
+    [Test, Description("The shape of the selection: behind the letters, and a space wider where the end of the line is selected")]
+    public void DrawsSelection() {
+        var output = ShowLines("one", "two\nthree", "");
+        var labels = Descendants(output).OfType<OutputLabel>().ToArray();
+        var space = Width("a b") - Width("ab");
+
+        Assert.That(labels.SelectMany(Draw), Is.Empty);
+        output.SelectAll();
+
+        var boxes = labels.Select(label => Draw(label).Select(drawn => drawn.Box).ToArray()).ToArray();
+        Assert.That(Draw(labels[0]).Single().Color.ToHexNoAlpha(), Is.EqualTo("#9BCAEF"));
+        Assert.That(boxes.Select(drawn => drawn.Length), Is.EqualTo(new[] { 1, 2, 1 }));
+        Assert.That(boxes[0][0].Width, Is.EqualTo(Width("one") + space).Within(0.1f));
+        Assert.That(boxes[1][0].Width, Is.EqualTo(Width("two") + space).Within(0.1f));
+        Assert.That(boxes[1][1].Width, Is.EqualTo(Width("three") + space).Within(0.1f));
+        Assert.That(boxes[1][1].Top, Is.EqualTo(boxes[1][0].Bottom));
+        Assert.That(boxes[2][0].Width, Is.EqualTo(space).Within(0.1f));
+        Assert.That(boxes[2][0].Height, Is.EqualTo(boxes[0][0].Height).Within(1));
+    }
+
+    private static OutputControl ShowLines(params string[] lines) {
+        Show(lines[0]);
+        var root = IoCManager.Resolve<IUserInterfaceManager>().RootControl;
+        var output = root.Children.OfType<OutputControl>().Single();
+        foreach (var line in lines[1..]) {
+            var message = new FormattedMessage();
+            HtmlParser.ParseForLabel(line, message);
+            output.AddMessage(message);
+        }
+
+        for (var i = 0; i < 3; i++)
+            CallManager("FrameUpdate", new FrameEventArgs(0.01f));
+
+        return output;
+    }
+
+    private static void Press(Vector2 position) {
+        CallManager("HandleCanFocusDown", Pointer(position), null);
+        CallManager("KeyBindDown", new BoundKeyEventArgs(EngineKeyFunctions.UIClick, BoundKeyState.Down, Pointer(position), true));
+    }
+
+    private static void Move(Vector2 position) {
+        CallManager("MouseMove", new MouseMoveEventArgs(Vector2.Zero, Pointer(position)));
+    }
+
+    private static void Release(Vector2 position) {
+        CallManager("KeyBindUp", new BoundKeyEventArgs(EngineKeyFunctions.UIClick, BoundKeyState.Up, Pointer(position), true));
+        CallManager("HandleCanFocusUp");
     }
 
     [Test, Description("Output that ends with \\... has what's output next on its line")]

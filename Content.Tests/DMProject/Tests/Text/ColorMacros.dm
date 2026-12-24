@@ -4,4 +4,9 @@
 /proc/RunTest()
 	ASSERT("\blue<B>hi</B>" == "<font color=blue><B>hi</B>")
 	ASSERT("\red The" == "<font color=red>The")
-	ASSERT("a \green  b" == "a <font color=green> b")
+	ASSERT("a \green  b" == "a <font color=lime> b") // The macro is brighter than HTML's green
+	ASSERT("\magenta a\white b" == "<font color=magenta>a<font color=white>b")
+
+	// These aren't macros, but a new line and a tab
+	ASSERT("\navy" == "\n" + "avy")
+	ASSERT("\teal" == "\t" + "eal")

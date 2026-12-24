@@ -4,6 +4,7 @@ are they covered by OpenDream's license:
   MSSansSerif/     letters of MS Sans Serif
   Courier/         letters of Courier
   SegoeUI/         letters of Segoe UI
+  System/          letters of System
 
 They are pictures of the letters as Windows draws them, not the fonts.
 The fonts are Copyright (c) Microsoft Corporation. All rights reserved.

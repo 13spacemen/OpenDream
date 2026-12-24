@@ -42,7 +42,7 @@
 	var/render_source
 	var/render_target
 	var/suffix as opendream_unimplemented
-	var/text = null as opendream_unimplemented
+	var/text = null as text|null
 	var/matrix/transform
 	var/list/underlays = null
 	var/list/verbs as opendream_unimplemented|opendream_nocompiletimeset

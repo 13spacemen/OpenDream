@@ -10,8 +10,8 @@ using Robust.Shared.Utility;
 namespace OpenDreamClient.Interface.Controls.UI;
 
 /// <summary>
-/// A message in an output control: formatted text with icons, and links that can be clicked. The mouse passes through the
-/// rest of it. It has a layout of its own, as the engine's labels give every line the same height, ignore tabs, and can't
+/// A message in an output control: formatted text with icons, and links that can be clicked. The control it's in handles
+/// selecting its text, and the mouse passes through all but the links. It has a layout of its own, as the engine's labels give every line the same height, ignore tabs, and can't
 /// underline or shade their text. The sizes were measured with BYOND 516.1689.
 /// </summary>
 public sealed partial class OutputLabel : RichTextLabel {
@@ -46,6 +46,7 @@ public sealed partial class OutputLabel : RichTextLabel {
     private readonly List<Line> _lines = new();
     private readonly List<LinkBox> _links = new();
     private readonly Color? _shade;
+    private readonly Color _background;
     private Font _defaultFont = default!;
     private string? _pressedLink;
     private OutputLabel? _next;
@@ -70,6 +71,7 @@ public sealed partial class OutputLabel : RichTextLabel {
         IoCManager.InjectDependencies(this);
 
         _shade = shade;
+        _background = background;
         MouseFilter = MouseFilterMode.Pass;
         DefaultCursorShape = CursorShape.Hand;
         SetMessage(message, HtmlParser.LabelTags);
@@ -111,8 +113,8 @@ public sealed partial class OutputLabel : RichTextLabel {
         if (args.Function != EngineKeyFunctions.UIClick)
             return;
 
+        // Not marked as handled, as a selection can start here too
         _pressedLink = GetLinkAt(args.RelativePosition);
-        args.Handle();
     }
 
     protected override void KeyBindUp(GUIBoundKeyEventArgs args) {
@@ -126,8 +128,6 @@ public sealed partial class OutputLabel : RichTextLabel {
         _pressedLink = null;
         if (link != null && GetLinkAt(args.RelativePosition) == link)
             LinkClicked?.Invoke(link);
-
-        args.Handle();
     }
 
     protected override Vector2 MeasureOverride(Vector2 availableSize) {
@@ -159,6 +159,8 @@ public sealed partial class OutputLabel : RichTextLabel {
                     handle.DrawRect(line.Box, shade);
             }
         }
+
+        DrawSelection(handle);
 
         var thickness = MathF.Max(1, MathF.Floor(UIScale));
         _links.Clear();

@@ -60,6 +60,10 @@ public sealed class ImmutableAppearance : IEquatable<ImmutableAppearance> {
     [ViewVariables] public Vector2i MaptextSize = MutableAppearance.Default.MaptextSize;
     [ViewVariables] public Vector2i MaptextOffset = MutableAppearance.Default.MaptextOffset;
     [ViewVariables] public string? Maptext = MutableAppearance.Default.Maptext;
+
+    /// <inheritdoc cref="MutableAppearance.Text"/>
+    [ViewVariables] public string? Text = MutableAppearance.Default.Text;
+
     [ViewVariables] public AtomMouseEvents EnabledMouseEvents;
     [ViewVariables] public int MouseDragPointer = MutableAppearance.Default.MouseDragPointer;
     [ViewVariables] public bool MouseDropZone = MutableAppearance.Default.MouseDropZone;
@@ -105,6 +109,7 @@ public sealed class ImmutableAppearance : IEquatable<ImmutableAppearance> {
         Luminosity = appearance.Luminosity;
         MouseOpacity = appearance.MouseOpacity;
         Maptext = appearance.Maptext;
+        Text = appearance.Text;
         MaptextSize = appearance.MaptextSize;
         MaptextOffset = appearance.MaptextOffset;
         EnabledMouseEvents = appearance.EnabledMouseEvents;
@@ -188,6 +193,7 @@ public sealed class ImmutableAppearance : IEquatable<ImmutableAppearance> {
         if (immutableAppearance.Verbs.Length != Verbs.Length) return false;
         if (immutableAppearance.Override != Override) return false;
         if (immutableAppearance.Maptext != Maptext) return false;
+        if (immutableAppearance.Text != Text) return false;
         if (immutableAppearance.MaptextSize != MaptextSize) return false;
         if (immutableAppearance.MaptextOffset != MaptextOffset) return false;
         if (immutableAppearance.MouseDragPointer != MouseDragPointer) return false;
@@ -261,6 +267,7 @@ public sealed class ImmutableAppearance : IEquatable<ImmutableAppearance> {
         if (appearance.Verbs.Count != Verbs.Length) return false;
         if (appearance.Override != Override) return false;
         if (appearance.Maptext != Maptext) return false;
+        if (appearance.Text != Text) return false;
         if (appearance.MaptextSize != MaptextSize) return false;
         if (appearance.MaptextOffset != MaptextOffset) return false;
         if (appearance.MouseDragPointer != MouseDragPointer) return false;
@@ -342,6 +349,7 @@ public sealed class ImmutableAppearance : IEquatable<ImmutableAppearance> {
         hashCode.Add(AppearanceFlags);
         hashCode.Add(VisFlags);
         hashCode.Add(Maptext);
+        hashCode.Add(Text);
         hashCode.Add(MaptextOffset);
         hashCode.Add(MaptextSize);
         hashCode.Add(MouseDragPointer);
@@ -550,6 +558,10 @@ public sealed class ImmutableAppearance : IEquatable<ImmutableAppearance> {
 
                     break;
                 }
+                case IconAppearanceProperty.Text: {
+                    Text = buffer.ReadString();
+                    break;
+                }
                 case IconAppearanceProperty.Maptext: {
                     Maptext = buffer.ReadString();
                     break;
@@ -623,6 +635,7 @@ public sealed class ImmutableAppearance : IEquatable<ImmutableAppearance> {
         result.MouseOpacity = MouseOpacity;
         result.Override = Override;
         result.Maptext = Maptext;
+        result.Text = Text;
         result.MaptextOffset = MaptextOffset;
         result.MaptextSize = MaptextSize;
         result.EnabledMouseEvents = EnabledMouseEvents;
@@ -849,6 +862,11 @@ public sealed class ImmutableAppearance : IEquatable<ImmutableAppearance> {
             for (int i = 0; i < 6; i++) {
                 buffer.Write(Transform[i]);
             }
+        }
+
+        if (!string.IsNullOrEmpty(Text)) {
+            buffer.Write((byte)IconAppearanceProperty.Text);
+            buffer.Write(Text);
         }
 
         if(!string.IsNullOrEmpty(Maptext)){

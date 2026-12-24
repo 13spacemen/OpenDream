@@ -1,3 +1,4 @@
+using System.Diagnostics.CodeAnalysis;
 using System.Linq;
 using System.Text;
 using Robust.Client.Graphics;
@@ -8,7 +9,7 @@ using Robust.Shared.Utility;
 namespace OpenDreamClient.Interface;
 
 /// <summary>
-/// The letters of MS Sans Serif or Courier in one size as BYOND draws them: every pixel is either on or off, whatever Windows is set to.
+/// The letters of MS Sans Serif, Courier or System in one size as BYOND draws them: every pixel is either on or off, whatever Windows is set to.
 /// The engine can only smooth the edges of letters, which makes them paler and blurry at these sizes, so these are images.
 /// Those of Segoe UI are black on white, with the colored edges Windows gives them for LCD screens (ClearType).
 /// </summary>
@@ -17,6 +18,9 @@ internal sealed class PixelLetters {
     public static readonly ResPath SansSerif = new("/Fonts/MSSansSerif");
     public static readonly ResPath Courier = new("/Fonts/Courier");
     public static readonly ResPath SegoeUI = new("/Fonts/SegoeUI");
+
+    /// <summary>The font of the map's text mode</summary>
+    public static readonly ResPath System = new("/Fonts/System");
 
     /// <summary>A space of one pixel in the smallest letters</summary>
     public const char HairSpace = '\u200A';
@@ -60,6 +64,15 @@ internal sealed class PixelLetters {
         var found = _letters.TryGetValue(rune.Value, out var letter);
 
         advance = letter.Advance;
+        return found;
+    }
+
+    /// <param name="left">Where the texture begins, from the letter's position</param>
+    public bool TryGetTexture(Rune rune, [NotNullWhen(true)] out Texture? texture, out int left, out int advance) {
+        var found = _letters.TryGetValue(rune.Value, out var letter);
+
+        (texture, advance) = letter;
+        left = -_padding;
         return found;
     }
 

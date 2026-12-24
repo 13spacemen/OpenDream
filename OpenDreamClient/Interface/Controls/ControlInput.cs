@@ -249,6 +249,13 @@ internal sealed partial class InputLineEdit : LineEdit {
                 return;
         }
 
+        // While the player only clicked an output and not this, these are for the output
+        if (IsWaiting && _interfaceManager.ActiveOutput != null && (args.Function == EngineKeyFunctions.TextCopy || args.Function == EngineKeyFunctions.TextSelectAll)) {
+            _inputManager.ViewportKeyEvent(null, args);
+            args.Handle();
+            return;
+        }
+
         base.KeyBindDown(args);
 
         // The keys that aren't in the skin, such as those of the 3D view

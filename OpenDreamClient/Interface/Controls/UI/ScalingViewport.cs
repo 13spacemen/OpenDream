@@ -110,6 +110,24 @@ public sealed partial class ScalingViewport : Control, IViewportControl {
         }
     }
 
+    /// <summary>
+    ///     Whether the view is a letter for each tile. It's zoomed as if a tile had <see cref="MapLetters.TileSize"/> pixels.
+    /// </summary>
+    public bool IsTextMode {
+        get => _isTextMode;
+        set {
+            _isTextMode = value;
+            InvalidateViewport();
+        }
+    }
+
+    private bool _isTextMode;
+
+    /// <summary>
+    ///     How many pixels of the view each one of what it shows takes up.
+    /// </summary>
+    private float PixelSizeInView => _isTextMode && !IsView3D ? (float)EyeManager.PixelsPerMeter / MapLetters.TileSize : 1;
+
     public ScalingViewport() {
         IoCManager.InjectDependencies(this);
         RectClipContent = true;
@@ -176,12 +194,13 @@ public sealed partial class ScalingViewport : Control, IViewportControl {
         if (IsView3D || ViewportSize.X <= 0 || drawBox.Width <= 0)
             return null;
 
-        var zoom = drawBox.Width / (float)ViewportSize.X;
+        var viewSize = ViewportSize / PixelSizeInView;
+        var zoom = drawBox.Width / viewSize.X;
         if (IsWhole(zoom) && StretchMode != ScalingViewportStretchMode.Bilinear)
             return null;
 
         _zoomShader ??= _prototypeManager.Index<ShaderPrototype>("zoom").InstanceUnique();
-        _zoomShader.SetParameter("viewSize", (Vector2)ViewportSize);
+        _zoomShader.SetParameter("viewSize", viewSize);
         _zoomShader.SetParameter("offset", Vector2.Zero);
         if (StretchMode == ScalingViewportStretchMode.Bilinear || zoom < 1) { // BYOND blends whenever it shrinks the map
             _zoomShader.SetParameter("sharpness", 1f);
@@ -297,7 +316,7 @@ public sealed partial class ScalingViewport : Control, IViewportControl {
         var ratio = Math.Min(ratioX, ratioY);
 
         // What isn't drawn at a whole multiple of its size is zoomed from its own size, or there'd be little left to blend
-        if (!IsView3D && (StretchMode == ScalingViewportStretchMode.Bilinear || !IsWhole(ratio)))
+        if (!IsView3D && (_isTextMode || StretchMode == ScalingViewportStretchMode.Bilinear || !IsWhole(ratio)))
             return 1;
 
         var renderScale = 1;
