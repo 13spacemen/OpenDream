@@ -861,7 +861,7 @@ internal sealed partial class DreamViewOverlay : Overlay {
         }
 
         if (View3D.IsActive)
-            View3D.World.Sort();
+            View3D.World.Finish();
     }
 
     /// <summary>

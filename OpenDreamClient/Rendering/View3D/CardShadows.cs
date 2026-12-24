@@ -29,7 +29,7 @@ internal sealed class CardShadows(QuadBatch batch, View3DCamera camera, View3DSe
     /// <param name="atom">The map atom's own sprite</param>
     /// <param name="hasOverlays">It's drawn with other sprites, so it may be empty itself, like a mob made of overlays</param>
     public void SetUp(RendererMetaData atom, bool hasOverlays) {
-        if (!settings.Shadows || atom.AlphaToApply * atom.ColorToApply.A < 0.5f)
+        if (!settings.Shadows)
             return;
 
         if (atom.MainIcon is not { DMI: { } dmi } icon ||
@@ -58,6 +58,9 @@ internal sealed class CardShadows(QuadBatch batch, View3DCamera camera, View3DSe
             return;
 
         foreach (var sprite in sprites) {
+            if (sprite.AlphaToApply * sprite.ColorToApply.A < 0.5f)
+                continue;
+
             // What hangs on a box, or is on a box's tile or on a table, doesn't stand on the ground
             if (sprite.View3D is { ShadowWidth: > 0, Kind: View3DKind.Upright, Lift: 0 } && !tiles.Boxes.Contains(sprite.View3D.AtomTile))
                 Draw(sprite.View3D);

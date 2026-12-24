@@ -74,10 +74,16 @@ internal sealed class WorldPlane(IView3DOverlay overlay, View3DTiles tiles, ICly
     }
 
     /// <summary>
-    /// Puts the sprites in order, once all of them are there
+    /// Puts the sprites in order, once all of them and the plane masters are there. The master of the plane a sprite would be
+    /// on in 2D can still hide it: vgstation13 hides ghosts that way.
     /// </summary>
-    public void Sort() {
-        Plane!.Sprites.Sort(DrawOrder);
+    public void Finish() {
+        foreach (var sprite in Plane!.Sprites) {
+            if (overlay.Planes.TryGetValue(sprite.Plane, out var plane))
+                plane.ApplyMasterTo(sprite);
+        }
+
+        Plane.Sprites.Sort(DrawOrder);
     }
 
     /// <summary>
