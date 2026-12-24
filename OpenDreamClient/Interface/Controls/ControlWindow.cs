@@ -32,8 +32,25 @@ public sealed partial class ControlWindow : InterfaceControl, PaneStack.IPane {
     /// </summary>
     private Vector2i? _sizeWhenShown;
 
-    /// <summary>The size of the window when it was last closed</summary>
-    private Vector2i? _sizeBeforeClosing;
+    /// <summary>
+    /// The size to open the window at, without its status bar: the skin's, what it was given while it had no OS window,
+    /// or what it had when it was last closed
+    /// </summary>
+    private Vector2i _sizeToOpenAt;
+
+    private Vector2i OpeningSize {
+        get {
+            // A window cloned from nothing has no size. It can't be infinite: that makes the size of anything anchored in
+            // the window NaN, and CEF takes the whole client down when a browser's is.
+            var size = _sizeToOpenAt;
+            if (size.X == 0)
+                size.X = DefaultSize.X;
+            if (size.Y == 0)
+                size.Y = DefaultSize.Y;
+
+            return size with { Y = size.Y + (_statusBar.Visible ? StatusBarHeight : 0) };
+        }
+    }
 
     public readonly List<InterfaceControl> ChildControls = new();
 
@@ -54,6 +71,9 @@ public sealed partial class ControlWindow : InterfaceControl, PaneStack.IPane {
     private PanelContainer _statusBar = default!;
     private Label _statusLabel = default!;
 
+    /// <summary>More than the windows that a skin has in one another</summary>
+    private const int MaxLayoutPasses = 16;
+
     /// <summary>The height of BYOND's status bar, which it adds below the size the skin gives a window</summary>
     private const int StatusBarHeight = 19;
 
@@ -66,6 +86,16 @@ public sealed partial class ControlWindow : InterfaceControl, PaneStack.IPane {
     /// Whether the game is closing the window, as browse(null) does, rather than the player
     /// </summary>
     private bool _closingForGame;
+
+    /// <summary>
+    /// Whether it had an OS window that was closed
+    /// </summary>
+    private bool _wasClosed;
+
+    /// <summary>
+    /// Whether anchored controls in it, or in a pane in it, were moved since they were last laid out
+    /// </summary>
+    private bool _movedControls;
 
     private string _currentStatus = string.Empty;
     private string _worldName = string.Empty;
@@ -214,11 +244,7 @@ public sealed partial class ControlWindow : InterfaceControl, PaneStack.IPane {
             UIElement.Orphan();
         window.Children.Add(UIElement);
 
-        // A window cloned from nothing has no size. It can't be infinite: that makes the size of anything anchored in
-        // the window NaN, and CEF takes the whole client down when a browser's is.
-        var size = _sizeBeforeClosing ?? ControlDescriptor.Size.Vector;
-        window.SetWidth = size.X == 0 ? DefaultSize.X : size.X;
-        window.SetHeight = (size.Y == 0 ? DefaultSize.Y : size.Y) + (_statusBar.Visible ? StatusBarHeight : 0);
+        window.SetSize = OpeningSize;
 
         window.Closing += _ => {
             // A window can have a command set to be run when the player closes it
@@ -228,8 +254,10 @@ public sealed partial class ControlWindow : InterfaceControl, PaneStack.IPane {
 
             // Showing it again makes it anew. It's hidden until then, and comes back at the size it had.
             WindowDescriptor.IsVisible = new DMFPropertyBool(false);
-            _sizeBeforeClosing = new Vector2i((int)window.SetWidth, (int)window.SetHeight - (_statusBar.Visible ? StatusBarHeight : 0));
+            WindowDescriptor.Focus = new DMFPropertyBool(false);
+            _sizeToOpenAt = new Vector2i((int)window.SetWidth, (int)window.SetHeight - (_statusBar.Visible ? StatusBarHeight : 0));
             _sizeWhenShown = null;
+            _wasClosed = true;
             _myWindow = (null, _myWindow.clydeWindow);
         };
         window.StartupLocation = WindowStartupLocation.CenterOwner;
@@ -242,6 +270,75 @@ public sealed partial class ControlWindow : InterfaceControl, PaneStack.IPane {
         window.ClydeWindow!.Resized += _ => _requestedSize = null;
         UpdateWindowAttributes(_myWindow);
         return window;
+    }
+
+    /// <summary>
+    /// Not the default window, which gets the client's main one, nor one that a CHILD shows, which would lose its contents
+    /// </summary>
+    private bool CanGetOSWindow => !WindowDescriptor.IsDefault.Value && UIElement.Parent is (null or OSWindow);
+
+    /// <summary>The window this is a pane in, if it's in one, or this window</summary>
+    private ControlWindow OutermostWindow {
+        get {
+            var window = this;
+            for (var control = UIElement.Parent; control != null; control = control.Parent) {
+                if (control is WindowContents contents)
+                    window = contents.OwnerWindow;
+            }
+
+            return window;
+        }
+    }
+
+    /// <summary>
+    /// Whether it's a hidden window without an OS window, so that the engine doesn't lay it out
+    /// </summary>
+    private bool IsDetached => _myWindow is (null, null) && !WindowDescriptor.IsPane.Value && CanGetOSWindow;
+
+    /// <summary>
+    /// Lays out the window this is, or is a pane in, if the engine has yet to do that at the size it was given, or won't
+    /// because it's hidden. For what depends on where its controls are.
+    /// </summary>
+    public void EnsureLaidOut() {
+        var window = OutermostWindow;
+
+        if (window._myWindow.osWindow is { } osWindow) {
+            if (osWindow.Size != osWindow.SetSize)
+                window.LayOut(osWindow, osWindow.SetSize);
+        } else if (window.IsDetached) {
+            window.LayOut(window.UIElement, window.OpeningSize);
+        }
+    }
+
+    private void LayOut(Control root, Vector2 size) {
+        // Controls are placed by the size their window got, so it takes once more for each window in a window
+        _movedControls = true;
+        for (var pass = 0; _movedControls && pass < MaxLayoutPasses; pass++) {
+            _movedControls = false;
+
+            // A control that changed doesn't have those it's in laid out again: the engine does that later, or never
+            // for one that's in no OS window
+            InvalidateLayout(root);
+            root.Measure(size);
+            root.Arrange(UIBox2.FromDimensions(Vector2.Zero, size));
+        }
+    }
+
+    private static void InvalidateLayout(Control control) {
+        control.InvalidateMeasure();
+        foreach (var child in control.Children)
+            InvalidateLayout(child);
+    }
+
+    /// <summary>
+    /// Makes the OS window of the window this is, or is a pane in, if it's hidden and never had one. For what depends on
+    /// that one's UI scale: a page, which runs and measures itself before it's shown, and the size of a map in pixels.
+    /// </summary>
+    public void EnsureOSWindow() {
+        var window = OutermostWindow;
+
+        if (window is { IsDetached: true, _wasClosed: false })
+            window.CreateWindow();
     }
 
     /// <param name="osWindow">The window to resize</param>
@@ -491,10 +588,7 @@ public sealed partial class ControlWindow : InterfaceControl, PaneStack.IPane {
     /// <param name="control">The control triggering the anchor update</param>
     public void UpdateAnchorPosition(InterfaceControl control) {
         // The window may have been given a size that it hasn't been laid out at yet
-        if (_myWindow.osWindow is { } osWindow && osWindow.Size != osWindow.SetSize) {
-            osWindow.Measure(osWindow.SetSize);
-            osWindow.Arrange(UIBox2.FromDimensions(Vector2.Zero, osWindow.SetSize));
-        }
+        EnsureLaidOut();
 
         // Not PixelSize: anchoring compares this to the canvas's Size, so at a UI scale other than 1
         // a control would jump away from the pos it was just winset to
@@ -516,10 +610,12 @@ public sealed partial class ControlWindow : InterfaceControl, PaneStack.IPane {
         // TODO: this would probably be cleaner if an OSWindow for MainWindow was available.
         var (osWindow, clydeWindow) = windowRoot;
 
-        //if our window is null or closed, we need to create a new one. Otherwise we need to update the existing one.
-        if(osWindow == null && clydeWindow == null) {
-            CreateWindow();
-            return; //we return because CreateWindow() calls UpdateWindowAttributes() again.
+        if (osWindow == null && clydeWindow == null) {
+            // The engine updates, draws and waits for every OS window each frame, even a hidden one, so a window only gets
+            // one once it's shown (see also EnsureOSWindow). The default window gets the client's main window.
+            if (WindowDescriptor.IsVisible.Value && CanGetOSWindow)
+                CreateWindow(); // Calls this again
+            return;
         }
 
         if (osWindow != null) osWindow.Title = Title;
@@ -664,18 +760,22 @@ public sealed partial class ControlWindow : InterfaceControl, PaneStack.IPane {
 
     private void CanvasOnResized() {
         UpdateAnchors();
+        OutermostWindow._movedControls = true;
     }
 
     public override bool TryGetProperty(string property, [NotNullWhen(true)] out IDMFProperty? value) {
         switch (property) {
             case "size": // ControlWindow has its own getter for this because it doesn't use SetSize
+                EnsureLaidOut();
                 // Without the status bar, like the size the window is given
                 value = new DMFPropertySize(UIElement.Size - new Vector2(0, _statusBar.Visible ? StatusBarHeight : 0));
                 return true;
             case "inner-size":
+                EnsureLaidOut();
                 value = new DMFPropertySize((int)_canvas.Width, (int)_canvas.Height);
                 return true;
             case "outer-size":
+                EnsureLaidOut();
                 if (_myWindow.osWindow is not null) {
                     value = new DMFPropertySize((int)_myWindow.osWindow.Width, (int)_myWindow.osWindow.Height);
                     return true;
@@ -722,6 +822,11 @@ public sealed partial class ControlWindow : InterfaceControl, PaneStack.IPane {
                     size.X = (int)(size.X * uiScale); // TODO: RT should probably do this itself
                     size.Y = (int)((size.Y + (_statusBar.Visible ? StatusBarHeight : 0)) * uiScale);
                     ResizeWindow(_myWindow.osWindow, clydeWindow, size.Vector);
+                } else if (_myWindow.clydeWindow == null) {
+                    if (manualWinset)
+                        EnsureLaidOut(); // A CHILD's locked pane keeps the size it had before
+
+                    _sizeToOpenAt = new DMFPropertySize(value).Vector;
                 }
 
                 return;

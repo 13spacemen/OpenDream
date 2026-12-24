@@ -253,6 +253,7 @@ internal sealed partial class ControlBrowser : InterfaceControl {
         _waitingForPage = (filepath != null) ? new() : null;
 
         if (filepath != null) {
+            Window?.EnsureOSWindow();
             UpdateScreenScript();
 
             // hostname must be the localhost IP for TGUI to work properly
