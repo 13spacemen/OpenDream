@@ -358,14 +358,18 @@ public class DreamObject {
         thread.Resume().Dispose();
     }
 
-    public ProcState InitProc(DreamThread thread, DreamObject? usr, [HandlesResourceDisposal] DreamProcArguments arguments) {
+    /// <param name="thread">The thread to run the object's init proc and New() on</param>
+    /// <param name="usr">The usr of those procs</param>
+    /// <param name="arguments">The arguments given to New()</param>
+    /// <param name="varOverrides">The JSON values of a modified type's variables, as in <c>new /obj{name = "thing"}</c></param>
+    public ProcState InitProc(DreamThread thread, DreamObject? usr, [HandlesResourceDisposal] DreamProcArguments arguments, Dictionary<string, object?>? varOverrides = null) {
         DebugTools.Assert(!Deleted, "Cannot call InitProc() on a deleted object");
 
         if (!InitDreamObjectState.Pool.TryPop(out var state)) {
             state = new InitDreamObjectState(ObjectDefinition.DreamManager, ObjectDefinition.ObjectTree);
         }
 
-        state.Initialize(thread, this, usr, arguments);
+        state.Initialize(thread, this, usr, arguments, varOverrides);
         return state;
     }
 
