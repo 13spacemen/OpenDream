@@ -56,12 +56,14 @@ public sealed partial class ControlMap(ControlDescriptor controlDescriptor, Cont
         }
 
         Viewport.StretchMode = MapDescriptor.ZoomMode.Value switch {
-            "blur" => ScalingViewportStretchMode.Bilinear,
             "distort" => ScalingViewportStretchMode.Nearest,
 
-            // TODO: "tries to keep the look of individual pixels,
-            //          but will adjust to non-integer zooms (like 1.1x) by blending neighboring pixels"
-            "normal" or _ => ScalingViewportStretchMode.Nearest
+            // "tries to keep the look of individual pixels,
+            //    but will adjust to non-integer zooms (like 1.1x) by blending neighboring pixels"
+            // The viewport is drawn at the next whole scale up, so bilinear sampling only blends where pixels meet.
+            // Nearest sampling makes some pixels wider than others, which shows on small details like eyes.
+            // TODO: "blur" should also blur at integer zooms
+            "blur" or "normal" or _ => ScalingViewportStretchMode.Bilinear
         };
 
         UpdateViewRange(InterfaceManager.View);
