@@ -43,6 +43,9 @@ internal sealed class AtomClassifier(IView3DOverlay overlay, ClientView3DRulesMa
 
         public bool IsCurtain, IsTable;
 
+        /// <summary>It's a door made from 3D textures</summary>
+        public bool IsDoorModel;
+
         /// <summary>It's drawn over the tiles all around its own, such as smoke</summary>
         public bool IsCloud;
 
@@ -127,6 +130,7 @@ internal sealed class AtomClassifier(IView3DOverlay overlay, ClientView3DRulesMa
         } else if ((atom.IsTurf || !tiles.WallTurfs.Contains(atom.Tile)) && icons.FindParts(sprite) is { } model) { // A wall would hide it
             atom.Kind = View3DKind.Model; // Even above the lighting (vgstation13's solar panels in the sun)
             atom.Model = model;
+            atom.IsDoorModel = icons.IsDoor(sprite);
         } else if (sprite.Plane > tiles.LightingPlane) {
             atom.Kind = View3DKind.Light;
         } else if (atom.IsCurtain) {
@@ -228,7 +232,7 @@ internal sealed class AtomClassifier(IView3DOverlay overlay, ClientView3DRulesMa
             return false;
 
         // Any sight of its tile will do for part of a room, so that a row of windows or tables has no gaps
-        var partOfRoom = atom.IsTable || atom.Kind is View3DKind.Block or View3DKind.Panel or View3DKind.Grating or View3DKind.Fence;
+        var partOfRoom = atom.IsTable || atom.IsDoorModel || atom.Kind is View3DKind.Block or View3DKind.Panel or View3DKind.Grating or View3DKind.Fence;
         return partOfRoom ? !sight.SeesSomeOf(atom.Tile) : !sight.SeesMiddleOf(atom.Base);
     }
 
@@ -259,6 +263,11 @@ internal sealed class AtomClassifier(IView3DOverlay overlay, ClientView3DRulesMa
                 atom.Box = View3DBox.Table;
                 atom.Footprint = AtomShapes.TableFootprint(sprite, rules.Current.TableFront);
             }
+        } else if (atom.IsDoorModel) {
+            // One that would lie flat is open: in 2D it's under everything else on its tile. The glow on a door, above the
+            // lighting, isn't a door itself.
+            var isClosed = atom.IsWall || (sprite.Plane < tiles.LightingPlane && !LiesFlat(sprite.Plane, sprite.Layer));
+            atom.Box = isClosed ? View3DBox.Door : View3DBox.Doorway;
         } else if (atom.Kind != View3DKind.Block) {
             atom.Box = View3DBox.Wall;
         } else if (atom.IsMovingDoor || rules.Current.Doors.Match(sprite)) {
@@ -286,6 +295,13 @@ internal sealed class AtomClassifier(IView3DOverlay overlay, ClientView3DRulesMa
                 NoteDoor(atom);
             else
                 tiles.Filled.Add(atom.Tile);
+        } else if (atom.IsDoorModel) {
+            if (atom.Box == View3DBox.Door) {
+                tiles.Boxes.Add(atom.Tile);
+                NoteDoor(atom);
+            } else {
+                tiles.Doorways.Add(atom.Tile);
+            }
         } else if (atom.IsCurtain) {
             tiles.Curtains.Add(atom.Tile);
         } else if (atom.Kind == View3DKind.Grating) {
@@ -376,7 +392,7 @@ internal sealed class AtomClassifier(IView3DOverlay overlay, ClientView3DRulesMa
         into.Seen = atom.Sprite.View3D.Seen;
         into.IsBoxyRelief = atom.IsBoxyRelief;
 
-        if (atom.Box == View3DBox.Door && sprite.MainIcon is { } doorIcon)
+        if (atom is { Kind: View3DKind.Block, Box: View3DBox.Door } && sprite.MainIcon is { } doorIcon)
             into.Heading = DoorDrawer.HeadingOf(doorIcon, overlay.IconSize);
         else if (atom.Kind == View3DKind.Fence) // As it's drawn facing south: the only way it's drawn from the front
             into.Heading = FenceFacing(sprite);

@@ -37,7 +37,22 @@ internal sealed class ModelIcons(IDreamResourceManager resources) {
     /// The boxes a sprite's 3D textures make, if it has any for its icon state
     /// </summary>
     public List<Icon3DResource.Part>? FindParts(RendererMetaData sprite) {
-        return sprite.MainIcon is { DMI: { } dmi } icon ? FindParts(dmi, icon.IconState) : null;
+        if (sprite.MainIcon is { DMI: { } dmi } icon && FindParts(dmi, icon.IconState) is { } parts)
+            return parts;
+
+        // Only its flick() is a door: the glow on one that's opening, which vgstation13 plays on an invisible effect
+        return IsDoorFlick(sprite) ? FindParts(sprite.Flick!.Icon, sprite.Flick.IconState) : null;
+    }
+
+    /// <summary>
+    /// Whether a sprite <see cref="FindParts(RendererMetaData)"/> has found boxes for is a door
+    /// </summary>
+    public bool IsDoor(RendererMetaData sprite) {
+        return (sprite.MainIcon is { DMI: { } dmi } icon && Find(dmi)?.IsDoor(icon.IconState) == true) || IsDoorFlick(sprite);
+    }
+
+    private bool IsDoorFlick(RendererMetaData sprite) {
+        return sprite.Flick is { } flick && Find(flick.Icon)?.IsDoor(flick.IconState) == true;
     }
 
     private List<Icon3DResource.Part>? FindParts(DMIResource dmi, string? iconState) {

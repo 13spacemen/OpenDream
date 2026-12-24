@@ -91,6 +91,7 @@ internal sealed class DreamView3D {
     private readonly SpriteQuad _quad = new();
     private readonly SheetDrawer _sheetDrawer;
     private readonly ReliefDrawer _reliefDrawer;
+    private readonly BoxSides _sides;
     private readonly ModelDrawer _modelDrawer;
     private readonly PanelDrawer _panelDrawer;
     private readonly FenceDrawer _fenceDrawer;
@@ -134,7 +135,7 @@ internal sealed class DreamView3D {
         _fog = new(overlay, _camera, _rules, _tiles, Sight, _openTurfs, lighting);
         _placer = new(overlay, _camera, _rules, _tiles);
 
-        var sides = new BoxSides(_camera, _tiles, _fog);
+        _sides = new(_camera, _tiles, _fog);
         _reliefShapes = new(overlay, _tiles, textureMasks, clyde);
         _sheetDrawer = new(_batch, _camera, _fog);
         _reliefDrawer = new(_batch, _camera, _reliefShapes);
@@ -142,9 +143,9 @@ internal sealed class DreamView3D {
         _panelDrawer = new(overlay, _batch, _camera, _rules, _tiles);
         _fenceDrawer = new(_batch, _camera, _tiles);
         _gratingDrawer = new(_batch, _camera, _rules, _tiles);
-        _wallDrawer = new(_batch, _rules, _tiles, sides, lighting);
-        _halfWallDrawer = new(_batch, _camera, _rules, _tiles, sides, lighting);
-        _doorDrawer = new(_batch, _camera, _rules, _tiles, sides);
+        _wallDrawer = new(_batch, _rules, _tiles, _sides, lighting);
+        _halfWallDrawer = new(_batch, _camera, _rules, _tiles, _sides, lighting);
+        _doorDrawer = new(_batch, _camera, _rules, _tiles, _sides);
         _tableDrawer = new(_batch, _camera, _rules, _tiles);
         _flapDrawer = new(_batch, _camera, _rules);
 
@@ -312,6 +313,9 @@ internal sealed class DreamView3D {
             case View3DKind.Mounted:
                 _sheetDrawer.DrawMounted(quad);
                 break;
+            case View3DKind.Model when sprite.Plane > _tiles.LightingPlane && sprite.View3D.Box == View3DBox.Doorway &&
+                                       _sides.IsFrontHidden(sprite.View3D):
+                break; // The glow on a door that's opening. It would show through the fog and walls in front, drawn before it.
             case View3DKind.Model:
                 _modelDrawer.Draw(quad);
                 break;

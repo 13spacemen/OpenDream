@@ -36,6 +36,8 @@ public enum Icon3DFace : byte {
 /// columns are where along the bed. With more rows it's shelves: what's in its vis_contents and has 3D textures too goes on
 /// the one at its pixel offset, with the icon's height split evenly between them. "shield fixed" isn't a face either: it keeps
 /// a model without directions from being turned away from the wall it's against, for those that join the ones next to them.
+/// Nor is "blast door" (the icon state "blast"): it stands the model across the way through, whatever its dir, between what's
+/// on the other two sides of it.
 /// </remarks>
 public sealed class Icon3DResource : DreamResource {
     /// <summary>
@@ -232,6 +234,7 @@ public sealed class Icon3DResource : DreamResource {
     private readonly Dictionary<string, List<Part>> _parts = new();
     private readonly Dictionary<string, Rest> _rests = new();
     private readonly HashSet<string> _fixed = new();
+    private readonly HashSet<string> _doors = new();
 
     public Icon3DResource(int id, byte[] data) : base(id, data) {
         Load();
@@ -267,10 +270,18 @@ public sealed class Icon3DResource : DreamResource {
         return _fixed.Contains(iconState ?? string.Empty);
     }
 
+    /// <summary>
+    /// Whether an icon state is a door, which stands across the way people go through it
+    /// </summary>
+    public bool IsDoor(string? iconState) {
+        return _doors.Contains(iconState ?? string.Empty);
+    }
+
     private void Load() {
         _parts.Clear();
         _rests.Clear();
         _fixed.Clear();
+        _doors.Clear();
 
         using var stream = new MemoryStream(Data);
         var description = DMIParser.ParseDMI(stream);
@@ -312,6 +323,11 @@ public sealed class Icon3DResource : DreamResource {
 
             if (faceName.Equals("fixed", StringComparison.OrdinalIgnoreCase)) {
                 _fixed.Add(iconState);
+                continue;
+            }
+
+            if (faceName.Equals("door", StringComparison.OrdinalIgnoreCase)) {
+                _doors.Add(iconState);
                 continue;
             }
 

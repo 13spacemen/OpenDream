@@ -39,6 +39,11 @@ internal sealed class View3DTiles {
     public readonly Dictionary<Vector2i, RendererMetaData> Doors = new();
 
     /// <summary>
+    /// The tiles with an open door made from 3D textures on them, which isn't a box
+    /// </summary>
+    public readonly HashSet<Vector2i> Doorways = new();
+
+    /// <summary>
     /// The tiles with a table on them, and the table's sprite
     /// </summary>
     public readonly Dictionary<Vector2i, RendererMetaData> Tables = new();
@@ -128,6 +133,7 @@ internal sealed class View3DTiles {
         FenceEdges.Clear();
         OpaqueCards.Clear();
         Doors.Clear();
+        Doorways.Clear();
         Tables.Clear();
         Beds.Clear();
         HalfWalls.Clear();
@@ -213,12 +219,18 @@ internal sealed class View3DTiles {
         return BarrierAt(1, 0) + BarrierAt(-1, 0) >= BarrierAt(0, 1) + BarrierAt(0, -1);
 
         int BarrierAt(int x, int y) {
-            var beside = tile + new Vector2i(x, y);
-            if (IsWall(beside))
-                return 3;
+            var step = new Vector2i(x, y);
+            var beside = tile + step;
 
-            // Other doors count the least, as there may be one after another
-            return Filled.Contains(beside) ? 2 : Boxes.Contains(beside) ? 1 : 0;
+            // Other doors count the least, as there may be one after another. A row of them stands between what's at its ends.
+            var row = 0;
+            while (row < Range.Width && (Doors.ContainsKey(beside) || Doorways.Contains(beside))) {
+                beside += step;
+                row++;
+            }
+
+            var end = IsWall(beside) ? 3 : Filled.Contains(beside) ? 2 : row == 0 && Boxes.Contains(beside) ? 1 : 0;
+            return row > 0 ? end + 1 : end;
         }
     }
 }

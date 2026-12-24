@@ -71,9 +71,15 @@ internal enum View3DBox : byte {
 
     /// <summary>
     /// Its whole sprite on the two sides people go through, and the edges of its sprite carried across the top and the
-    /// other two sides, which would look like more doors otherwise (<see cref="View3DRules.Doors"/>)
+    /// other two sides, which would look like more doors otherwise (<see cref="View3DRules.Doors"/>). Or a closed door made
+    /// from 3D textures (<see cref="View3DKind.Model"/>), which fills its tile as well.
     /// </summary>
     Door,
+
+    /// <summary>
+    /// What an open door made from 3D textures leaves around the way through (<see cref="View3DKind.Model"/>): its frame
+    /// </summary>
+    Doorway,
 
     /// <summary>
     /// A low box, with the top of its sprite on top and the sprite's front edge on its sides. Things stand on it

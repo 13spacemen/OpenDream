@@ -44,6 +44,9 @@ internal sealed class SpritePlacer(IView3DOverlay overlay, View3DCamera camera, 
                 case View3DKind.Upright:
                     PlaceCard(sprite);
                     break;
+                case View3DKind.Model when sprite.View3D.Box is View3DBox.Door or View3DBox.Doorway:
+                    PlaceDoor(sprite);
+                    break;
             }
 
             FindDepth(sprite);
@@ -88,6 +91,17 @@ internal sealed class SpritePlacer(IView3DOverlay overlay, View3DCamera camera, 
     }
 
     /// <summary>
+    /// Stands a door made from 3D textures across the way people go through it
+    /// </summary>
+    private void PlaceDoor(RendererMetaData sprite) {
+        var door = sprite.View3D;
+
+        door.ModelFacing = tiles.PassesNorthSouth(door.AtomTile) ? 0 : 1;
+        door.Heading = door.ModelFacing;
+        door.Ground = door.AtomBase + new Vector2(0.5f);
+    }
+
+    /// <summary>
     /// Works out how far away a sprite is, which is what puts those that stand up in order
     /// </summary>
     private void FindDepth(RendererMetaData sprite) {
@@ -99,10 +113,14 @@ internal sealed class SpritePlacer(IView3DOverlay overlay, View3DCamera camera, 
             placed.Depth -= 0.001f; // In front of someone right on its middle, as in 2D
         else if (placed is { Kind: View3DKind.Block, Box: View3DBox.Door })
             placed.Depth -= 0.05f; // In front of what's in it: a counter with a shutter, and what's on that
+        else if (placed is { Kind: View3DKind.Model, Box: View3DBox.Door })
+            placed.Depth -= 0.45f; // The same, even at the front of its tile: in 2D it covers all of it
+        else if (placed is { Kind: View3DKind.Model, Box: View3DBox.Doorway } && tiles.Tables.ContainsKey(placed.AtomTile))
+            placed.Depth -= 0.0005f; // Between the counter under an open shutter and what's on that
         else if (placed.Kind == View3DKind.Model)
             placed.Depth += 0.001f; // Behind someone right on its middle: in a chair, seen from the side
 
-        if (placed.Kind is View3DKind.Upright or View3DKind.Model)
+        if (placed is { Kind: View3DKind.Upright } or { Kind: View3DKind.Model, Box: View3DBox.Wall })
             _furniture.StandOnTable(sprite);
         else if (placed.Kind == View3DKind.Flat)
             _furniture.LieOnBed(sprite);
