@@ -25,6 +25,17 @@ internal sealed class BoxSides(View3DCamera camera, View3DTiles tiles, Fog fog) 
     }
 
     /// <summary>
+    /// Whether the side of a door model that faces the camera is hidden
+    /// </summary>
+    public bool IsFrontHidden(View3DSprite door) {
+        var outward = View3DTurn.FacingStep(door.ModelFacing);
+        if (Vector2.Dot(camera.GroundPosition - door.Ground, outward) < 0)
+            outward = -outward;
+
+        return IsHidden(door.AtomTile, door.AtomTile + outward);
+    }
+
+    /// <summary>
     /// Whether the side of a box towards the next tile is hidden by a box there. A wall's isn't by a see-through box, and
     /// none is by the open half of a half wall. Fog as high as a wall hides any.
     /// </summary>

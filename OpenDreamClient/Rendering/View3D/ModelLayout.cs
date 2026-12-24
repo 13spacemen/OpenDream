@@ -75,6 +75,8 @@ internal sealed class ModelLayout(IView3DOverlay overlay, ClientView3DRulesManag
         var icon = atom.MainIcon!;
         if (rules.Current.Curtains.Match(atom))
             return tiles.CurtainRunsNorthSouth(atom.View3D.AtomTile) ? 1 : 0;
+        if (atom.View3D.Box is View3DBox.Door or View3DBox.Doorway) // Turned once what's around it is known, by SpritePlacer
+            return 0;
 
         // An icon state drawn in one direction doesn't say which way it faces
         if (icon.DMI!.Description.GetStateOrDefault(icon.IconState)?.Directions.Count > 1)
