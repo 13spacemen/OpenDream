@@ -54,6 +54,15 @@ public partial class ControlDescriptor : ElementDescriptor {
     public DMFPropertyString FontStyle = new("");
     [DataField("on-size")]
     public DMFPropertyString OnSize = new("");
+
+    /// <summary>
+    /// Not a BYOND attribute: style classes, separated by spaces, that the client's theme draws the control with.
+    /// The "nanotrasen" theme draws a button as text in a border. Primary and Danger ones are filled, a Field is on the
+    /// background of an input, and a Row is only text until the mouse is over it. OpenLeft, OpenRight and OpenBoth are
+    /// for buttons side by side. Labels have Heading, Panel, Pane, Divider, Title and Subtext.
+    /// </summary>
+    [DataField("style-class")]
+    public DMFPropertyString StyleClass = new("");
 }
 
 public sealed partial class WindowDescriptor : ControlDescriptor {
@@ -97,6 +106,69 @@ public sealed partial class WindowDescriptor : ControlDescriptor {
     public DMFPropertyBool IsPane = new(false);
     [DataField("on-status")]
     public DMFPropertyString OnStatus = new("");
+
+    /// <summary>
+    /// Not a BYOND attribute: the look of the whole client, read from the default window.
+    /// "nanotrasen" is a flat theme, in Space Station 14's dark colors until the theme-* attributes below change them.
+    /// Anything else is the default, BYOND-like look.
+    /// </summary>
+    [DataField("theme")]
+    public DMFPropertyString Theme = new("");
+
+    /// <summary>
+    /// Not BYOND attributes: colors for the "nanotrasen" theme, read from the default window, in place of Space Station 14's.
+    /// The color of filled buttons, of buttons while pressed or checked (and the fill of bars), of the page behind
+    /// everything, and of the boxes on it and the lines around them. Shades for hover, inputs and the like are worked out
+    /// from them. "none" is Space Station 14's color, or for the boxes and lines, one that goes with the page.
+    /// </summary>
+    [DataField("theme-button-color")]
+    public DMFPropertyColor ThemeButtonColor = new(Color.Transparent);
+    [DataField("theme-checked-color")]
+    public DMFPropertyColor ThemeCheckedColor = new(Color.Transparent);
+    [DataField("theme-background-color")]
+    public DMFPropertyColor ThemeBackgroundColor = new(Color.Transparent);
+    [DataField("theme-panel-color")]
+    public DMFPropertyColor ThemePanelColor = new(Color.Transparent);
+    [DataField("theme-border-color")]
+    public DMFPropertyColor ThemeBorderColor = new(Color.Transparent);
+
+    /// <summary>
+    /// Not BYOND attributes: the color of text, of text that does something when clicked (buttons that aren't filled),
+    /// of titles, and of headings and the tab on top. "none" for clickable text is the text's color, and for headings the
+    /// titles'. Text on filled buttons is white or black, whichever reads on the button's color.
+    /// </summary>
+    [DataField("theme-text-color")]
+    public DMFPropertyColor ThemeTextColor = new(Color.Transparent);
+    [DataField("theme-title-color")]
+    public DMFPropertyColor ThemeTitleColor = new(Color.Transparent);
+    [DataField("theme-link-color")]
+    public DMFPropertyColor ThemeLinkColor = new(Color.Transparent);
+    [DataField("theme-heading-color")]
+    public DMFPropertyColor ThemeHeadingColor = new(Color.Transparent);
+
+    /// <summary>
+    /// Not a BYOND attribute: "square" for square corners in the "nanotrasen" theme. Anything else cuts some of them off,
+    /// as Space Station 14 does.
+    /// </summary>
+    [DataField("theme-corners")]
+    public DMFPropertyString ThemeCorners = new("");
+
+    /// <summary>
+    /// Not BYOND attributes: the families of fonts installed on the player's system to use for text and for titles
+    /// (in bold), such as "Arial" and "Tahoma". Space Station 14's are used where they're empty or not installed.
+    /// </summary>
+    [DataField("theme-font")]
+    public DMFPropertyString ThemeFont = new("");
+    [DataField("theme-title-font")]
+    public DMFPropertyString ThemeTitleFont = new("");
+
+    /// <summary>
+    /// Not a BYOND attribute: for a pane in a CHILD's <c>panes</c>. 0 keeps the pane at its DMF height (or width, when
+    /// the panes are side by side). Panes above 0 share the space the others leave, in proportion to their weights,
+    /// and the player can drag between them to trade space, which changes their weights.
+    /// </summary>
+    [DataField("stack-weight")]
+    public DMFPropertyNum StackWeight = new(0);
 
     public readonly List<ControlDescriptor> ControlDescriptors;
 
@@ -195,7 +267,23 @@ public sealed partial class ControlDescriptorChild : ControlDescriptor {
     [DataField("right")]
     public DMFPropertyString Right = new("");
 
+    /// <summary>
+    /// Not a BYOND attribute: for a CHILD showing the pane a map fills. The CHILD keeps the shape of the map's view,
+    /// centred where its anchors put it, and the anchored controls whose edges meet it take the space it doesn't use.
+    /// A wide window then has wider panes beside the map instead of black bars around it.
+    /// </summary>
+    [DataField("fit-map")]
+    public DMFPropertyBool FitMap = new(false);
 
+    /// <summary>
+    /// Not a BYOND attribute: panes shown one after another, by their ids separated by commas, instead of
+    /// <c>left</c> and <c>right</c>. They go top to bottom, or left to right if <c>is-vert</c> is true. Each pane's
+    /// <c>stack-weight</c> says whether it keeps its size or shares the rest. With <c>show-splitter</c>, the player
+    /// can drag the end of a sharing pane to give space to or take it from the next sharing one.
+    /// A pane named here moves out of any other CHILD showing it, as with <c>left</c> and <c>right</c>.
+    /// </summary>
+    [DataField("panes")]
+    public DMFPropertyString Panes = new("");
 }
 
 public sealed partial class ControlDescriptorInput : ControlDescriptor {
@@ -226,6 +314,13 @@ public sealed partial class ControlDescriptorButton : ControlDescriptor {
     public DMFPropertyString Image = new("");
     [DataField("command")]
     public DMFPropertyString Command = new("");
+
+    /// <summary>
+    /// Not a BYOND attribute: a client setting this checkbox shows and changes, instead of running a command.
+    /// One of <c>view3d</c>, <c>light-shadows</c> or <c>mute-unfocused</c>.
+    /// </summary>
+    [DataField("setting")]
+    public DMFPropertyString Setting = new("");
 }
 
 public sealed partial class ControlDescriptorOutput : ControlDescriptor {
@@ -271,6 +366,36 @@ public sealed partial class ControlDescriptorInfo : ControlDescriptor {
     [DataField("on-hide")]
     public DMFPropertyString OnHideCommand = new("");
 
+    /// <summary>
+    /// Not a BYOND attribute: whether this control shows the game's stat panels. Unset is yes for the default info
+    /// control. An info control that isn't the default shows panels only if the skin sets this or show-verb-panels,
+    /// which lets a skin show the stat panels in one place and the verb panels in another.
+    /// </summary>
+    [DataField("show-stat-panels")]
+    public DMFPropertyBool? ShowStatPanels;
+
+    /// <summary>
+    /// Not a BYOND attribute: whether this control shows the verb panels, as <see cref="ShowStatPanels"/> does stat panels
+    /// </summary>
+    [DataField("show-verb-panels")]
+    public DMFPropertyBool? ShowVerbPanels;
+
+    /// <summary>
+    /// Not a BYOND attribute: "tabs" (the default) shows one panel at a time under a row of tabs.
+    /// "menu" shows one verb panel at a time under a heading that names it, which opens a menu of the others.
+    /// Its verbs are in two columns in alphabetical order, whatever their case, and scroll. A menu has no stat panels.
+    /// Set when the skin is loaded.
+    /// </summary>
+    [DataField("panel-style")]
+    public DMFPropertyString PanelStyle = new("tabs");
+
+    /// <summary>
+    /// Not a BYOND attribute: panes to show as tabs among the stat panels, after the first one, by their ids
+    /// separated by commas. A tab is named after its pane's title, and the game can show it by setting
+    /// client.statpanel to that name, as it would a stat panel.
+    /// </summary>
+    [DataField("pane-tabs")]
+    public DMFPropertyString PaneTabs = new("");
 }
 
 public sealed partial class ControlDescriptorMap : ControlDescriptor {
@@ -323,6 +448,13 @@ public sealed partial class ControlDescriptorLabel : ControlDescriptor {
     public DMFPropertyString ImageMode = new("stretch");
     [DataField("keep-aspect")]
     public DMFPropertyBool KeepAspect = new(false);
+
+    /// <summary>
+    /// Not a BYOND attribute: the label shows the connection to the server in place of its text: a dot from green to red
+    /// and the round trip in milliseconds, or "No response" when the server has sent nothing for a few seconds
+    /// </summary>
+    [DataField("show-connection")]
+    public DMFPropertyBool ShowConnection = new(false);
 }
 
 public sealed partial class ControlDescriptorGrid : ControlDescriptor {
@@ -383,6 +515,13 @@ public sealed partial class ControlDescriptorBar : ControlDescriptor {
     public DMFPropertyNum Value = new(0f); //position of the progress bar
     [DataField("on-change")]
     public DMFPropertyString OnChange = new("");
+
+    /// <summary>
+    /// Not a BYOND attribute: a client setting this slider shows and changes, from 0 to 100.
+    /// <c>volume</c> is the client's master volume.
+    /// </summary>
+    [DataField("setting")]
+    public DMFPropertyString Setting = new("");
 }
 
 

@@ -217,7 +217,7 @@ public sealed partial class ScalingViewport : Control, IViewportControl {
     /// <summary>
     ///     Whether the view is drawn in 3D, which looks better drawn at the size it's shown at than zoomed.
     /// </summary>
-    private bool IsView3D => _overlayManager.TryGetOverlay<DreamViewOverlay>(out var overlay) && overlay.View3DActive;
+    private bool IsView3D => _overlayManager.TryGetOverlay<DreamViewOverlay>(out var overlay) && overlay.View3D.IsActive;
 
     private static bool IsWhole(float zoom) => zoom >= 1 && MathF.Abs(zoom - MathF.Round(zoom)) < 0.0001f;
 
@@ -265,7 +265,7 @@ public sealed partial class ScalingViewport : Control, IViewportControl {
 
     // Draw box in pixel coords to draw the viewport at.
     public UIBox2i GetDrawBox() {
-        DebugTools.AssertNotNull(_viewport);
+        EnsureViewportCreated(); // A map that has yet to be shown was never drawn
 
         var vpSize = _viewport!.Size;
         var ourSize = (Vector2)PixelSize;

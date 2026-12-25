@@ -95,7 +95,16 @@ public sealed partial class ControlMap(ControlDescriptor controlDescriptor, Cont
         var viewWidth = Math.Max(width, 1);
         var viewHeight = Math.Max(height, 1);
 
-        Viewport.ViewportSize = new Vector2i(viewWidth, viewHeight) * InterfaceManager.IconSize;
+        var viewportSize = new Vector2i(viewWidth, viewHeight) * InterfaceManager.IconSize;
+        var reshaped = viewportSize != Viewport.ViewportSize;
+        Viewport.ViewportSize = viewportSize;
+
+        // A CHILD that fits the map takes its new shape. Not while it's being made: no window is laid out yet.
+        if (reshaped && Viewport.Parent != null) {
+            foreach (var window in InterfaceManager.Windows.Values)
+                window.UpdateAnchors();
+        }
+
         if (MapDescriptor.IconSize.Value != 0) {
             // BYOND supports a negative number here (flips the view), but we're gonna enforce a positive number instead
             float iconSize = Math.Max(MapDescriptor.IconSize.Value, 1);
@@ -210,6 +219,8 @@ public sealed partial class ControlMap(ControlDescriptor controlDescriptor, Cont
     public override bool TryGetProperty(string property, [NotNullWhen(true)] out IDMFProperty? value) {
         switch (property) {
             case "view-size": // Size of the final viewport (resized and all) rather than the whole container
+                Window?.EnsureOSWindow();
+                Window?.EnsureLaidOut();
                 value = new DMFPropertyVec2(Viewport.GetDrawBox().Size);
                 return true;
             case "mouse-pos":

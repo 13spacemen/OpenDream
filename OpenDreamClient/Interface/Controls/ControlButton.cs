@@ -1,28 +1,69 @@
-﻿using System.Linq;
-using OpenDreamClient.Interface.Controls.UI;
+﻿using OpenDreamClient.Interface.Controls.UI;
 using OpenDreamClient.Resources;
 using OpenDreamClient.Resources.ResourceTypes;
 using OpenDreamShared.Interface.Descriptors;
 using OpenDreamShared.Interface.DMF;
 using Robust.Client.UserInterface;
 using Robust.Client.UserInterface.Controls;
+using Robust.Shared.Configuration;
 
 namespace OpenDreamClient.Interface.Controls;
 
 internal sealed partial class ControlButton(ControlDescriptor controlDescriptor, ControlWindow window) : InterfaceControl(controlDescriptor, window) {
+    [Dependency] private IConfigurationManager _configurationManager = default!;
+
     public const string StyleClassDMFButton = "DMFbutton";
 
-    private Button _button;
+    /// <summary>The text of a checkbox or radio button, which goes on the left next to its box</summary>
+    public const string StyleClassDMFCheckBox = "DMFCheckBox";
+
+    private ControlDescriptorButton ButtonDescriptor => (ControlDescriptorButton)ElementDescriptor;
+
+    /// <summary>A push button or pushbox. Null for a checkbox or radio button.</summary>
+    private Button? _button;
+
+    /// <summary>A checkbox or radio button, which have a box next to their text. Null for the others.</summary>
+    private CheckBox? _checkBox;
+
+    private static Thickness LabelMargin => DreamStylesheet.IsNanotrasen ? new Thickness(0, -2, 0, 0) : default;
+
+    private Label _label = default!;
+    /// <summary>The image and whether there was text when the button's children were last laid out</summary>
+    private (string Image, bool HasText) _imageLayout = (string.Empty, false);
+    /// <summary>The image with the text, which the theme draws in the text's color. Null for an image on its own.</summary>
+    private TextureRect? _icon;
+    private SkinSetting<bool>? _setting;
 
     protected override Control CreateUIElement() {
-        _button = new Button() {
+        // Which control the button is depends on its type, which skins don't change once it's made
+        var buttonType = ButtonDescriptor.ButtonType.Value.ToLowerInvariant();
+        if (buttonType is "checkbox" or "radio") {
+            _checkBox = new CheckBox {
+                ClipText = true
+            };
+
+            if (buttonType == "radio")
+                _checkBox.TextureRect.AddStyleClass(NanotrasenStylesheet.StyleClassRadio);
+
+            _checkBox.OnPressed += OnButtonClick;
+            _label = _checkBox.Label;
+            _label.HorizontalExpand = true; // A clipped label takes no room of its own
+            _label.Margin = new Thickness(6, 0, 0, 0);
+            _label.AddStyleClass(StyleClassDMFButton);
+            _label.AddStyleClass(StyleClassDMFCheckBox);
+            return _checkBox;
+        }
+
+        _button = new Button {
             ClipText = true
         };
 
         _button.OnPressed += OnButtonClick;
-        _button.OnButtonDown += _ => UpdateStyleBox(true);
-        _button.OnButtonUp += _ => UpdateStyleBox(false);
-        _button.Label.AddStyleClass(StyleClassDMFButton);
+        _button.OnButtonDown += _ => UpdateStyleBox(_button, true);
+        _button.OnButtonUp += _ => UpdateStyleBox(_button, false);
+        _label = _button.Label;
+        _label.Margin = LabelMargin;
+        _label.AddStyleClass(StyleClassDMFButton);
 
         return _button;
     }
@@ -30,69 +71,207 @@ internal sealed partial class ControlButton(ControlDescriptor controlDescriptor,
     protected override void UpdateElementDescriptor() {
         base.UpdateElementDescriptor();
 
-        ControlDescriptorButton controlDescriptor = (ControlDescriptorButton)ElementDescriptor;
+        UpdateSetting();
 
-        _button.Text = controlDescriptor.Text.Value;
-        UpdateStyleBox(false);
+        var isChecked = ButtonDescriptor.IsChecked.Value;
+        var textColor = DreamStylesheet.SkinTextColor(ButtonDescriptor.TextColor.Value);
 
-        if (!string.IsNullOrEmpty(controlDescriptor.Image.Value)) {
-            TextureRect image = new();
-            var dreamResourceManager = IoCManager.Resolve<IDreamResourceManager>();
-            dreamResourceManager.LookupResourceAsync(controlDescriptor.Image.AsRaw().Replace("\\","/"),
-                (resourceId) => dreamResourceManager.LoadResourceAsync<DMIResource>(resourceId, dmi => {
-                    image.Texture = dmi.Texture;
-                }),
-                () => _button.Text = "Bad Image Ref" //todo broken image texture
-            );
+        _label.Text = ButtonDescriptor.Text.Value;
+        _label.FontColorOverride = textColor;
 
-            image.Stretch = TextureRect.StretchMode.KeepCentered;
-            image.RectClipContent = true;
-            _button.RemoveAllChildren();
-            _button.AddChild(image);
+        if (_checkBox != null) {
+            _checkBox.Pressed = isChecked;
+            _checkBox.StyleBoxOverride = null;
+            return;
+        }
+
+        var button = _button!;
+        var isPushBox = ButtonDescriptor.ButtonType.Value.Equals("pushbox", StringComparison.OrdinalIgnoreCase);
+        button.ToggleMode = isPushBox;
+        button.Pressed = isPushBox && isChecked;
+
+        UpdateStyleBox(button, false);
+        UpdateImage(button);
+        UpdateTextStyle(button);
+    }
+
+    /// <summary>
+    /// The theme's text and icon colors on a filled or checked button. The label can be under an icon, where the
+    /// stylesheet can't tell which button it's on.
+    /// </summary>
+    private void UpdateTextStyle(Button button) {
+        var filled = button.HasStyleClass(NanotrasenStylesheet.StyleClassPrimary)
+                     || button.HasStyleClass(NanotrasenStylesheet.StyleClassDanger);
+
+        SetStyleClass(_label, NanotrasenStylesheet.StyleClassFilledLabel, filled && !button.Pressed);
+        SetStyleClass(_label, NanotrasenStylesheet.StyleClassCheckedLabel, button.Pressed);
+        if (_icon == null)
+            return;
+
+        SetStyleClass(_icon, NanotrasenStylesheet.StyleClassFilledLabel, filled && !button.Pressed);
+        SetStyleClass(_icon, NanotrasenStylesheet.StyleClassCheckedLabel, button.Pressed);
+    }
+
+    private static void SetStyleClass(Control control, string styleClass, bool has) {
+        if (has && !control.HasStyleClass(styleClass))
+            control.AddStyleClass(styleClass);
+        else if (!has)
+            control.RemoveStyleClass(styleClass);
+    }
+
+    private void UpdateImage(Button button) {
+        var imagePath = ButtonDescriptor.Image.Value;
+        var layout = (imagePath, !string.IsNullOrEmpty(ButtonDescriptor.Text.Value));
+        if (layout == _imageLayout)
+            return;
+
+        _imageLayout = layout;
+        _icon = null;
+        button.RemoveAllChildren();
+
+        // The label may be in the box of an earlier icon and text, laid out for it
+        _label.Orphan();
+        _label.Margin = LabelMargin;
+        _label.ClipText = true;
+        _label.HorizontalExpand = false;
+
+        if (string.IsNullOrEmpty(imagePath)) {
+            button.AddChild(_label);
+            return;
+        }
+
+        TextureRect image = new() {
+            Stretch = TextureRect.StretchMode.KeepCentered,
+            RectClipContent = true,
+            VerticalExpand = true
+        };
+
+        var dreamResourceManager = IoCManager.Resolve<IDreamResourceManager>();
+        dreamResourceManager.LookupResourceAsync(ButtonDescriptor.Image.AsRaw().Replace("\\","/"),
+            (resourceId) => dreamResourceManager.LoadResourceAsync<DMIResource>(resourceId, dmi => {
+                image.Texture = dmi.Texture;
+            }),
+            () => _label.Text = "Bad Image Ref" //todo broken image texture
+        );
+
+        if (DreamStylesheet.IsNanotrasen && !string.IsNullOrEmpty(ButtonDescriptor.Text.Value)) {
+            _icon = image;
+            image.AddStyleClass(NanotrasenStylesheet.StyleClassButtonIcon);
+
+            // The icon over its name, as Space Station 14's menu buttons have them, or beside it on a wide, low button
+            var size = ButtonDescriptor.Size;
+            var sideBySide = size.X >= size.Y * 3;
+
+            _label.Margin = new Thickness(0);
+            _label.ClipText = !sideBySide; // Beside the icon, the label is as wide as its text
+            image.VerticalExpand = !sideBySide;
+            _label.HorizontalExpand = !sideBySide;
+            button.AddChild(new BoxContainer {
+                Orientation = sideBySide ? BoxContainer.LayoutOrientation.Horizontal : BoxContainer.LayoutOrientation.Vertical,
+                SeparationOverride = sideBySide ? 8 : 2,
+                HorizontalAlignment = sideBySide ? Control.HAlignment.Center : Control.HAlignment.Stretch,
+                VerticalAlignment = Control.VAlignment.Center,
+                Children = { image, _label }
+            });
+        } else {
+            button.AddChild(image);
         }
     }
 
-    private void UpdateStyleBox(bool pressed) {
-        var descriptor = (ControlDescriptorButton)ElementDescriptor;
-        var background = descriptor.BackgroundColor.Value;
+    private void UpdateStyleBox(Button button, bool pressed) {
+        var background = ButtonDescriptor.BackgroundColor.Value;
 
-        _button.StyleBoxOverride = new StyleBoxBevel(
-            pressed ? StyleBoxBevel.Shape.Pressed : descriptor.IsChecked.Value ? StyleBoxBevel.Shape.Checked : StyleBoxBevel.Shape.Raised,
+        if (DreamStylesheet.IsNanotrasen) {
+            // The theme draws the button and its checked look, in the skin's color if it gave one
+            button.StyleBoxOverride = (background != Color.Transparent)
+                ? new StyleBoxChamfer { BackgroundColor = background, ChamferSize = 7f }
+                : null;
+            return;
+        }
+
+        button.StyleBoxOverride = new StyleBoxBevel(
+            pressed ? StyleBoxBevel.Shape.Pressed : ButtonDescriptor.IsChecked.Value ? StyleBoxBevel.Shape.Checked : StyleBoxBevel.Shape.Raised,
             background != Color.Transparent ? background : DreamStylesheet.DefaultBackgroundColor);
     }
 
     public override void SetProperty(string property, string value, bool manualWinset = false) {
         base.SetProperty(property, value, manualWinset);
-        if (property == "is-checked")
-            SetChecked(((ControlDescriptorButton)ElementDescriptor).IsChecked.Value);
+        if (property == "is-checked" && ButtonDescriptor.IsChecked.Value)
+            UncheckGroup(); // Only one button of a group can be down
     }
 
-    /// <summary>Only one button of a group can be down, so the others go up when this goes down</summary>
-    private void SetChecked(bool isChecked) {
-        var descriptor = (ControlDescriptorButton)ElementDescriptor;
-        descriptor.IsChecked = new DMFPropertyBool(isChecked);
-        UpdateStyleBox(false);
-
-        var group = descriptor.Group.Value;
-        if (!isChecked || string.IsNullOrEmpty(group) || Window == null)
+    /// <summary>
+    /// Follows the client setting in the setting attribute, which isn't a BYOND attribute
+    /// </summary>
+    private void UpdateSetting() {
+        var settingName = ButtonDescriptor.Setting.Value;
+        if (_setting?.Name == settingName)
             return;
 
-        foreach (var other in Window.ChildControls.OfType<ControlButton>()) {
-            if (other != this && other.ElementDescriptor is ControlDescriptorButton { IsChecked.Value: true } otherDescriptor && otherDescriptor.Group.Value == group)
-                other.SetChecked(false);
-        }
+        _setting?.Dispose();
+        _setting = null;
+        if (string.IsNullOrEmpty(settingName))
+            return;
+
+        _setting = SkinSetting.ForCheckBox(_configurationManager, settingName, value => {
+            if (ButtonDescriptor.IsChecked.Value == value)
+                return;
+
+            ButtonDescriptor.IsChecked = new DMFPropertyBool(value);
+            if (_setting != null) // Not while it's being made here, where the rest of this method shows the value
+                UpdateElementDescriptor();
+        });
+
+        if (_setting == null)
+            Logger.GetSawmill("opendream.interface").Warning($"Button \"{Id.Value}\" has an unknown setting \"{settingName}\"");
     }
 
     private void OnButtonClick(BaseButton.ButtonEventArgs args) {
-        ControlDescriptorButton controlDescriptor = (ControlDescriptorButton)ElementDescriptor;
+        var buttonType = ButtonDescriptor.ButtonType.Value.ToLowerInvariant();
+        var inGroup = !string.IsNullOrEmpty(ButtonDescriptor.Group.Value);
+        bool? newChecked = buttonType switch {
+            "pushbox" when inGroup => true, // Grouped pushboxes are radio buttons that look like buttons
+            "pushbox" or "checkbox" => !ButtonDescriptor.IsChecked.Value,
+            "radio" => true,
+            _ => null
+        };
 
-        if (controlDescriptor.ButtonType.Value == "pushbox") {
-            // One in a group is only let up by another one of it
-            SetChecked(!controlDescriptor.IsChecked.Value || !string.IsNullOrEmpty(controlDescriptor.Group.Value));
+        if (newChecked is { } isChecked) {
+            ButtonDescriptor.IsChecked = new DMFPropertyBool(isChecked);
+            if (isChecked)
+                UncheckGroup();
+
+            UpdateElementDescriptor();
+            _setting?.Set(isChecked);
         }
 
-        if (!string.IsNullOrEmpty(controlDescriptor.Command.Value)) {
-            InterfaceManager.RunCommand(controlDescriptor.Command.AsRaw());
+        if (!string.IsNullOrEmpty(ButtonDescriptor.Command.Value)) {
+            InterfaceManager.RunCommand(ButtonDescriptor.Command.AsRaw());
         }
+    }
+
+    /// <summary>
+    /// Unchecks the other radio buttons and pushboxes in this one's group, in the same window
+    /// </summary>
+    private void UncheckGroup() {
+        var group = ButtonDescriptor.Group.Value;
+        if (string.IsNullOrEmpty(group) || Window == null)
+            return;
+
+        foreach (var control in Window.ChildControls) {
+            if (control == this || control is not ControlButton other)
+                continue;
+            if (other.ButtonDescriptor.Group.Value != group || !other.ButtonDescriptor.IsChecked.Value)
+                continue;
+
+            other.ButtonDescriptor.IsChecked = new DMFPropertyBool(false);
+            other.UpdateElementDescriptor();
+        }
+    }
+
+    public override void Shutdown() {
+        base.Shutdown();
+        _setting?.Dispose();
+        _setting = null;
     }
 }

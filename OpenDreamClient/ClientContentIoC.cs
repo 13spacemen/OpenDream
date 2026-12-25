@@ -2,6 +2,7 @@
 using OpenDreamClient.Interface;
 using OpenDreamClient.Rendering;
 using OpenDreamClient.Rendering.Particles;
+using OpenDreamClient.Rendering.View3D;
 using OpenDreamClient.Replays;
 using OpenDreamClient.Resources;
 using OpenDreamClient.States;
@@ -19,5 +20,6 @@ public static class ClientContentIoC {
         IoCManager.Register<TextureMasks>();
         IoCManager.Register<FileUploadManager>();
         IoCManager.Register<MainWindowFocus>();
+        IoCManager.Register<ClientView3DRulesManager>();
     }
 }

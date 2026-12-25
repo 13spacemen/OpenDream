@@ -27,18 +27,14 @@
     <ProjectReference Include="..\Content.Tests\Content.Tests.csproj" />
     <ProjectReference Include="..\DMCompiler\DMCompiler.csproj" />
   </ItemGroup>
+  <ItemGroup>
+    <NuGetAuditSuppress Include="https://github.com/advisories/GHSA-r5w3-c3gf-w53h" />
+  </ItemGroup>
 
   <Import Project="..\RobustToolbox\Imports\Client.props" />
   <Import Project="..\RobustToolbox\Imports\Server.props" />
   <Import Project="..\RobustToolbox\Imports\Shared.props" />
   <Import Project="..\RobustToolbox\Imports\Testing.props" />
-
-  <ItemGroup>
-    <!--
-    ImageSharp advisories that need to be suppressed pending a more permanent fix
-    -->
-    <NuGetAuditSuppress Include="https://github.com/advisories/GHSA-v76p-62qx-wwq2" />
-  </ItemGroup>
 
   <ItemGroup>
     <DMProject Include="$(ProjectDir)\DMProject\**" />

@@ -62,7 +62,7 @@ internal sealed partial class ContextMenuPopup : Popup {
 
         // In the 3D view (opendream.view3d), list what's on the ground under the mouse
         if (_overlayManager.TryGetOverlay<DreamViewOverlay>(out var viewOverlay) &&
-            viewOverlay.View3DScreenToGround(mapCoords.Position) is { } ground)
+            viewOverlay.View3D.ScreenToGround(mapCoords.Position) is { } ground)
             mapCoords = new MapCoordinates(ground, mapCoords.MapId);
 
         // TODO: Even quite distant entities could have transformed bounding boxes that intersect with mapCoords. 10 tile radius is good for now...

@@ -192,6 +192,7 @@ public sealed partial class GameTests {
             mob.SetVariable("loc", new DreamValue(holder));
             Assert.That(CanUse(target, inOView), Is.False, "From inside something");
 
+            connection.Mob = null; // Deleting their mob would disconnect them
             mob.Delete();
             target.Delete();
             holder.Delete();

@@ -6,16 +6,14 @@
         <Nullable>enable</Nullable>
         <NoWarn>NU1507</NoWarn>
         <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
+        <ManagePackageVersionsCentrally>true</ManagePackageVersionsCentrally>
     </PropertyGroup>
-
     <ItemGroup>
-      <!--
-      ImageSharp advisories that need to be suppressed pending a more permanent fix
-      -->
-      <NuGetAuditSuppress Include="https://github.com/advisories/GHSA-v76p-62qx-wwq2" />
+      <NuGetAuditSuppress Include="https://github.com/advisories/GHSA-r5w3-c3gf-w53h" />
     </ItemGroup>
-
     <ItemGroup>
       <ProjectReference Include="..\RobustToolbox\Robust.Packaging\Robust.Packaging.csproj" />
+      <!-- For the version in our Directory.Packages.props, as in OpenDreamPackaging. -->
+      <PackageReference Include="YamlDotNet" />
     </ItemGroup>
 </Project>

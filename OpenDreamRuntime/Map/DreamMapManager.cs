@@ -203,6 +203,12 @@ public sealed partial class DreamMapManager : IDreamMapManager {
         SetTurf((turf.X, turf.Y), turf.Z, type, creationArguments);
     }
 
+    public void SetDefaultTurf(DreamObjectTurf turf) {
+        var defaultTurfDef = _objectTree.GetTreeEntry(_defaultTurf.Type).ObjectDefinition;
+
+        SetTurf(turf, defaultTurfDef, new(new DreamValue(turf)));
+    }
+
     /// <summary>
     /// Caches the turf/area appearance pair instead of recreating and re-registering it for every turf in the game.
     /// This is cleared out when an area appearance changes
@@ -448,7 +454,7 @@ public sealed partial class DreamMapManager : IDreamMapManager {
         }
 
         cell.Turf.DecRef();
-        cell.Turf.Delete();
+        cell.Turf.DeleteWithCell();
     }
 
     private bool IsInvalidCoordinate(Vector2i pos, int z) {
@@ -524,7 +530,13 @@ public sealed partial class DreamMapManager : IDreamMapManager {
                 if (definition.HasVariable(varOverride.Key)) {
                     using var overrideValue = _objectTree.GetDreamValueFromJsonElement(varOverride.Value);
 
-                    definition.Variables[varOverride.Key] = overrideValue;
+                    if (mapObject.InitProcVarOverrides?.Contains(varOverride.Key) is true) {
+                        definition.InitProcVarOverrides ??= new();
+                        definition.InitProcVarOverrides[varOverride.Key] = overrideValue;
+                    } else {
+                        definition.Variables[varOverride.Key] = overrideValue;
+                    }
+
                     overrideValue.IncRef();
                 }
             }
@@ -643,6 +655,12 @@ public interface IDreamMapManager {
     public void UpdateTiles();
 
     public void SetTurf(DreamObjectTurf turf, DreamObjectDefinition type, DreamProcArguments creationArguments);
+
+    /// <summary>
+    /// Replaces a turf with a new one of the world.turf type
+    /// </summary>
+    public void SetDefaultTurf(DreamObjectTurf turf);
+
     public void SetTurfAppearance(DreamObjectTurf turf, ImmutableAppearance appearance);
     public void SetTurfAppearance(DreamObjectTurf turf, MutableAppearance appearance);
     public void UpdateTileFlags(DreamObjectTurf turf);

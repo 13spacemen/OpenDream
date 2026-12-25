@@ -13,7 +13,12 @@ namespace DMCompiler.Compiler.DMPreprocessor;
 public sealed class DMPreprocessor(DMCompiler compiler, bool enableDirectives) : IEnumerable<Token> {
     private readonly DMPreprocessorParser _dmPreprocessorParser = new(compiler);
     public readonly List<string> IncludedMaps = new(8);
-    public string? IncludedInterface;
+
+    /// <summary>
+    /// Every interface file included, in order. The first is the game's skin. Any others are skins players can pick
+    /// instead, which isn't BYOND behaviour: BYOND takes one.
+    /// </summary>
+    public readonly List<string> IncludedInterfaces = new(1);
 
     //Every include pushes a new lexer that gets popped once the included file is finished
     private readonly Stack<DMPreprocessorLexer> _lexerStack =  new(8); // Capacity Note: TG peaks at 4 at time of writing
@@ -24,6 +29,9 @@ public sealed class DMPreprocessor(DMCompiler compiler, bool enableDirectives) :
     private readonly HashSet<string> _includedFiles = new(5120); // Capacity Note: TG peaks at 4860 at time of writing
     private readonly Stack<Token> _unprocessedTokens = new(8192); // Capacity Note: TG peaks at 6802 at time of writing
     private readonly List<Token> _expandedMacro = new(); // Reused List for assembling an expanded macro
+
+    /// Files marked with "#pragma multiple" that can be #include-d multiple times
+    private readonly HashSet<string> _multipleIncludeFiles = new();
 
     private readonly Dictionary<string, DMMacro> _defines = new(12288) { // Capacity Note: TG peaks at 9827 at time of writing. Current value is arbitrarily 4096 * 3.
         { "__LINE__", new DMMacroLine() },
@@ -55,7 +63,7 @@ public sealed class DMPreprocessor(DMCompiler compiler, bool enableDirectives) :
                     _bufferedWhitespace.Push(token);
                     break;
                 case TokenType.EndOfFile:
-                    _lexerStack.Pop();
+                    _lexerStack.Pop().Dispose();
                     yield return new Token(TokenType.Newline, "\n", token.Location, null);
                     break;
                 case TokenType.Newline:
@@ -186,7 +194,7 @@ public sealed class DMPreprocessor(DMCompiler compiler, bool enableDirectives) :
     }
 
     public void DefineMacro(string key, string value) {
-        var lexer = new DMPreprocessorLexer(compiler, null, "<command line>", value);
+        using var lexer = new DMPreprocessorLexer(compiler, null, "<command line>", value);
         var list = new List<Token>();
 
         while (lexer.NextToken() is { Type: not TokenType.EndOfFile } token) {
@@ -199,11 +207,9 @@ public sealed class DMPreprocessor(DMCompiler compiler, bool enableDirectives) :
     // NB: Pushes files to a stack, so call in reverse order if you are
     // including multiple files.
     public void IncludeFile(string? includeDir, string file, bool isDMStandard, Location? includedFrom = null) {
-        string filePath = Path.Combine(includeDir ?? string.Empty, file);
-        filePath = filePath.Replace('\\', Path.DirectorySeparatorChar);
-        filePath = Path.GetFullPath(filePath); // Strips out path operators
+        string filePath = FullIncludePath(includeDir, file);
 
-        if (_includedFiles.Contains(filePath)) {
+        if (_includedFiles.Contains(filePath) && !_multipleIncludeFiles.Contains(filePath)) {
             compiler.Emit(WarningCode.FileAlreadyIncluded, includedFrom ?? Location.Internal, $"File \"{filePath}\" was already included");
             return;
         }
@@ -222,17 +228,7 @@ public sealed class DMPreprocessor(DMCompiler compiler, bool enableDirectives) :
                 IncludedMaps.Add(filePath);
                 break;
             case ".dmf":
-                if (IncludedInterface != null) {
-                    if(IncludedInterface == filePath) {
-                        compiler.Emit(WarningCode.FileAlreadyIncluded, includedFrom ?? Location.Internal, $"Interface \"{filePath}\" was already included");
-                        break;
-                    }
-
-                    compiler.Emit(WarningCode.InvalidInclusion, includedFrom ?? Location.Internal, $"Attempted to include a second interface file ({filePath}) while one was already included ({IncludedInterface})");
-                    break;
-                }
-
-                IncludedInterface = filePath;
+                IncludedInterfaces.Add(filePath); // Including it twice was caught above
                 break;
             case ".dms":
                 // Webclient interface file. Probably never gonna be supported.
@@ -242,6 +238,12 @@ public sealed class DMPreprocessor(DMCompiler compiler, bool enableDirectives) :
                 PreprocessFile(includeDir, file, isDMStandard);
                 break;
         }
+    }
+
+    private static string FullIncludePath(string? includeDir, string file) {
+        string filePath = Path.Combine(includeDir ?? string.Empty, file);
+        filePath = filePath.Replace('\\', Path.DirectorySeparatorChar);
+        return Path.GetFullPath(filePath); // Strips out path operators
     }
 
     public void PreprocessFile(string? includeDir, string file, bool isDMStandard) {
@@ -621,10 +623,15 @@ public sealed class DMPreprocessor(DMCompiler compiler, bool enableDirectives) :
 
     private void HandlePragmaDirective() {
         Token warningNameToken = GetNextToken(true);
+
         WarningCode warningCode;
         switch(warningNameToken.Type) {
             case TokenType.DM_Preproc_Identifier: {
-                if (!Enum.TryParse(warningNameToken.Text, out warningCode)) {
+                if (warningNameToken.Text is "multiple") { // #pragma multiple
+                    DMPreprocessorLexer currentLexer = _lexerStack.Peek();
+                    _multipleIncludeFiles.Add(FullIncludePath(currentLexer.IncludeDirectory, currentLexer.File));
+                    return;
+                } else if (!Enum.TryParse(warningNameToken.Text, out warningCode)) {
                     compiler.Emit(WarningCode.InvalidWarningCode, warningNameToken.Location, $"Warning '{warningNameToken.PrintableText}' does not exist");
                     GetLineOfTokens(); // consume what's on this line and leave
                     return;

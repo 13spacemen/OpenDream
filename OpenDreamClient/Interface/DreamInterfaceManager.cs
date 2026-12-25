@@ -14,6 +14,7 @@ using OpenDreamShared.Interface.DMF;
 using OpenDreamClient.Interface.Prompts;
 using OpenDreamClient.Resources;
 using OpenDreamClient.Rendering;
+using OpenDreamClient.Rendering.View3D;
 using OpenDreamClient.Resources.ResourceTypes;
 using OpenDreamClient.States;
 using OpenDreamShared.Dream;
@@ -23,6 +24,7 @@ using Robust.Client.Input;
 using Robust.Client.ResourceManagement;
 using Robust.Client.UserInterface;
 using Robust.Client.UserInterface.Controls;
+using Robust.Client.WebView;
 using Robust.Shared.Configuration;
 using Robust.Shared.Input.Binding;
 using Robust.Shared.ContentPack;
@@ -35,7 +37,6 @@ using Robust.Shared.Utility;
 using SixLabors.ImageSharp;
 using System.Linq;
 using System.Web;
-using Robust.Shared.Map;
 
 namespace OpenDreamClient.Interface;
 
@@ -63,6 +64,7 @@ internal sealed partial class DreamInterfaceManager : IDreamInterfaceManager {
     [Dependency] private IConfigurationManager _configurationManager = default!;
     [Dependency] private IEntityManager _entityManager = default!;
     [Dependency] private IDreamSoundEngine _soundEngine = default!;
+    [Dependency] private ClientView3DRulesManager _view3DRules = default!;
 
     private readonly ISawmill _sawmill = Logger.GetSawmill("opendream.interface");
 
@@ -81,7 +83,6 @@ internal sealed partial class DreamInterfaceManager : IDreamInterfaceManager {
     public Dictionary<string, ControlWindow> Windows { get; } = new();
     public Dictionary<string, InterfaceMenu> Menus { get; } = new();
     public Dictionary<string, InterfaceMacroSet> MacroSets { get; } = new();
-    private Dictionary<WindowId, ControlWindow> ClydeWindowIdToControl { get; } = new();
     public CursorHolder Cursors { get; private set; } = default!;
 
     public ViewRange View {
@@ -104,6 +105,7 @@ internal sealed partial class DreamInterfaceManager : IDreamInterfaceManager {
     private string _worldName = string.Empty;
     private string? _interfaceSource; // What the current interface was made from
     private readonly List<PromptWindow> _openPrompts = new();
+    private View3DMovement _view3DMovement = default!;
     private string? _commandProblem; // What the status bar was last told is wrong with a typed command
     private readonly List<PromptHostWindow> _promptHosts = new();
 
@@ -160,85 +162,31 @@ internal sealed partial class DreamInterfaceManager : IDreamInterfaceManager {
         });
     }
 
-    // Movement the 3D view turned along with its camera: each held key's turned dir, by verb and the dir it was given,
-    // and each repeating command's turned command. Released as they were pressed, even if the camera has turned since.
-    private readonly Dictionary<(string Verb, int Dir), int> _view3DHeldDirs = new();
-    private readonly Dictionary<string, string> _view3DRepeatingCommands = new();
-    private readonly HashSet<string> _view3DTurnVerbs = new(StringComparer.OrdinalIgnoreCase);
-
-    private static readonly (string Name, AtomDirection Direction)[] DirectionNames = [
-        // Longest first, so "northeast" isn't taken for "north"
-        ("northeast", AtomDirection.Northeast), ("northwest", AtomDirection.Northwest),
-        ("southeast", AtomDirection.Southeast), ("southwest", AtomDirection.Southwest),
-        ("north", AtomDirection.North), ("south", AtomDirection.South),
-        ("east", AtomDirection.East), ("west", AtomDirection.West)
-    ];
+    private bool _numpadEnterIsReturn;
 
     /// <summary>
-    /// With the 3D view's camera turned, a key moves the player the way it points on screen: up moves the way the camera
-    /// looks. Turns a movement command to the dir that is on the map. See opendream.view3d_turn_verbs.
+    /// Gives a browser the numpad's Enter as the main Enter key, as BYOND's browser does. RT has no browser key code
+    /// for the numpad's Enter, so pages got a key they couldn't name, and it renamed nothing in a tgui window.
     /// </summary>
-    private string TurnMovementForView3D(string fullCommand, bool repeating) {
-        var heading = _configurationManager.GetCVar(OpenDreamCVars.View3D)
-            ? (_configurationManager.GetCVar(OpenDreamCVars.View3DHeading) % 4 + 4) % 4
-            : 0;
-        var parts = fullCommand.Split(' ', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
-        if (parts.Length == 0)
-            return fullCommand;
+    private void NumpadEnterToBrowser(KeyEventArgs args, KeyEventType type) {
+        if (args.Key != Keyboard.Key.NumpadEnter)
+            return;
 
-        var verb = parts[0];
-        if (parts.Length >= 2 && _view3DTurnVerbs.Contains(verb) &&
-            int.TryParse(parts[1], NumberStyles.Integer, CultureInfo.InvariantCulture, out var dir)) {
-            var key = (verb.ToLowerInvariant(), dir);
-            int turnedDir;
+        if (type == KeyEventType.Up) {
+            if (!_numpadEnterIsReturn)
+                return;
 
-            if (parts.Length >= 3 && float.TryParse(parts[2], NumberStyles.Float, CultureInfo.InvariantCulture, out var pressed)) {
-                if (pressed != 0) {
-                    turnedDir = View3DTurn.TurnMask(dir, heading);
-                    _view3DHeldDirs[key] = turnedDir;
-                } else { // Released: the way it went when pressed
-                    turnedDir = _view3DHeldDirs.Remove(key, out var held) ? held : dir;
-                }
-            } else {
-                turnedDir = View3DTurn.TurnMask(dir, heading);
-            }
-
-            if (turnedDir == dir)
-                return fullCommand;
-
-            parts[1] = turnedDir.ToString(CultureInfo.InvariantCulture);
-            return string.Join(' ', parts);
+            _numpadEnterIsReturn = false;
+            _inputManager.KeyUp(new KeyEventArgs(Keyboard.Key.Return, false, args.Alt, args.Control, args.Shift, args.System, args.ScanCode));
+            return;
         }
 
-        if (repeating)
-            _view3DRepeatingCommands.Remove(fullCommand);
-        if (heading == 0 || parts.Length != 1)
-            return fullCommand;
+        if (_uiManager.KeyboardFocused is not WebViewControl)
+            return;
 
-        // Verbs named for a direction: .north, northface
-        var prefix = verb.StartsWith('.') ? 1 : 0;
-        foreach (var (name, direction) in DirectionNames) {
-            if (verb.Length < prefix + name.Length ||
-                string.Compare(verb, prefix, name, 0, name.Length, StringComparison.OrdinalIgnoreCase) != 0)
-                continue;
-
-            // Not the diagonals: SS13 games use .northwest and the like as hotkeys (drop, throw, swap hands, use)
-            if (direction is AtomDirection.Northeast or AtomDirection.Northwest or AtomDirection.Southeast or AtomDirection.Southwest)
-                return fullCommand;
-
-            var turnedDirection = View3DTurn.TurnDirection(direction, heading);
-            var turnedName = DirectionNames.First(entry => entry.Direction == turnedDirection).Name;
-            var turned = verb[..prefix] + turnedName + verb[(prefix + name.Length)..];
-            if (!_entitySystemManager.TryGetEntitySystem(out ClientVerbSystem? verbSystem) ||
-                verbSystem.FindVerbWithCommandName(turned.ToLowerInvariant()) == null)
-                return fullCommand;
-
-            if (repeating)
-                _view3DRepeatingCommands[fullCommand] = turned;
-            return turned;
-        }
-
-        return fullCommand;
+        args.Handle();
+        _numpadEnterIsReturn = true;
+        _inputManager.KeyDown(new KeyEventArgs(Keyboard.Key.Return, type == KeyEventType.Repeat, args.Alt, args.Control, args.Shift, args.System, args.ScanCode));
     }
 
     /// <summary>
@@ -277,10 +225,8 @@ internal sealed partial class DreamInterfaceManager : IDreamInterfaceManager {
 
     public void Initialize() {
         SetupBaseDreamBinds();
-        _configurationManager.OnValueChanged(OpenDreamCVars.View3DTurnVerbs, verbs => {
-            _view3DTurnVerbs.Clear();
-            _view3DTurnVerbs.UnionWith(verbs.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries));
-        }, true);
+        _view3DMovement = new(_view3DRules, verb => _entitySystemManager.TryGetEntitySystem(out ClientVerbSystem? verbSystem) &&
+                                      verbSystem.FindVerbWithCommandName(verb.ToLowerInvariant()) != null);
         _inputManager.SetInputCommand(OpenDreamKeyFunctions.View3DToggle,
             InputCmdHandler.FromDelegate(_ => ToggleView3D(), handle: false));
         _inputManager.SetInputCommand(OpenDreamKeyFunctions.View3DTurnClockwise,
@@ -291,6 +237,7 @@ internal sealed partial class DreamInterfaceManager : IDreamInterfaceManager {
             InputCmdHandler.FromDelegate(_ => ActiveOutput?.Copy(), handle: false));
         _inputManager.SetInputCommand(EngineKeyFunctions.TextSelectAll,
             InputCmdHandler.FromDelegate(_ => ActiveOutput?.SelectAll(), handle: false));
+        _inputManager.FirstChanceOnKeyEvent += NumpadEnterToBrowser;
 
         Cursors = new(_clyde);
 
@@ -313,6 +260,7 @@ internal sealed partial class DreamInterfaceManager : IDreamInterfaceManager {
         _netManager.RegisterNetMessage<MsgFtp>(RxFtp);
         _netManager.RegisterNetMessage<MsgLoadInterface>(RxLoadInterface);
         _netManager.RegisterNetMessage<MsgAckLoadInterface>();
+        _netManager.RegisterNetMessage<MsgRequestSkin>();
         _netManager.RegisterNetMessage<MsgUpdateClientInfo>(RxUpdateClientInfo);
         _clyde.OnWindowFocused += OnWindowFocused;
         _client.RunLevelChanged += OnRunLevelChanged;
@@ -320,11 +268,31 @@ internal sealed partial class DreamInterfaceManager : IDreamInterfaceManager {
     }
 
     private void RxUpdateStatPanels(MsgUpdateStatPanels message) {
-        DefaultInfo?.UpdateStatPanels(message);
+        foreach (var info in InfoControls)
+            info.UpdateStatPanels(message);
     }
 
     private void RxSelectStatPanel(MsgSelectStatPanel message) {
-        DefaultInfo?.SelectStatPanel(message.StatPanel);
+        foreach (var info in InfoControls)
+            info.SelectStatPanel(message.StatPanel);
+    }
+
+    /// <summary>
+    /// The info controls that show the stat or verb panels: the default one, and any other a skin gives
+    /// show-stat-panels or show-verb-panels, which aren't BYOND attributes. BYOND fills only the default one.
+    /// </summary>
+    public IEnumerable<ControlInfo> InfoControls {
+        get {
+            if (DefaultInfo != null)
+                yield return DefaultInfo;
+
+            foreach (var window in Windows.Values) {
+                foreach (var control in window.ChildControls) {
+                    if (control is ControlInfo info && info != DefaultInfo && info.ShowsPanelsOfItsOwn)
+                        yield return info;
+                }
+            }
+        }
     }
 
     private void RxOutput(MsgOutput pOutput) {
@@ -524,6 +492,20 @@ internal sealed partial class DreamInterfaceManager : IDreamInterfaceManager {
     }
 
     private void RxLoadInterface(MsgLoadInterface message) {
+        Skins = message.Skins;
+        CurrentSkin = message.Skin;
+
+        // The player may have picked another of the game's skins for this server, which the server sends instead.
+        // Asked only once, so a skin that won't come can't keep the client from joining. When the world restarts, it's already theirs.
+        if (!_skinRequested && !message.WorldRestarted) {
+            ReadSavedParams();
+            if (GetSavedSkin() is { } savedSkin && savedSkin != message.Skin && message.Skins.Contains(savedSkin)) {
+                _skinRequested = true;
+                _netManager.ClientSendMessage(new MsgRequestSkin { Skin = savedSkin });
+                return;
+            }
+        }
+
         string? interfaceText = message.InterfaceText;
         if (interfaceText == null) {
             if (!_resourceManager.TryContentFileRead(DefaultInterfaceFile.CanonPath, out var defaultInterface)) {
@@ -579,9 +561,10 @@ internal sealed partial class DreamInterfaceManager : IDreamInterfaceManager {
         if (args.NewLevel is not (ClientRunLevel.Initialize or ClientRunLevel.Error))
             return;
 
-        // Left the server, or a replay. The next one has its own name.
+        // Left the server, or a replay. The next one has its own name, and is asked for the player's skin.
         _worldName = string.Empty;
         _oldMaps = null;
+        _skinRequested = false;
         _clyde.MainWindow.Title = ControlWindow.DefaultMainTitle;
     }
 
@@ -803,6 +786,35 @@ internal sealed partial class DreamInterfaceManager : IDreamInterfaceManager {
         return null;
     }
 
+    /// <summary>
+    /// The skins the game has, the game's own first. More than one only if it included more than one .dmf.
+    /// </summary>
+    public IReadOnlyList<string> Skins { get; private set; } = [];
+
+    /// <summary>The skin that's loaded, one of <see cref="Skins"/>, or empty if the game has none</summary>
+    public string CurrentSkin { get; private set; } = string.Empty;
+
+    /// <summary>Whether the server was asked for the player's skin on this connection</summary>
+    private bool _skinRequested;
+
+    /// <summary>
+    /// Remembers the skin for this server and reconnects to load it. Reconnecting has the game set up the new skin,
+    /// as it does whenever a player joins.
+    /// </summary>
+    private void SwitchSkin(string skin) {
+        if (!Skins.Contains(skin)) {
+            ShowCommandProblem($"This game has no skin \"{skin}\". Its skins are {string.Join(", ", Skins)}.", null, true);
+            return;
+        }
+
+        if (_savedParamsFile == null) // In a replay
+            return;
+
+        SaveSkin(skin);
+        if (skin != CurrentSkin)
+            _stateManager.Reconnect();
+    }
+
     public void ShowCommandProblem(string problem, string? usage, bool inStatusBar) {
         DefaultOutput?.Output((usage == null ? problem : $"{problem}\n{usage}").Replace("&", "&amp;").Replace("<", "&lt;"), null);
 
@@ -837,6 +849,11 @@ internal sealed partial class DreamInterfaceManager : IDreamInterfaceManager {
 
             case not null when fullCommand.StartsWith(".reconnect"):
                 _stateManager.Reconnect();
+                break;
+
+            case not null when fullCommand.StartsWith(".skin"):
+                // Not a BYOND command: switches to another of the game's skins, which it can have more than one of
+                SwitchSkin(fullCommand[".skin".Length..].Trim().Trim('"'));
                 break;
 
             case not null when fullCommand.StartsWith(".screenshot"):
@@ -893,7 +910,7 @@ internal sealed partial class DreamInterfaceManager : IDreamInterfaceManager {
             }
 
             default: {
-                fullCommand = TurnMovementForView3D(fullCommand!, repeating);
+                fullCommand = _view3DMovement.Turn(fullCommand!, View3DControls.GetHeading(_configurationManager), repeating);
 
                 int nameEnd = fullCommand.AsSpan().IndexOfAny(' ', '\t');
                 string command = (nameEnd == -1 ? fullCommand : fullCommand[..nameEnd]).ToLowerInvariant(); // Case-insensitive
@@ -932,8 +949,7 @@ internal sealed partial class DreamInterfaceManager : IDreamInterfaceManager {
     }
 
     public void StopRepeatingCommand(string command) {
-        if (_view3DRepeatingCommands.Remove(command, out var turned)) // Started as the 3D view turned it
-            command = turned;
+        command = _view3DMovement.Release(command);
 
         string[] argsRaw = command.Split(' ', 2, StringSplitOptions.TrimEntries);
         string parsedCommand = argsRaw[0].ToLowerInvariant(); // Case-insensitive
@@ -1397,6 +1413,17 @@ internal sealed partial class DreamInterfaceManager : IDreamInterfaceManager {
         }
     }
 
+    /// <summary>
+    /// Has every window and control follow a change to the theme's colors
+    /// </summary>
+    public void ApplyTheme() {
+        foreach (var window in Windows.Values) {
+            window.ApplyTheme();
+            foreach (var control in window.ChildControls)
+                control.ApplyTheme();
+        }
+    }
+
     public void ClearInterface() {
         Reset();
         DismissPrompts();
@@ -1404,6 +1431,7 @@ internal sealed partial class DreamInterfaceManager : IDreamInterfaceManager {
 
         DefaultWindow?.UIElement.Orphan();
         DefaultWindow = null;
+        DreamStylesheet.SetTheme(_uiManager, null); // The main menu has the default look
         DefaultOutput = null;
         DefaultInfo = null;
         DefaultMap = null;
@@ -1431,7 +1459,6 @@ internal sealed partial class DreamInterfaceManager : IDreamInterfaceManager {
         Windows.Clear();
         Menus.Clear();
         MacroSets.Clear();
-        ClydeWindowIdToControl.Clear(); // The next interface adds its own windows, the main one again
 
         _inputManager.ResetAllBindings();
         SetupBaseDreamBinds();
@@ -1439,6 +1466,12 @@ internal sealed partial class DreamInterfaceManager : IDreamInterfaceManager {
 
     private void LoadInterface(InterfaceDescriptor descriptor) {
         InterfaceDescriptor = descriptor;
+
+        var defaultWindow = descriptor.WindowDescriptors.FirstOrDefault(window => window.IsDefault.Value);
+        DreamStylesheet.SetTheme(_uiManager, defaultWindow?.Theme.Value);
+        if (defaultWindow != null) {
+            DreamStylesheet.SetThemeSettings(_uiManager, DreamStylesheet.ThemeSettingsOf(defaultWindow));
+        }
 
         foreach (MacroSetDescriptor macroSet in descriptor.MacroSetDescriptors) {
             LoadDescriptor(macroSet);
@@ -1470,6 +1503,10 @@ internal sealed partial class DreamInterfaceManager : IDreamInterfaceManager {
         if (DefaultWindow == null)
             throw new Exception("Given DMF did not have a default window");
 
+        // Verbs that came before the interface go in its info controls now
+        if (_entitySystemManager.TryGetEntitySystem(out ClientVerbSystem? verbSystem))
+            verbSystem.RefreshVerbs();
+
         LoadSavedParams();
 
         DefaultWindow.SetWorldName(_worldName); // The server only sends it again when it changes
@@ -1479,20 +1516,15 @@ internal sealed partial class DreamInterfaceManager : IDreamInterfaceManager {
         LayoutContainer.SetAnchorBottom(DefaultWindow.UIElement, 1);
 
         _uiManager.StateRoot.AddChild(DefaultWindow.UIElement);
-
-        if (DefaultWindow.GetClydeWindow() is { } clydeWindow) {
-            ClydeWindowIdToControl.Add(clydeWindow.Id, DefaultWindow);
-        }
     }
 
     private void OnWindowFocused(WindowFocusedEventArgs args) {
-        if (ClydeWindowIdToControl.TryGetValue(args.Window.Id, out var controlWindow)) {
+        if (Windows.Values.FirstOrDefault(window => window.GetClydeWindow() == args.Window) is { } controlWindow) {
             _sawmill.Verbose($"window id {controlWindow.Id} was {(args.Focused ? "focused" : "defocused")}");
             WindowDescriptor descriptor = (WindowDescriptor)controlWindow.ElementDescriptor;
             descriptor.Focus = new DMFPropertyBool(args.Focused);
             if (args.Focused && MacroSets.TryGetValue(descriptor.Macro.AsRaw(), out var windowMacroSet)) {
-                _sawmill.Verbose($"Activating macroset {descriptor.Macro}");
-                windowMacroSet.SetActive();
+                InterfaceMacroSet.SetActive(_inputManager, windowMacroSet);
             }
         } else {
             _sawmill.Verbose($"window id was not found (probably a modal) but was {(args.Focused ? "focused" : "defocused")}");
@@ -1517,10 +1549,6 @@ internal sealed partial class DreamInterfaceManager : IDreamInterfaceManager {
                 Windows.Add(windowDescriptor.Id.Value, window);
                 if (window.IsDefault) {
                     DefaultWindow = window;
-                }
-
-                if (window.GetClydeWindow() is { } clydeWindow) {
-                    ClydeWindowIdToControl.Add(clydeWindow.Id, window);
                 }
 
                 break;
@@ -1568,6 +1596,7 @@ public interface IDreamInterfaceManager {
     public ControlWindow? DefaultWindow { get; }
     public ControlOutput? DefaultOutput { get; }
     public ControlInfo? DefaultInfo { get; }
+    public IEnumerable<ControlInfo> InfoControls { get; }
     public ControlMap? DefaultMap { get; }
 
     /// <summary>The output control that the player last clicked. The keys to select all and copy work on it while nothing is typed in.</summary>
@@ -1588,6 +1617,11 @@ public interface IDreamInterfaceManager {
     /// Removes the interface, as when leaving a replay
     /// </summary>
     void ClearInterface();
+
+    /// <summary>
+    /// Has every window and control follow a change to the theme's colors
+    /// </summary>
+    void ApplyTheme();
 
     /// <summary>
     /// What <c>MsgUpdateClientInfo</c> sets: the icon size, view, whether popup menus show, the cursor icon, and world.name

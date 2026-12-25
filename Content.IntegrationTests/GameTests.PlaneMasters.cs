@@ -1,0 +1,87 @@
+using System.Linq;
+using System.Numerics;
+using System.Threading.Tasks;
+using NUnit.Framework;
+using OpenDreamClient.Rendering;
+using OpenDreamRuntime;
+using OpenDreamRuntime.Map;
+using OpenDreamRuntime.Objects;
+using OpenDreamRuntime.Objects.Types;
+using OpenDreamShared;
+using Robust.Client.Graphics;
+using Robust.Shared.Configuration;
+using Robust.Shared.GameObjects;
+
+namespace Content.IntegrationTests;
+
+public sealed partial class GameTests {
+    /// <summary>
+    /// A plane master hides what's on its plane from the eye and the mouse, also what the 3D view stands up on a plane of its
+    /// own. That's how vgstation13 hides ghosts. See Tests/plane_master_hides.dm.
+    /// </summary>
+    [Test]
+    public async Task PlaneMasterHidesItsPlane([Values] bool view3D) {
+        var config = _client.ResolveDependency<IConfigurationManager>();
+        DreamObjectMob viewer = null, hidden = null;
+        NetEntity netEntity = default;
+        await _server.WaitAssertion(() => {
+            var connection = _server.ResolveDependency<DreamManager>().Connections.Single(c => c.Session != null);
+            var map = _server.ResolveDependency<IDreamMapManager>();
+
+            Assert.That(map.TryGetTurfAt((3, 3), 1, out var turf));
+            Assert.That(map.TryGetTurfAt((4, 3), 1, out var nextTurf));
+            viewer = (DreamObjectMob)CreateMovable("/mob/test", turf);
+            connection.Mob = viewer;
+            connection.Eye = viewer;
+
+            hidden = (DreamObjectMob)CreateMovable("/mob/on_hidden_plane", nextTurf);
+            netEntity = GetNetEntity(hidden);
+            hidden.SpawnProc("add_plane_masters", viewer, new DreamValue(viewer)).Dispose();
+        });
+        await _client.WaitPost(() => config.SetCVar(OpenDreamCVars.View3D, view3D));
+
+        try {
+            await AssertShows(255, 1, 1f, true);
+            await AssertShows(0, 0, 0f, false);
+            await AssertShows(51, 1, 0.2f, true);
+            await AssertShows(255, 0, 1f, false);
+            await AssertShows(255, 1, 1f, true);
+        } finally {
+            await _client.WaitPost(() => config.SetCVar(OpenDreamCVars.View3D, false));
+            await _server.WaitPost(() => {
+                hidden.SpawnProc("remove_plane_masters", viewer, new DreamValue(viewer)).Dispose();
+                hidden.Delete();
+            });
+            await RunTicksSync(_client, _server, 5);
+        }
+
+        async Task AssertShows(int alpha, int mouseOpacity, float opacity, bool clickable) {
+            await _server.WaitPost(() => hidden.SpawnProc("set_plane", null, new DreamValue(alpha), new DreamValue(mouseOpacity)).Dispose());
+            await RunTicksSync(_client, _server, 10);
+            await _client.WaitAssertion(() => {
+                var entity = _client.ResolveDependency<IEntityManager>().GetEntity(netEntity);
+                var overlay = _client.ResolveDependency<IOverlayManager>().GetOverlay<DreamViewOverlay>();
+
+                DrawView();
+                Assert.That(overlay.View3D.IsActive, Is.EqualTo(view3D));
+
+                // Of the sprite on whichever plane it's drawn onto, and then of that plane
+                var planes = overlay.Planes.Values.Append(overlay.View3D.World.Plane).Where(plane => plane != null);
+                var drawn = planes.SelectMany(plane => plane.Sprites.Where(sprite => sprite.Uid == entity)
+                    .Select(sprite => sprite.AlphaToApply * (plane.Master?.AlphaToApply ?? 1f))).ToList();
+                Assert.That(drawn, Has.Count.EqualTo(1));
+
+                var found = false;
+                for (var x = 2; x < ViewTiles * 32; x += 4) {
+                    for (var y = 2; y < ViewTiles * 32; y += 4)
+                        found |= overlay.FindSpriteAt(new Vector2(x, y))?.ClickUid == entity;
+                }
+
+                Assert.Multiple(() => {
+                    Assert.That(drawn[0], Is.EqualTo(opacity).Within(0.001f), $"Opacity with alpha {alpha}");
+                    Assert.That(found, Is.EqualTo(clickable), $"Clickable with mouse_opacity {mouseOpacity}");
+                });
+            });
+        }
+    }
+}

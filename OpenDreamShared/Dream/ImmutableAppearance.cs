@@ -143,6 +143,12 @@ public sealed class ImmutableAppearance : IEquatable<ImmutableAppearance> {
         _needsFinalizer = true;
     }
 
+    /// <summary>
+    /// Whether the client knows of everything <see cref="ResolveOverlays"/> looks up
+    /// </summary>
+    public bool CanResolveOverlays(Predicate<uint> isKnown) =>
+        (_overlayIDs?.TrueForAll(isKnown) ?? true) && (_underlayIDs?.TrueForAll(isKnown) ?? true);
+
     //this should only be called client-side, after network transfer
     public void ResolveOverlays(SharedAppearanceSystem appearanceSystem) {
         if(_overlayIDs is not null)

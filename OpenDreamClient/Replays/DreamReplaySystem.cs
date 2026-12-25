@@ -5,6 +5,7 @@ using System.Web;
 using OpenDreamClient.Audio;
 using OpenDreamClient.Interface;
 using OpenDreamClient.Rendering;
+using OpenDreamClient.Rendering.View3D;
 using OpenDreamClient.Resources;
 using OpenDreamClient.Resources.ResourceTypes;
 using OpenDreamShared;
@@ -55,6 +56,7 @@ internal sealed partial class DreamReplaySystem : EntitySystem {
     [Dependency] private IOverlayManager _overlayManager = default!;
     [Dependency] private IConfigurationManager _cfg = default!;
     [Dependency] private IGameTiming _timing = default!;
+    [Dependency] private ClientView3DRulesManager _view3DRules = default!;
     [Dependency] private SharedTransformSystem _transform = default!;
     [Dependency] private ClientAppearanceSystem _appearanceSystem = default!;
     [Dependency] private ClientScreenOverlaySystem _screenSystem = default!;
@@ -115,6 +117,7 @@ internal sealed partial class DreamReplaySystem : EntitySystem {
 
         UpdatesAfter.Add(typeof(AtomGlideSystem)); // The followed eye has moved this frame
         UpdatesBefore.Add(typeof(EyeSystem)); // The camera has to move before the eye follows it
+        UpdatesBefore.Add(typeof(ClientImagesSystem)); // It finds what the images are on
 
         _playback.ReplayPlaybackStarted += OnPlaybackStarted;
         _playback.ReplayPlaybackStopped += OnPlaybackStopped;
@@ -187,6 +190,9 @@ internal sealed partial class DreamReplaySystem : EntitySystem {
                 case ReplayWorldInfoMessage worldInfo:
                     _worldInfo = worldInfo;
                     break;
+                case View3DRules view3DRules:
+                    _view3DRules.Set(view3DRules);
+                    break;
                 case ReplayOutputMessage output:
                     _outputs.Add((index, output));
                     break;
@@ -217,6 +223,7 @@ internal sealed partial class DreamReplaySystem : EntitySystem {
             case NewAppearancesEvent: // Read ahead of time, see OnBeforeApplyState()
             case RemoveAppearancesEvent: // Seeking back may need them again, and their IDs are never reused
             case ReplayWorldInfoMessage:
+            case View3DRules:
             case ReplayOutputMessage: // Shown by FrameUpdate(), for whoever is followed
             case ReplayClientEventMessage:
             case ReplayClientInfoMessage:

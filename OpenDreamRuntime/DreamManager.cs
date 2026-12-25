@@ -8,6 +8,7 @@ using OpenDreamRuntime.Objects;
 using OpenDreamRuntime.Objects.Types;
 using OpenDreamRuntime.Procs;
 using OpenDreamRuntime.Procs.Native;
+using OpenDreamRuntime.Rendering;
 using OpenDreamRuntime.Resources;
 using OpenDreamShared;
 using OpenDreamShared.Dream;
@@ -61,6 +62,7 @@ public sealed partial class DreamManager {
     [Dependency] private IGameTiming _gameTiming = default!;
     [Dependency] private DreamObjectTree _objectTree = default!;
     [Dependency] private IEntityManager _entityManager = default!;
+    [Dependency] private ServerView3DRulesManager _view3DRules = default!;
 
     //TODO This arg is awful and temporary until RT supports cvar overrides in unit tests
     public void PreInitialize(string? jsonPath) {
@@ -71,6 +73,7 @@ public sealed partial class DreamManager {
 
         InitializeConnectionManager();
         _dreamResourceManager.PreInitialize();
+        _view3DRules.PreInitialize();
 
         if (!LoadJson(jsonPath)) {
             _taskManager.RunOnMainThread(() => { IoCManager.Resolve<IBaseServer>().Shutdown("Error while loading the compiled json. The opendream.json_path CVar may be empty, or points to a file that doesn't exist"); });
@@ -183,7 +186,8 @@ public sealed partial class DreamManager {
 
     private void LoadWorld(DreamCompiledJson json) {
         OptionalErrors = json.OptionalErrors;
-        _dreamResourceManager.LoadInterface(json.Interface);
+        _dreamResourceManager.LoadInterface(json.Interface, json.AlternateInterfaces);
+        _view3DRules.Load();
 
         _refManager.Initialize();
         _objectTree.LoadJson(json);

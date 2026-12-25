@@ -5,6 +5,7 @@ using OpenDreamClient.Rendering;
 using OpenDreamShared;
 using OpenDreamShared.Dream;
 using OpenDreamShared.Rendering;
+using OpenDreamClient.Rendering.View3D;
 using Robust.Client.GameObjects;
 using Robust.Client.Graphics;
 using Robust.Client.Player;
@@ -47,6 +48,7 @@ public sealed partial class ClientVerbSystem : VerbSystem {
     [Dependency] private TransformSystem _transformSystem = default!;
     [Dependency] private ClientMobSystem _clientMobSystem = default!;
     [Dependency] private SharedMapSystem _mapSystem = default!;
+    [Dependency] private ClientView3DRulesManager _view3DRules = default!;
 
     private EntityQuery<TransformComponent> _xformQuery;
     private EntityQuery<DMISpriteComponent> _spriteQuery;
@@ -54,8 +56,6 @@ public sealed partial class ClientVerbSystem : VerbSystem {
 
     private readonly Dictionary<int, VerbInfo> _verbs = new();
     private List<int>? _clientVerbs;
-    private string _view3DCategory = string.Empty;
-    private readonly HashSet<string> _lobbyVerbs = new(StringComparer.OrdinalIgnoreCase);
 
     // What IsInLobby() was last worked out from, and what it was
     private ImmutableAppearance? _lobbyAppearance;
@@ -76,16 +76,7 @@ public sealed partial class ClientVerbSystem : VerbSystem {
         SubscribeNetworkEvent<VerbChoicesEvent>(OnVerbChoicesEvent);
         SubscribeNetworkEvent<InvalidVerbArgumentEvent>(OnInvalidVerbArgumentEvent);
 
-        Subs.CVar(_configurationManager, OpenDreamCVars.View3DVerbCategory, category => {
-            _view3DCategory = category;
-            if (_clientVerbs != null)
-                RefreshVerbs();
-        }, true);
-        Subs.CVar(_configurationManager, OpenDreamCVars.View3DLobbyVerbs, verbs => {
-            _lobbyVerbs.Clear();
-            _lobbyVerbs.UnionWith(verbs.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries));
-            _lobbyAppearance = null;
-        }, true);
+        _view3DRules.Changed += OnView3DRulesChanged;
     }
 
     public override void FrameUpdate(float frameTime) {
@@ -95,6 +86,7 @@ public sealed partial class ClientVerbSystem : VerbSystem {
     }
 
     public override void Shutdown() {
+        _view3DRules.Changed -= OnView3DRulesChanged;
         _verbs.Clear();
         _clientVerbs = null;
         _choiceRequests.Clear();
@@ -153,6 +145,12 @@ public sealed partial class ClientVerbSystem : VerbSystem {
         RaiseNetworkEvent(new UnregisterRepeatVerbEvent(src, verbId));
     }
 
+    private void OnView3DRulesChanged() {
+        _lobbyAppearance = null;
+        if (_clientVerbs != null)
+            RefreshVerbs();
+    }
+
     /// <summary>
     /// Runs a verb if it's one of the 3D view's, and tells the player what it did if the game has a default output
     /// </summary>
@@ -166,7 +164,7 @@ public sealed partial class ClientVerbSystem : VerbSystem {
     }
 
     /// <summary>
-    /// Whether the player is in the lobby: their mob has one of the verbs in opendream.view3d_lobby_verbs
+    /// Whether the player is in the lobby: their mob has one of the <see cref="View3DRules.LobbyVerbs"/>
     /// </summary>
     public bool IsInLobby() {
         if (!_spriteQuery.TryGetComponent(_playerManager.LocalEntity, out var sprite) || sprite.Icon.Appearance is not { } appearance)
@@ -177,9 +175,12 @@ public sealed partial class ClientVerbSystem : VerbSystem {
         _lobbyAppearance = appearance;
         _lobbyVerbCount = _verbs.Count;
         _inLobby = false;
+
+        var lobbyVerbs = _view3DRules.Current.LobbyVerbs;
         foreach (var verbId in appearance.Verbs) {
             // BYOND shows the underscores in a verb's name as spaces, unless it's given another
-            _inLobby |= _verbs.TryGetValue(verbId, out var verb) && _lobbyVerbs.Contains(verb.GetCommandName().Replace('_', '-'));
+            _inLobby |= _verbs.TryGetValue(verbId, out var verb) &&
+                        lobbyVerbs.Contains(verb.GetCommandName().Replace('_', '-'), StringComparer.OrdinalIgnoreCase);
         }
 
         return _inLobby;
@@ -211,11 +212,11 @@ public sealed partial class ClientVerbSystem : VerbSystem {
                 yield return (verbId, ClientObjectReference.Client, verb);
             }
 
-            if (!string.IsNullOrWhiteSpace(_view3DCategory)) {
+            if (!string.IsNullOrWhiteSpace(_view3DRules.Current.VerbCategory)) {
                 for (var i = 0; i < View3DVerbs.Length; i++) {
                     yield return (-1 - i, ClientObjectReference.Client, new VerbInfo {
                         Name = View3DVerbs[i].Name,
-                        Category = _view3DCategory,
+                        Category = _view3DRules.Current.VerbCategory,
                         Accessibility = VerbAccessibility.Usr,
                         Arguments = []
                     });
@@ -529,7 +530,8 @@ public sealed partial class ClientVerbSystem : VerbSystem {
             _verbs[i] = verb;
         }
 
-        _interfaceManager.DefaultInfo?.RefreshVerbs(this);
+        foreach (var info in _interfaceManager.InfoControls)
+            info.RefreshVerbs(this);
     }
 
     private void OnRegisterVerbEvent(RegisterVerbEvent e) {
@@ -539,11 +541,13 @@ public sealed partial class ClientVerbSystem : VerbSystem {
 
     private void OnUpdateClientVerbsEvent(UpdateClientVerbsEvent e) {
         _clientVerbs = e.VerbIds;
-        _interfaceManager.DefaultInfo?.RefreshVerbs(this);
+        foreach (var info in _interfaceManager.InfoControls)
+            info.RefreshVerbs(this);
     }
 
     public void RefreshVerbs() {
         _sinceRefresh = 0;
-        _interfaceManager.DefaultInfo?.RefreshVerbs(this);
+        foreach (var info in _interfaceManager.InfoControls)
+            info.RefreshVerbs(this);
     }
 }

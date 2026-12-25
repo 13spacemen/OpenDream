@@ -10,6 +10,7 @@ using OpenDreamRuntime.Procs;
 using OpenDreamRuntime.Procs.DebugAdapter;
 using OpenDreamRuntime.Rendering;
 using OpenDreamRuntime.Resources;
+using OpenDreamShared.Dream;
 using Robust.Server.GameObjects;
 using Robust.Server.GameStates;
 using Robust.Shared.Map;
@@ -210,12 +211,12 @@ public sealed partial class DreamObjectTree {
     }
 
     // TODO: Maybe in the future, DreamList could be made not a DreamObject so this doesn't have to be done through the object tree?
-    public DreamList CreateList(int size = 0) {
-        return new DreamList(List.ObjectDefinition, size);
+    public DantomList CreateList(int size = 0) {
+        return new DantomList(List.ObjectDefinition, size);
     }
 
-    public DreamList CreateList(string[] elements) {
-        DreamList list = CreateList(elements.Length);
+    public DantomList CreateList(string[] elements) {
+        DantomList list = CreateList(elements.Length);
 
         foreach (string value in elements) {
             list.Add(new DreamValue(value));
@@ -263,7 +264,7 @@ public sealed partial class DreamObjectTree {
                     case JsonVariableType.Proc:
                         return new DreamValue(Procs[jsonElement.GetProperty("value").GetInt32()]);
                     case JsonVariableType.List: {
-                        DreamList list = CreateList();
+                        DantomList list = CreateList();
 
                         if (jsonElement.TryGetProperty("values", out JsonElement values)) {
                             foreach (JsonElement listValue in values.EnumerateArray()) {
@@ -612,6 +613,10 @@ public sealed class TreeEntry {
                 // Unimplemented
                 value = DreamValue.Null;
                 return false;
+            case "appearance" when IsSubtypeOf(ObjectDefinition.ObjectTree.Atom) || IsSubtypeOf(ObjectDefinition.ObjectTree.Image):
+                // The type's variables don't hold it, as it's made from several of them
+                value = new(MutableAppearance.GetCopy(ObjectDefinition.AtomManager.GetAppearanceFromDefinition(ObjectDefinition)));
+                return true;
             default:
                 var success =
                     (ObjectDefinition.Variables.TryGetValue(field, out value)) ||

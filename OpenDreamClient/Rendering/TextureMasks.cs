@@ -143,7 +143,7 @@ public sealed class TextureLayers {
         if (!Matrix3x2.Invert(drawMatrix, out var fromTarget)) // Squashed to nothing
             return;
 
-        _layers.Add(new Layer(DreamViewOverlay.GetSourceTexture(texture, out var uv), uv, layers, fromTarget, texture.Size));
+        _layers.Add(new Layer(SourceTexture.Find(texture, out var uv), uv, layers, fromTarget, texture.Size));
     }
 
     internal bool IsVisible(TextureMasks masks, Vector2 uv, Vector2i targetSize) {

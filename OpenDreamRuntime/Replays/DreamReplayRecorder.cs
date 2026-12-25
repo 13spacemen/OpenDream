@@ -34,6 +34,7 @@ public sealed partial class DreamReplayRecorder {
     [Dependency] private IEntitySystemManager _entitySystemManager = default!;
     [Dependency] private DreamManager _dreamManager = default!;
     [Dependency] private DreamResourceManager _dreamResourceManager = default!;
+    [Dependency] private ServerView3DRulesManager _view3DRules = default!;
 
     /// <summary>
     /// How big a pack of resources gets before the next one starts
@@ -317,6 +318,7 @@ public sealed partial class DreamReplayRecorder {
             ViewWidth = world?.DefaultView.Width ?? 15,
             ViewHeight = world?.DefaultView.Height ?? 15
         });
+        messages.Add(_view3DRules.Rules);
 
         if (_entitySystemManager.TryGetEntitySystem<ServerAppearanceSystem>(out var appearanceSystem)) {
             var appearances = appearanceSystem.GetAllAppearances();

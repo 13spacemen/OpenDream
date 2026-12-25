@@ -14,6 +14,7 @@ using OpenDreamRuntime.Resources;
 using OpenDreamShared.Dream;
 using OpenDreamShared.Network.Messages;
 using Robust.Shared.Enums;
+using Robust.Shared.Network;
 using Robust.Shared.Player;
 using SpaceWizards.Sodium;
 
@@ -43,6 +44,12 @@ public sealed partial class DreamConnection {
     [ViewVariables] public ICommonSession? Session { get; private set; }
     [ViewVariables] public DreamObjectClient? Client { get; private set; }
     [ViewVariables] public string Key { get; }
+
+    /// <summary>The ID of the player's account, for client.opendream_user_id</summary>
+    [ViewVariables] public NetUserId UserId { get; }
+
+    /// <summary>When the player's account was made, if the auth server said, for client.opendream_account_created</summary>
+    [ViewVariables] public DateTime? AccountCreated { get; private set; }
 
     [ViewVariables] public DreamObjectMob? Mob {
         get => _mob;
@@ -125,10 +132,12 @@ public sealed partial class DreamConnection {
     }
 
     /// <param name="key">The player's key</param>
+    /// <param name="userId">Their account</param>
     /// <param name="selectedStatPanel">The stat panel they have open already, if their client stayed when the world restarted</param>
-    public DreamConnection(string key, string? selectedStatPanel = null) {
+    public DreamConnection(string key, NetUserId userId = default, string? selectedStatPanel = null) {
         IoCManager.InjectDependencies(this);
         Key = key;
+        UserId = userId;
         _selectedStatPanel = selectedStatPanel;
 
         _entitySystemManager.TryGetEntitySystem(out _screenOverlaySystem);
@@ -160,12 +169,15 @@ public sealed partial class DreamConnection {
 
     public void HandleConnection(ICommonSession session) {
         Session = session;
+        AccountCreated = session.Channel.UserData.CreatedTime;
 
         // A replay viewer following this player starts their screen and images over
         _replayRecorder.RecordClientReset(session);
 
         Client = new DreamObjectClient(_objectTree.Client.ObjectDefinition, this, _screenOverlaySystem, _clientImagesSystem);
         Client.InitSpawn(new());
+        if (Client == null) // It was deleted in New() or Login()
+            return;
 
         _verbSystem?.UpdateClientVerbs(Client);
         SendClientInfoUpdate();
@@ -197,14 +209,12 @@ public sealed partial class DreamConnection {
     }
 
     /// <summary>
-    /// The player's mob is about to be deleted. As in BYOND, it logs out before its Del() runs, with its key already gone,
-    /// and the player stays connected without a mob.
+    /// BYOND disconnects a player whose mob is deleted, unless its Del() gives them another one. The client's Del() sees no
+    /// mob then, and the mob gets no Logout().
     /// </summary>
-    public void HandleMobDeleting() {
-        var oldMob = Mob!;
-
+    public void HandleMobDeletion() {
         SetClientMob(null);
-        oldMob.SpawnProc("Logout").Dispose();
+        Client?.Delete();
     }
 
     /// <summary>
@@ -253,7 +263,7 @@ public sealed partial class DreamConnection {
                 var statProc = Client.GetProc("Stat");
 
                 await state.Call(statProc, Client, Mob);
-                if (Session.Status == SessionStatus.InGame) {
+                if (Session?.Status == SessionStatus.InGame) { // Stat() can delete the client
                     var msg = new MsgUpdateStatPanels(_statPanels);
                     Session?.Channel.SendMessage(msg);
                 }
@@ -331,7 +341,7 @@ public sealed partial class DreamConnection {
             return;
         }
 
-        DreamList allSounds = _objectTree.CreateList(message.Sounds.Count);
+        DantomList allSounds = _objectTree.CreateList(message.Sounds.Count);
         foreach (var soundData in message.Sounds) {
             var sound = _objectTree.CreateObject(_objectTree.Sound);
             sound.SetVariableValue("channel", new DreamValue(soundData.Channel));
@@ -560,7 +570,7 @@ public sealed partial class DreamConnection {
         return task;
     }
 
-    public async Task<DreamValue> PromptList(DreamValueType types, IDreamList list, string title, string message, DreamValue defaultValue) {
+    public async Task<DreamValue> PromptList(DreamValueType types, DreamList list, string title, string message, DreamValue defaultValue) {
         DreamValue[] listValues = list.ToArray();
         foreach (var value in listValues)
             value.IncRef();

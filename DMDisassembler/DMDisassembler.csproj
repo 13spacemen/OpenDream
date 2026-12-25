@@ -10,14 +10,9 @@
     <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
     <Nullable>enable</Nullable>
   </PropertyGroup>
-
   <ItemGroup>
-    <!--
-    ImageSharp advisories that need to be suppressed pending a more permanent fix
-    -->
-    <NuGetAuditSuppress Include="https://github.com/advisories/GHSA-v76p-62qx-wwq2" />
+    <NuGetAuditSuppress Include="https://github.com/advisories/GHSA-r5w3-c3gf-w53h" />
   </ItemGroup>
-
   <ItemGroup>
     <ProjectReference Include="..\OpenDreamShared\OpenDreamShared.csproj" />
     <ProjectReference Include="..\OpenDreamRuntime\OpenDreamRuntime.csproj" />

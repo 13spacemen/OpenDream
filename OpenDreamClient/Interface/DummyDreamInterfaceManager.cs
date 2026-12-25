@@ -17,6 +17,7 @@ public sealed partial class DummyDreamInterfaceManager : IDreamInterfaceManager 
     public ControlWindow? DefaultWindow => null;
     public ControlOutput? DefaultOutput => null;
     public ControlInfo? DefaultInfo => null;
+    public IEnumerable<ControlInfo> InfoControls => [];
     public ControlMap? DefaultMap => null;
     public ControlOutput? ActiveOutput { get; set; }
     public ViewRange View => new(5);
@@ -43,6 +44,9 @@ public sealed partial class DummyDreamInterfaceManager : IDreamInterfaceManager 
     }
 
     public void LoadInterfaceFromSource(string source) {
+    }
+
+    public void ApplyTheme() {
     }
 
     public void ClearInterface() {

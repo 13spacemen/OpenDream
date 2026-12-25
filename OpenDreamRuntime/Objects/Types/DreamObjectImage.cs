@@ -1,4 +1,5 @@
-﻿using OpenDreamRuntime.Procs;
+﻿using System.Linq;
+using OpenDreamRuntime.Procs;
 using OpenDreamRuntime.Rendering;
 using OpenDreamShared.Dream;
 using Robust.Shared.Map;
@@ -13,10 +14,17 @@ public sealed class DreamObjectImage : DreamObject {
     private DreamList _underlays;
     private readonly DreamList _visContents;
     private readonly DreamList _filters;
+    private DreamList? _verbs; // A /mutable_appearance's verbs var, a normal list. Only made once it's used.
     public readonly bool IsMutableAppearance;
 
+    /// <summary>How many clients have this in their images</summary>
+    public int ClientCount;
+
+    /// <summary>What the clients that have this in their images were told it's on: an entity, or a turf's coordinates</summary>
+    public (NetEntity Entity, Vector3 TurfCoords)? ClientTarget;
+
     /// <summary>
-    /// A /mutable_appearance's own vars. Its overlays and underlays vars are lists apart from this,
+    /// A /mutable_appearance's own vars. Its overlays, underlays and verbs vars are lists apart from this,
     /// so use <see cref="UpdateMutableAppearance"/> where those matter too.
     /// </summary>
     public MutableAppearance? MutableAppearance;
@@ -43,10 +51,10 @@ public sealed class DreamObjectImage : DreamObject {
             _filters = ObjectTree.CreateList();
             IsMutableAppearance = true;
         } else {
-            _overlays = new DreamOverlaysList(ObjectTree.List.ObjectDefinition, this, AppearanceSystem, false);
-            _underlays = new DreamOverlaysList(ObjectTree.List.ObjectDefinition, this, AppearanceSystem, true);
-            _visContents = new DreamVisContentsList(ObjectTree.List.ObjectDefinition, PvsOverrideSystem, this);
-            _filters = new DreamFilterList(ObjectTree.List.ObjectDefinition, this);
+            _overlays = new OverlaysList(ObjectTree.List.ObjectDefinition, this, AppearanceSystem, false);
+            _underlays = new OverlaysList(ObjectTree.List.ObjectDefinition, this, AppearanceSystem, true);
+            _visContents = new VisContentsList(ObjectTree.List.ObjectDefinition, PvsOverrideSystem, this);
+            _filters = new FiltersList(ObjectTree.List.ObjectDefinition, this);
             IsMutableAppearance = false;
             Entity = EntityManager.SpawnEntity(null, new MapCoordinates(0, 0, MapId.Nullspace)); //spawning an entity in nullspace means it never actually gets sent to any clients until it's placed on the map, or it gets a PVS override
             SpriteComponent = EntityManager.AddComponent<DMISpriteComponent>(Entity);
@@ -93,7 +101,7 @@ public sealed class DreamObjectImage : DreamObject {
     }
 
     /// <summary>
-    /// Gives <see cref="MutableAppearance"/> the overlays and underlays that are on a /mutable_appearance's lists now.
+    /// Gives <see cref="MutableAppearance"/> the overlays, underlays and verbs that are on a /mutable_appearance's lists now.
     /// </summary>
     /// <remarks>
     /// BYOND does this whenever the mutable appearance is used as an appearance, not when something is put on the lists:
@@ -109,6 +117,8 @@ public sealed class DreamObjectImage : DreamObject {
             MutableAppearance.Underlays.Clear();
             ConvertList(ref _overlays, MutableAppearance.Overlays);
             ConvertList(ref _underlays, MutableAppearance.Underlays);
+            if (_verbs != null)
+                AtomManager.SetAppearanceVar(MutableAppearance, "verbs", new(_verbs));
         } finally {
             _convertingLists = false;
         }
@@ -138,11 +148,11 @@ public sealed class DreamObjectImage : DreamObject {
         if (value.IsNull || value.RefEqualsObject(this) || value.TryGetValueAsDreamObject<DreamObjectImage>(out var image) && image._convertingLists)
             return null;
 
-        return DreamOverlaysList.CreateOverlayAppearance(AtomManager, value, MutableAppearance!.Icon);
+        return OverlaysList.CreateOverlayAppearance(AtomManager, value, MutableAppearance!.Icon);
     }
 
     /// <summary>
-    /// Fills a /mutable_appearance's overlays and underlays lists after <see cref="MutableAppearance"/> was set to a whole appearance
+    /// Fills a /mutable_appearance's overlays, underlays and verbs lists after <see cref="MutableAppearance"/> was set to a whole appearance
     /// </summary>
     private void TakeListsFromAppearance() {
         if (!IsMutableAppearance)
@@ -150,6 +160,8 @@ public sealed class DreamObjectImage : DreamObject {
 
         TakeList(ref _overlays, MutableAppearance!.Overlays);
         TakeList(ref _underlays, MutableAppearance.Underlays);
+        _verbs?.DecRef();
+        _verbs = null;
     }
 
     private void TakeList(ref DreamList list, List<ImmutableAppearance> appearances) {
@@ -164,12 +176,12 @@ public sealed class DreamObjectImage : DreamObject {
     }
 
     /// <summary>
-    /// Sets the overlays or underlays var of a /mutable_appearance, which are normal lists and not the special DreamOverlaysList.<br/>
+    /// Sets the overlays or underlays var of a /mutable_appearance, which are normal lists and not the special OverlaysList.<br/>
     /// A list is copied. Anything else becomes the only overlay, or leaves none if it can't be one.
     /// </summary>
     private void SetMutableAppearanceList(ref DreamList list, DreamValue value) {
         if (value.TryGetValueAsDreamList(out var valueList)) {
-            ReplaceList(ref list, (DreamList)valueList.CreateCopy());
+            ReplaceList(ref list, valueList.ToDantomList());
             return;
         }
 
@@ -187,12 +199,16 @@ public sealed class DreamObjectImage : DreamObject {
         oldList.DecRef();
     }
 
-    /// <summary>
-    /// Whether assigning this to an appearance var changes the dir too.<br/>
-    /// Only a /mutable_appearance does that. An atom, an image or the appearance of either doesn't.
-    /// </summary>
-    public static bool GivesDirection(DreamValue value) =>
-        value.TryGetValueAsDreamObject<DreamObjectImage>(out var image) && image.IsMutableAppearance;
+    private DreamList CreateVerbsList() {
+        var verbs = ObjectTree.CreateList(MutableAppearance!.Verbs.Count);
+
+        if (VerbSystem != null) {
+            foreach (var verbId in MutableAppearance.Verbs)
+                verbs.Add(new(VerbSystem.GetVerb(verbId)));
+        }
+
+        return verbs;
+    }
 
     // A mutable appearance has these at compile time only
     private bool IsCompileTimeOnly(string varName) =>
@@ -226,8 +242,13 @@ public sealed class DreamObjectImage : DreamObject {
                 _filters.IncRef();
                 value = new(_filters);
                 return true;
-            case "verbs": // Always empty, as in BYOND
-                value = new(ObjectTree.CreateList());
+            case "verbs" when IsMutableAppearance:
+                _verbs ??= CreateVerbsList();
+                _verbs.IncRef();
+                value = new(_verbs);
+                return true;
+            case "verbs":
+                value = new(new VerbsList(ObjectTree, AtomManager, this));
                 return true;
             default: {
                 // Only those of its vars: an image has no vis_flags, unlike a mutable appearance
@@ -251,27 +272,36 @@ public sealed class DreamObjectImage : DreamObject {
                 throw new DMException($"Undefined variable /var/{varName}");
             case "particles": // BYOND ignores it, though an image has no particles var
                 break;
-            case "verbs" when !IsMutableAppearance: // A mutable appearance ignores it
+            case "verbs" when !IsMutableAppearance: // Changed in place, as with verbs += /proc/x, never replaced
                 throw new DMException("Cannot write to atom.verbs.");
-            case "verbs":
+            case "verbs": {
+                // Takes one proc or a list of them, and leaves out anything else
+                var newVerbs = ObjectTree.CreateList();
+                foreach (var verb in value.TryGetValueAsDreamList(out var verbs) ? verbs.Enumerate() : [value]) {
+                    if (verb.TryGetValueAsProc(out _))
+                        newVerbs.Add(verb);
+                }
+
+                _verbs?.DecRef();
+                _verbs = newVerbs;
                 break;
+            }
             case "contents":
                 throw new DMException("special list may not be cut");
             case "appearance": // Appearance var is mutable, don't use AtomManager.SetAppearanceVar()
-                if (!AtomManager.TryCreateAppearanceFrom(value, out var newAppearance))
+                // A /mutable_appearance keeps nothing it had
+                if (!(IsMutableAppearance
+                        ? AtomManager.TryCreateAppearanceFrom(value, out var newAppearance)
+                        : AtomManager.TryCreateAssignedAppearance(this, value, out newAppearance)))
                     return; // Ignore attempts to set an invalid appearance
-
-                // The dir does not get changed, except by or on a /mutable_appearance
-                if (!IsMutableAppearance && !GivesDirection(value))
-                    newAppearance.Direction = AtomManager.MustGetAppearance(this).Direction;
 
                 AtomManager.SetAtomAppearance(this, newAppearance);
                 newAppearance.Dispose();
                 TakeListsFromAppearance();
                 break;
             case "loc":
-                // An image holds no reference to its loc, as in BYOND, so there is none to release here
-                value.TryGetValueAsDreamObject(out _loc);
+                value.TryGetValueAsDreamObject(out var loc);
+                SetLoc(loc);
                 break;
             case "overlays" when IsMutableAppearance:
                 SetMutableAppearanceList(ref _overlays, value);
@@ -314,7 +344,7 @@ public sealed class DreamObjectImage : DreamObject {
             case "vis_contents": {
                 value.TryGetValueAsDreamList(out var valueList);
 
-                if (_visContents is DreamVisContentsList visContents) { // One appearance update for all of them
+                if (_visContents is VisContentsList visContents) { // One appearance update for all of them
                     visContents.SetValues(valueList?.Enumerate() ?? (value.IsNull ? [] : [value]));
                     break;
                 }
@@ -394,7 +424,33 @@ public sealed class DreamObjectImage : DreamObject {
         return _loc;
     }
 
+    private void SetLoc(DreamObject? loc) {
+        if (loc == _loc)
+            return;
+
+        // Clients keep an image with what it's on, so those that have this take it off the old loc and put it on the new one
+        var viewers = ClientCount == 0 ? [] : DreamManager.Clients.Cast<DreamObjectClient>()
+            .Where(client => client.Images.ContainsKey(new(this))).Take(ClientCount).ToArray();
+
+        foreach (var viewer in viewers)
+            EntityManager.System<ServerClientImagesSystem>().RemoveImageObject(viewer.Connection, this);
+
+        _loc = loc; // An image holds no reference to its loc, as in BYOND, so there is none to release here
+        ClientTarget = null;
+
+        foreach (var viewer in viewers)
+            EntityManager.System<ServerClientImagesSystem>().AddImageObject(viewer.Connection, this);
+    }
+
     protected override void HandleDeletion() {
+        // It leaves every client's images, as in BYOND
+        foreach (var client in DreamManager.Clients) {
+            if (ClientCount == 0)
+                break;
+
+            ((DreamObjectClient)client).Images.Remove(new(this));
+        }
+
         if (Entity != EntityUid.Invalid) {
             EntityManager.DeleteEntity(Entity);
         }
@@ -404,6 +460,7 @@ public sealed class DreamObjectImage : DreamObject {
         _underlays.DecRef();
         _visContents.DecRef();
         _filters.DecRef();
+        _verbs?.DecRef();
         base.HandleDeletion();
     }
 }

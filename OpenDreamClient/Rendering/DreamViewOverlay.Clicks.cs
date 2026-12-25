@@ -1,4 +1,3 @@
-using System.Linq;
 using OpenDreamShared.Dream;
 using Robust.Client.Graphics;
 using Robust.Shared;
@@ -13,7 +12,7 @@ namespace OpenDreamClient.Rendering;
 /// The mouse map (togglemouseoverlay) is that same pass drawn instead, each sprite in the color that stands for it.
 /// </remarks>
 internal sealed partial class DreamViewOverlay {
-    [Dependency] private readonly TextureMasks _textureMasks = default!;
+    [Dependency] private TextureMasks _textureMasks = default!;
 
     private readonly ClickMap _clickMap = new();
     private readonly Vector2[] _clickCorners = new Vector2[4], _clickUVs = new Vector2[4];
@@ -99,7 +98,7 @@ internal sealed partial class DreamViewOverlay {
         FindsHiddenFromMouse = withHidden;
         _clickMapFilled = true;
         _clickMap.Clear();
-        _clickableWhite = GetSourceTexture(Texture.White, out var _);
+        _clickableWhite = SourceTexture.Find(Texture.White, out var _);
         _fillingClickMap = true;
         _drawScale = ViewScale; // In the pixels that were drawn
         try {
@@ -117,19 +116,8 @@ internal sealed partial class DreamViewOverlay {
     /// Draws what can be clicked on each plane onto the mouse map, or puts it on the click map
     /// </summary>
     private void DrawClickable(DrawingHandleWorld handle, Vector2i size, Box2 worldAABB) {
-        var world3DDrawn = !View3DActive;
-
-        foreach (int planeIndex in Planes.Keys.Order()) {
-            if (!world3DDrawn && planeIndex >= _world3DInsertBefore) {
-                _world3DPlane!.DrawClickable(handle, this, size, worldAABB);
-                world3DDrawn = true;
-            }
-
-            Planes[planeIndex].DrawClickable(handle, this, size, worldAABB);
-        }
-
-        if (!world3DDrawn)
-            _world3DPlane!.DrawClickable(handle, this, size, worldAABB);
+        foreach (var plane in PlanesInOrder())
+            plane.DrawClickable(handle, this, size, worldAABB);
     }
 
     /// <summary>
@@ -144,7 +132,7 @@ internal sealed partial class DreamViewOverlay {
     /// </summary>
     /// <param name="drawMatrix">From the quad's pixels, up from its bottom-left, to the view's</param>
     private void AddClickable(Texture texture, Vector2 size, Matrix3x2 drawMatrix, Color color, ShaderInstance? shader) {
-        var source = GetSourceTexture(texture, out var uv);
+        var source = SourceTexture.Find(texture, out var uv);
 
         _clickCorners[0] = Vector2.Transform(Vector2.Zero, drawMatrix);
         _clickCorners[1] = Vector2.Transform(size with { Y = 0 }, drawMatrix);

@@ -6,7 +6,7 @@ public static class StringFormatDecoder {
     /// <summary>
     /// Refer to DMCompiler.Bytecode.StringFormatEncoder for documentation (can't cref cross-project)
     /// </summary>
-    private static readonly ushort FormatPrefix = 0xFF00;
+    private const ushort FormatPrefix = 0xFF00;
 
     /// <summary>
     /// What <c>\...</c> is in a string. Output that ends with it doesn't end its line. The only marker that clients get, besides icons.
@@ -14,11 +14,18 @@ public static class StringFormatDecoder {
     public const char NoNewline = '\uFF21';
 
     /// <param name="keepIcons">Whether to keep each <c>\icon[]</c>, for text that's shown where they're drawn</param>
-    /// <returns>A new version of the string, with all formatting characters removed.</returns>
+    /// <remarks>Safe to call from any thread: the client and server call it on their own threads</remarks>
+    /// <returns>The string with all formatting characters removed: the same string if it has none</returns>
     public static string RemoveFormatting(string input, bool keepIcons = false) {
-        // Not shared, as this is called from more than one thread
-        var unformatted = new StringBuilder(input.Length);
-        for (var i = 0; i < input.Length; i++) {
+        var start = 0;
+        while (start < input.Length && !IsFormatting(input[start]))
+            start++;
+
+        if (start == input.Length)
+            return input;
+
+        var unformatted = new StringBuilder(input, 0, start, input.Length);
+        for (var i = start; i < input.Length; i++) {
             var c = input[i];
             if (StringFormatting.TryReadIcon(input, i, out _)) {
                 if (keepIcons)
@@ -28,11 +35,12 @@ public static class StringFormatDecoder {
                 continue;
             }
 
-            ushort bytes = c;
-            if((bytes & FormatPrefix) != FormatPrefix)
+            if (!IsFormatting(c))
                 unformatted.Append(c);
         }
 
         return unformatted.ToString();
     }
+
+    private static bool IsFormatting(char c) => (c & FormatPrefix) == FormatPrefix;
 }

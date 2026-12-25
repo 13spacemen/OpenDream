@@ -35,10 +35,21 @@ public sealed partial class ControlOutput(ControlDescriptor controlDescriptor, C
     protected override void UpdateElementDescriptor() {
         base.UpdateElementDescriptor();
 
-        _textBox.StyleBoxOverride = new StyleBoxFlat((ControlDescriptor.BackgroundColor.Value != Color.Transparent)
+        // With no color of its own, it's white, or the color of the theme's boxes
+        var background = new StyleBoxFlat((ControlDescriptor.BackgroundColor.Value != Color.Transparent)
             ? ControlDescriptor.BackgroundColor.Value
-            : Color.White);
+            : DreamStylesheet.IsNanotrasen ? NanotrasenStylesheet.PanelColor : Color.White);
+
+        if (DreamStylesheet.IsNanotrasen) // In line with the stat panels' text, for one that's a tab among them
+            background.SetContentMarginOverride(StyleBox.Margin.Horizontal, 12);
+
+        _textBox.StyleBoxOverride = background;
         _styleSheet = new StyleSheet(((ControlDescriptorOutput)ControlDescriptor).Style.Value);
+    }
+
+    public override void ApplyTheme() {
+        if (ControlDescriptor.BackgroundColor.Value == Color.Transparent)
+            UpdateElementDescriptor(); // Its background is the theme's
     }
 
     public override void Output(string value, string? data) {
@@ -56,7 +67,7 @@ public sealed partial class ControlOutput(ControlDescriptor controlDescriptor, C
         foreach (var (html, background) in HtmlBlocks.Split(value)) {
             var msg = new FormattedMessage(2);
 
-            msg.PushColor(ControlDescriptor.TextColor.Value);
+            msg.PushColor(DreamStylesheet.SkinTextColor(ControlDescriptor.TextColor.Value) ?? DreamStylesheet.DefaultTextColor);
             msg.PushTag(new MarkupNode("font", null, null)); // Use the default font and font size
             var hasLinks = HtmlParser.ParseForLabel(html, msg, _styleSheet, ((ControlDescriptorOutput)ControlDescriptor).LinkColor.Value);
             msg.Pop();

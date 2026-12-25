@@ -1,5 +1,6 @@
 using System.Linq;
 using OpenDreamShared.Dream;
+using OpenDreamClient.Rendering.View3D;
 using Robust.Client.Graphics;
 
 namespace OpenDreamClient.Rendering;
@@ -44,26 +45,19 @@ internal sealed partial class DreamViewOverlay {
         if (MouseMapRenderEnabled || _interfaceManager.DefaultMap is not { } map || map.Viewport.GetScreenScale(viewport) is not { } scale)
             return;
 
-        var textsLeft = _spriteContainer.Count(sprite => !string.IsNullOrWhiteSpace(sprite.Maptext));
+        var textsLeft = Sprites.Count(sprite => !string.IsNullOrWhiteSpace(sprite.Maptext));
         if (textsLeft == 0)
             return;
 
         using var _ = _prof.Group("collect screen texts");
 
         var defaults = map.MapTextDefaults;
-        var world3DLeft = View3DActive;
 
-        foreach (var planeIndex in Planes.Keys.OrderDescending()) {
-            if (world3DLeft && planeIndex < _world3DInsertBefore) {
-                if (_world3DPlane!.Sprites.Count > 0)
-                    break;
-
-                world3DLeft = false;
-            }
-
-            var plane = Planes[planeIndex];
+        foreach (var plane in PlanesInOrder().Reverse()) {
             if (!plane.Enabled || plane.Sprites.Count == 0)
                 continue;
+            if (plane == View3D.World.Plane) // There's text on what stands up, and more in front of it
+                break;
             if (plane.Master != null && !LeavesPlaneAsIs(plane.Master)) // What the plane's sprites look like, and where, is up to it
                 break;
 
@@ -110,7 +104,7 @@ internal sealed partial class DreamViewOverlay {
     /// Whether maptext can be drawn over the view, if nothing on the map is over it
     /// </summary>
     private bool CanDrawOnScreen(RendererMetaData text, Vector2i viewSize, Box2 worldAABB) {
-        if (!HasPlainLook(text) || text.Kind3D is not (View3DKind.None or View3DKind.Text))
+        if (!HasPlainLook(text) || text.View3D.Kind is not (View3DKind.None or View3DKind.Text))
             return false;
 
         // It can be moved, but not turned or resized: the fonts would need every size it goes through
@@ -151,15 +145,13 @@ internal sealed partial class DreamViewOverlay {
             size = Vector2i.ComponentMax(size, sprite.Particles.RenderSize);
         if (size == Vector2i.Zero && sprite.KeepTogetherGroup is not { Count: > 0 })
             return new Box2();
-        if (sprite.Kind3D is not (View3DKind.None or View3DKind.Text or View3DKind.Upright))
+        if (sprite.View3D.Kind is not (View3DKind.None or View3DKind.Text or View3DKind.Upright))
             return null;
 
         var pixelPosition = (sprite.Position + sprite.RenderPosOffset - worldAABB.BottomLeft) * IconSize;
         var matrix = CalculateDrawingMatrix(sprite.TransformToApply, pixelPosition, size, viewSize);
-        if (sprite.Kind3D == View3DKind.Text)
-            matrix *= Matrix3x2.CreateTranslation(sprite.TextShift3D.X * IconSize, -sprite.TextShift3D.Y * IconSize);
-        else if (sprite.Kind3D == View3DKind.Upright)
-            matrix *= UprightTransform(sprite, viewSize);
+        if (View3D.IsActive)
+            matrix = View3D.MoveCard(matrix, sprite, viewSize);
 
         // A KEEP_TOGETHER group's other sprites, and filters such as outlines, can go past the edges of its icon
         var margin = sprite.KeepTogetherGroup is { Count: > 0 } ? GetKeepTogetherMargin(sprite) :

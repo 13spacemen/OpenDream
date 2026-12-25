@@ -6,6 +6,7 @@ using OpenDreamClient.Rendering;
 using OpenDreamClient.Replays;
 using OpenDreamShared.Dream;
 using OpenDreamShared.Input;
+using OpenDreamClient.Rendering.View3D;
 using Robust.Client.GameObjects;
 using Robust.Client.Graphics;
 using Robust.Client.Input;
@@ -269,13 +270,13 @@ internal sealed partial class MouseInputSystem : SharedMouseInputSystem {
             return null;
 
         // In the 3D view (opendream.view3d) the point under the mouse isn't where it is on the 2D map
-        var pointOnSprite = _dreamViewOverlay!.View3DUnproject(underMouse, mapCoords.Position);
+        var pointOnSprite = _dreamViewOverlay!.View3D.Unproject(underMouse, mapCoords.Position);
 
         if (clicked.ClickUid == EntityUid.Invalid) { // A turf
             var turfCoords = mapCoords;
-            if (_dreamViewOverlay.View3DActive && underMouse.Kind3D != View3DKind.None) {
+            if (_dreamViewOverlay.View3D.IsActive && underMouse.View3D.Kind != View3DKind.None) {
                 // The turf the sprite belongs to, at the point under the mouse if that's on it
-                var tileCorner = underMouse.AtomBase;
+                var tileCorner = underMouse.View3D.AtomBase;
                 var inTile = Vector2.Clamp(pointOnSprite - tileCorner, Vector2.Zero, new Vector2(0.99f));
                 turfCoords = new MapCoordinates(tileCorner + inTile, mapCoords.MapId);
             }

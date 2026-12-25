@@ -133,13 +133,6 @@ public class DreamObject {
 #endif
     }
 
-    /// <summary>
-    /// Called when the object is about to be deleted, before its Del() runs
-    /// </summary>
-    protected virtual void HandleDeleting() {
-        // For subtypes to implement
-    }
-
     public void IncRef() {
         if (Deleted || Deleting)
             return;
@@ -159,12 +152,11 @@ public class DreamObject {
     /// <summary>
     ///     Del() the object, cleaning up its variables and refs to allow the .NET GC to collect it.
     /// </summary>
-    public void Delete() {
+    public virtual void Delete() {
         if (Deleting || Deleted)
             return;
 
         Deleting = true;
-        HandleDeleting();
         if (TryGetProc("Del", out var delProc)) {
             // Don't bother running Del() if there's no code in it
             var datumBaseProc = delProc is DMProc { Bytecode.Length: 0 };
@@ -180,22 +172,24 @@ public class DreamObject {
     /// What DM's del() does. In BYOND it's the built-in Del() that deletes the object, so one that overrides it
     /// without ever calling ..() has its Del() run, and stays.
     /// </summary>
-    public void DeleteFromDM() {
+    /// <returns>Whether the object is gone, or a turf was replaced, which ends the proc if it was its src</returns>
+    public virtual bool DeleteFromDM() {
         if (Deleting || Deleted || _runningDel)
-            return;
+            return Deleted;
 
         if (this is DreamObjectClient or DreamObjectWorld || !TryGetProc("Del", out var delProc) || CallsBuiltIn(delProc)) {
             Delete();
-            return;
+            return true;
         }
 
         _runningDel = true;
         try {
-            HandleDeleting();
             DreamThread.Run(delProc, this, null).Dispose();
         } finally {
             _runningDel = false;
         }
+
+        return Deleted;
 
         static bool CallsBuiltIn(DreamProc proc) {
             for (var current = proc; current.SuperProc != null; current = current.SuperProc) {
@@ -251,6 +245,9 @@ public class DreamObject {
     /// </summary>
     public virtual bool IsListedVar(string varName) => true;
 
+    /// <param name="varName">Name of the variable to attempt to read</param>
+    /// <param name="value">The value of the var if it exists. The caller owns a new reference to it, and must <see cref="DreamValue.DecRef"/> when finished with it.</param>
+    /// <returns>True if the var existed</returns>
     protected virtual bool TryGetVar(string varName, [MustDisposeResource] out DreamValue value) {
         switch (varName) {
             case "type":
@@ -396,14 +393,18 @@ public class DreamObject {
         thread.Resume().Dispose();
     }
 
-    public ProcState InitProc(DreamThread thread, DreamObject? usr, [HandlesResourceDisposal] DreamProcArguments arguments) {
+    /// <param name="thread">The thread to run the object's init proc and New() on</param>
+    /// <param name="usr">The usr of those procs</param>
+    /// <param name="arguments">The arguments given to New()</param>
+    /// <param name="varOverrides">The JSON values of a modified type's variables, as in <c>new /obj{name = "thing"}</c></param>
+    public ProcState InitProc(DreamThread thread, DreamObject? usr, [HandlesResourceDisposal] DreamProcArguments arguments, Dictionary<string, object?>? varOverrides = null) {
         DebugTools.Assert(!Deleted, "Cannot call InitProc() on a deleted object");
 
         if (!InitDreamObjectState.Pool.TryPop(out var state)) {
             state = new InitDreamObjectState(ObjectDefinition.DreamManager, ObjectDefinition.ObjectTree);
         }
 
-        state.Initialize(thread, this, usr, arguments);
+        state.Initialize(thread, this, usr, arguments, varOverrides);
         return state;
     }
 

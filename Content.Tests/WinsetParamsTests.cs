@@ -3,6 +3,10 @@ using System.Linq;
 using NUnit.Framework;
 using OpenDreamShared.Dream;
 using OpenDreamShared.Interface.DMF;
+using Robust.Shared.IoC;
+using Robust.Shared.Maths;
+using Robust.Shared.Serialization.Manager;
+using Robust.UnitTesting;
 
 namespace Content.Tests;
 
@@ -10,9 +14,23 @@ namespace Content.Tests;
 /// Decoding the parameters of a winset()
 /// </summary>
 [TestFixture]
-public sealed class WinsetParamsTests {
+public sealed class WinsetParamsTests : ContentUnitTest {
     private static Dictionary<string, string> Parse(string winsetParams) {
         return ParamsHelpers.EnumerateWinsetParams(winsetParams).ToDictionary(pair => pair.Key, pair => pair.Value);
+    }
+
+    /// <returns>What winset(usr, "label", "text=[value]") sets</returns>
+    private static string ReadElementValue(string value) {
+        return DMFParser.ElementWinSetValue(Parse($"text={value}")["text"]);
+    }
+
+    /// <returns>What winset(usr, null, "label.text=[value]") sets</returns>
+    private static string ReadGlobalValue(string value) {
+        var serializationManager = IoCManager.Resolve<ISerializationManager>();
+        var winset = DMFParser.GlobalWinSet("label.text", Parse($"label.text={value}")["label.text"], serializationManager);
+
+        Assert.That(winset?.TrueStatements, Is.Null);
+        return winset!.Value;
     }
 
     [Test]
@@ -30,7 +48,65 @@ public sealed class WinsetParamsTests {
         var winsets = Parse("text = \" padded \" ; title=a%20b%20");
 
         Assert.That(winsets["text"], Is.EqualTo("\" padded \""));
-        Assert.That(winsets["title"], Is.EqualTo("a b "));
+        Assert.That(winsets["title"], Is.EqualTo("\"a b \""));
+    }
+
+    /// <summary>
+    /// What BYOND 516.1689 sets for each value, with winset(usr, "label", "text=[value]") and winset(usr, null, "label.text=[value]").
+    /// list2params() encodes values this way, as does a list given to winset().
+    /// </summary>
+    [TestCase("say+%22hi%22", "say \"hi\"")]
+    [TestCase("say%20%22hi%22", "say \"hi\"")]
+    [TestCase("a%3Bb%26c%3Dd", "a;b&c=d")]
+    [TestCase("a%3Fb%3Ac", "a?b:c")]
+    [TestCase("50%25+%2B+10", "50% + 10")]
+    [TestCase(".foo.bar+x", ".foo.bar x")]
+    [TestCase("%20a%20", " a ")]
+    [TestCase("a%0Ab", "a\nb")]
+    [TestCase("%22a+b%22", "\"a b\"")] // Quotes that were encoded are part of the value
+    [TestCase("%27a+b%27", "'a b'")]
+    [TestCase("a%5Cnb", "a\\nb")] // As are backslashes
+    [TestCase("a%2520b", "a%20b")] // Only decoded once
+    [TestCase("50%", "50%")] // Nothing to decode
+    [TestCase("\"50% + 10\"", "50% + 10")] // Not decoded in quotes
+    [TestCase("\"a%20b\"", "a%20b")]
+    [TestCase("'a+b'", "a+b")]
+    [TestCase("\"a\\nb\"", "a\nb")]
+    [TestCase("http://a.b/c%20d", "http")] // Ends at a ':' or a '=' that isn't encoded
+    [TestCase("a+b=c", "a b")]
+    public void ReadsValuesAsByondDoes(string value, string expected) {
+        Assert.That(ReadElementValue(value), Is.EqualTo(expected));
+        Assert.That(ReadGlobalValue(value), Is.EqualTo(expected));
+    }
+
+    /// <summary>
+    /// BYOND 516.1689 allows spaces around the numbers of a size or a position
+    /// </summary>
+    [TestCase("100x30")]
+    [TestCase("%20100x30%20")]
+    [TestCase("+100,30")]
+    [TestCase("100+x+30")]
+    [TestCase("100%2C+30")]
+    [TestCase("%0A100x30")]
+    public void SizesAndPositionsCanHaveSpaces(string value) {
+        foreach (var read in new[] { ReadElementValue(value), ReadGlobalValue(value) }) {
+            Assert.That(new DMFPropertySize(read).Vector, Is.EqualTo(new Vector2i(100, 30)));
+            Assert.That(new DMFPropertyPos(read).Vector, Is.EqualTo(new Vector2i(100, 30)));
+        }
+    }
+
+    /// <summary>
+    /// BYOND 516.1689 allows spaces around a 1, but not around "true"
+    /// </summary>
+    [TestCase("1", true)]
+    [TestCase("+1", true)]
+    [TestCase("1%20", true)]
+    [TestCase("true", true)]
+    [TestCase("+true", false)]
+    [TestCase("true%20", false)]
+    public void BooleansCanHaveSpacesAroundANumber(string value, bool expected) {
+        Assert.That(new DMFPropertyBool(ReadElementValue(value)).Value, Is.EqualTo(expected));
+        Assert.That(new DMFPropertyBool(ReadGlobalValue(value)).Value, Is.EqualTo(expected));
     }
 
     [Test]
@@ -57,7 +133,7 @@ public sealed class WinsetParamsTests {
         Assert.That(winsets, Is.EqualTo(new Dictionary<string, string> {
             ["a.text"] = "\"foo bar\"",
             ["a.is-checked"] = "true",
-            ["b.text"] = "c d e",
+            ["b.text"] = "\"c d e\"",
             ["b.image"] = "'my icon.png'",
             ["b.size"] = "1x1"
         }));
@@ -69,6 +145,17 @@ public sealed class WinsetParamsTests {
 
         Assert.That(winsets["text"], Is.EqualTo("foo"));
         Assert.That(winsets["is-checked"], Is.EqualTo("true"));
+    }
+
+    [Test]
+    public void LineBreaksSeparateParameters() {
+        var winsets = Parse("a.text=foo\n\tb.text=c%20d\r\nc.text=\"e\"");
+
+        Assert.That(winsets, Is.EqualTo(new Dictionary<string, string> {
+            ["a.text"] = "foo",
+            ["b.text"] = "\"c d\"",
+            ["c.text"] = "\"e\""
+        }));
     }
 
     [TestCase("toggle.is-checked=true ? a.text=b a.size=1x1 : a.text=c", "toggle.is-checked")]

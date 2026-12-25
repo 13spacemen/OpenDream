@@ -317,13 +317,14 @@ var/global/obj/restart_obj
 
 /mob/Logout()
 	restart_note("mob.Logout")
-	if(isnull(key))
-		restart_note("logged out without a key")
 	..()
 
 /mob/restart_deleted/Del()
 	restart_note("mob.Del")
 	..()
+
+/proc/restart_take_mob(client/C)
+	C.mob = null
 
 /proc/restart_delete_mob(client/C)
 	var/mob/M = new /mob/restart_deleted(locate(2, 2, 1))
@@ -331,3 +332,19 @@ var/global/obj/restart_obj
 	fdel(RESTART_LOG)
 	file(RESTART_LOG) << ""
 	del(M)
+
+//Used by GameTests.Keys.cs: the keys some players play as, by their account's name
+var/global/list/test_keys = list()
+var/global/list/test_key_user_ids = list()
+
+/world/opendream_key(user_id, name)
+	test_key_user_ids[name] = user_id
+	if(name in test_keys)
+		return test_keys[name]
+	return ..()
+
+/proc/set_test_key(name, key)
+	test_keys[name] = key
+
+/proc/get_test_key_user_id(name)
+	return test_key_user_ids[name]

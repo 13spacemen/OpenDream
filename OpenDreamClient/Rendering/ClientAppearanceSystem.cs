@@ -243,6 +243,12 @@ internal sealed partial class ClientAppearanceSystem : SharedAppearanceSystem {
         for (int i = 0; i < count; i++) {
             var appearance = new ImmutableAppearance(decompressed, _serializer);
             uint appearanceId = appearance.MustGetId();
+
+            // This may have been sent before the MsgAllAppearances but handled after it, as when joining while the world
+            // restarts. An appearance keeps its overlays around, so if one isn't in there, both were gone by then.
+            if (_receivedAllAppearancesMsg && !appearance.CanResolveOverlays(_appearances.ContainsKey))
+                continue;
+
             _appearances[appearanceId] = appearance;
 
             // If we haven't received the MsgAllAppearances yet, leave this initialization for later

@@ -172,6 +172,8 @@ public sealed partial class ServerVerbSystem : VerbSystem {
             return;
         if (!_dreamManager.TryGetConnectionBySession(args.SenderSession, out var conn))
             return;
+        if (conn.Session == null)
+            return; // Their client was deleted, and this was still on its way
         if (!_repeatingVerbs.TryGetValue(conn, out var list)) {
             list = new();
             _repeatingVerbs.Add(conn, list);

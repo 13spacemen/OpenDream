@@ -34,7 +34,13 @@ public sealed partial class DreamManager {
     private const int MaxRefusalLength = 1000;
 
     private readonly Dictionary<NetUserId, DreamConnection> _connections = new();
+
+    /// <summary>The skin each player was sent, when the game has more than one</summary>
+    private readonly Dictionary<NetUserId, string> _playerSkins = new();
     private readonly Dictionary<string, NetUserId> _guestIds = new();
+
+    /// <summary>The keys that /world/opendream_key() gave players who are connecting, until they're in</summary>
+    private readonly Dictionary<NetUserId, string> _keysAtConnect = new();
 
     public IEnumerable<DreamConnection> Connections => _connections.Values;
 
@@ -57,7 +63,7 @@ public sealed partial class DreamManager {
 
     private void InitializeConnectionManager() {
         _netManager.AssignUserIdCallback = AssignGuestIdTask;
-        _netManager.Connecting += RefuseIfBanned;
+        _netManager.Connecting += HandleConnecting;
         _playerManager.PlayerStatusChanged += OnPlayerStatusChanged;
 
         _netManager.RegisterNetMessage<MsgUpdateStatPanels>();
@@ -88,6 +94,7 @@ public sealed partial class DreamManager {
         _netManager.RegisterNetMessage<MsgUpload>(RxUpload);
         _netManager.RegisterNetMessage<MsgLoadInterface>();
         _netManager.RegisterNetMessage<MsgAckLoadInterface>(RxAckLoadInterface);
+        _netManager.RegisterNetMessage<MsgRequestSkin>(RxRequestSkin);
         _netManager.RegisterNetMessage<MsgSound>();
         _netManager.RegisterNetMessage<MsgUpdateClientInfo>();
         _netManager.RegisterNetMessage<MsgAllAppearances>();
@@ -123,15 +130,17 @@ public sealed partial class DreamManager {
     }
 
     /// <summary>
-    /// Asks /world/IsBanned() about a player who is connecting, before they get a client, and refuses them if it says so
+    /// Asks /world/opendream_key() for the key of a player who is connecting, then /world/IsBanned() about them
+    /// under it, before they get a client. Refuses them if either says so.
     /// </summary>
-    public async Task RefuseIfBanned(NetConnectingArgs args) {
+    public async Task HandleConnecting(NetConnectingArgs args) {
+        _keysAtConnect.Remove(args.UserId);
         if (args.IsDenied) // The server may be full already
             return;
 
         while (true) {
             try {
-                var refusal = await GetConnectingRefusal(args.UserName, args.IP.Address);
+                var refusal = await GetConnectingRefusal(args.UserId, args.UserName, args.IP.Address);
                 if (refusal != null)
                     args.Deny(refusal);
 
@@ -140,6 +149,46 @@ public sealed partial class DreamManager {
                 // The world restarted before it answered, so ask the new one
             }
         }
+    }
+
+    /// <summary>
+    /// Calls /world/opendream_key(), which may sleep
+    /// </summary>
+    /// <returns>The player's key, or null if they have none</returns>
+    private Task<string?> GetKey(NetUserId userId, string userName) {
+        var key = new TaskCompletionSource<string?>(TaskCreationOptions.RunContinuationsAsynchronously);
+        _connectingCalls.Add(key);
+
+        DreamThread.Run("opendream_key", async state => {
+            try {
+                using var result = await state.Call(WorldInstance.GetProc("opendream_key"), WorldInstance, null,
+                    new DreamValue(userId.ToString()),
+                    new DreamValue(userName));
+
+                key.SetResult(ReadKey(result, userName));
+            } finally {
+                // An error that ends the whole thread leaves no return value, so the player has no key. Falling back
+                // to their account's name would hand them the key of whoever else has that name.
+                if (key.TrySetResult(null))
+                    _sawmill.Warning($"Denied access to '{userName}': /world/opendream_key() ended without returning");
+                _connectingCalls.Remove(key);
+            }
+
+            return DreamValue.Null;
+        }).Dispose();
+
+        return key.Task;
+    }
+
+    /// <summary>
+    /// Reads the return value of /world/opendream_key(), which must be text that has a ckey
+    /// </summary>
+    private string? ReadKey(DreamValue key, string userName) {
+        if (key.TryGetValueAsString(out var text) && DreamProcNativeHelpers.Ckey(text) != string.Empty)
+            return text;
+
+        _sawmill.Warning($"Denied access to '{userName}': /world/opendream_key() gave them the key {key}, which can't be one");
+        return null;
     }
 
     /// <summary>
@@ -152,7 +201,7 @@ public sealed partial class DreamManager {
 
         // The player's handshake goes on once this has a result, which shouldn't happen inside of the DM thread
         var refusal = new TaskCompletionSource<string?>(TaskCreationOptions.RunContinuationsAsynchronously);
-        _isBannedCalls.Add(refusal);
+        _connectingCalls.Add(refusal);
 
         DreamThread.Run("IsBanned", async state => {
             try {
@@ -167,7 +216,7 @@ public sealed partial class DreamManager {
                 // An error that ends the whole thread leaves no return value. Like a runtime error before
                 // the proc set one, it doesn't keep the player out.
                 refusal.TrySetResult(null);
-                _isBannedCalls.Remove(refusal);
+                _connectingCalls.Remove(refusal);
             }
 
             return DreamValue.Null;
@@ -185,7 +234,7 @@ public sealed partial class DreamManager {
             return null;
 
         string? message = null;
-        if (isBanned.TryGetValueAsIDreamList(out var ban)) {
+        if (isBanned.TryGetValueAsDreamList(out var ban)) {
             using var login = ban.GetElement(new DreamValue("Login"));
             if (login.IsTruthy())
                 return null;
@@ -211,9 +260,24 @@ public sealed partial class DreamManager {
     private static partial Regex HtmlTagRegex();
 
     private void ShutdownConnectionManager() {
-        _netManager.Connecting -= RefuseIfBanned;
+        _netManager.Connecting -= HandleConnecting;
         _worldTopicSocket!.Dispose();
         _worldTopicCancellationToken!.Cancel();
+    }
+
+    /// <summary>
+    /// A world topic as the log shows it: each parameter's name, with its value replaced by "…".
+    /// Values can be passwords and keys that games keep out of their own logs.
+    /// </summary>
+    public static string TopicForLog(string topic) {
+        var parts = topic.Split('&');
+        for (int i = 0; i < parts.Length; i++) {
+            int equals = parts[i].IndexOf('=');
+            if (equals >= 0)
+                parts[i] = parts[i][..equals] + "=…";
+        }
+
+        return string.Join('&', parts);
     }
 
     private async Task ConsumeAndHandleWorldTopicSocket(Socket remote, CancellationToken cancellationToken) {
@@ -258,7 +322,7 @@ public sealed partial class DreamManager {
                     }
 
                     var remoteAddress = (remote.RemoteEndPoint as IPEndPoint)!.Address.ToString();
-                    _sawmill.Debug($"World Topic #{topicId}: '{remoteAddress}' -> '{topic}'");
+                    _sawmill.Debug($"World Topic #{topicId}: '{remoteAddress}' -> '{TopicForLog(topic)}'");
                     var tcs = new TaskCompletionSource<DreamValue>();
                     _topicCalls.Add(tcs);
                     DreamThread.Run("Topic Handler", async state => {
@@ -366,6 +430,42 @@ public sealed partial class DreamManager {
         connection?.HandleMsgTopic(message);
     }
 
+    /// <summary>
+    /// Sends a player one of the game's skins: the one they picked, or the game's own for one it doesn't have
+    /// </summary>
+    /// <param name="session">The player</param>
+    /// <param name="skin">The skin they picked, if they did</param>
+    /// <param name="worldRestarted">Whether they stayed connected while the world restarted</param>
+    private void SendSkin(ICommonSession session, string? skin = null, bool worldRestarted = false) {
+        if (skin == null || !_dreamResourceManager.Skins.TryGetValue(skin, out var interfaceFile)) {
+            skin = _dreamResourceManager.DefaultSkin;
+            interfaceFile = _dreamResourceManager.InterfaceFile;
+        }
+
+        if (skin != null)
+            _playerSkins[session.UserId] = skin;
+        else
+            _playerSkins.Remove(session.UserId);
+
+        session.Channel.SendMessage(new MsgLoadInterface {
+            InterfaceText = interfaceFile?.ReadAsString(),
+            WorldRestarted = worldRestarted,
+            FirstRuntimeResource = worldRestarted ? _dreamResourceManager.FirstRuntimeResource : 0,
+            Skin = skin ?? string.Empty,
+            Skins = _dreamResourceManager.Skins.Keys
+                .OrderBy(path => path != _dreamResourceManager.DefaultSkin) // The game's own first
+                .ToArray()
+        });
+    }
+
+    private void RxRequestSkin(MsgRequestSkin message) {
+        var player = _playerManager.GetSessionByChannel(message.MsgChannel);
+        if (player.Status == SessionStatus.InGame)
+            return; // Skins are picked while joining. A player changes theirs by reconnecting.
+
+        SendSkin(player, message.Skin);
+    }
+
     private void RxAckLoadInterface(MsgAckLoadInterface message) {
         // Once the client loaded the interface, move them to in-game.
         var player = _playerManager.GetSessionByChannel(message.MsgChannel);
@@ -405,11 +505,8 @@ public sealed partial class DreamManager {
     private void OnPlayerStatusChanged(object? sender, SessionStatusEventArgs e) {
         switch (e.NewStatus) {
             case SessionStatus.Connected:
-                var msgLoadInterface = new MsgLoadInterface {
-                    InterfaceText = _dreamResourceManager.InterfaceFile?.ReadAsString()
-                };
-
-                e.Session.Channel.SendMessage(msgLoadInterface);
+                SendSkin(e.Session);
+                _view3DRules.SendTo(e.Session.Channel);
                 break;
 
             case SessionStatus.InGame:
@@ -418,6 +515,7 @@ public sealed partial class DreamManager {
 
             case SessionStatus.Disconnected: {
                 _rejoining.Remove(e.Session.UserId);
+                _playerSkins.Remove(e.Session.UserId);
                 if (_connections.TryGetValue(e.Session.UserId, out var connection))
                     connection.HandleDisconnection();
 
@@ -427,10 +525,15 @@ public sealed partial class DreamManager {
     }
 
     private void HandleJoin(ICommonSession session, string? statPanel = null) {
-        if (!_connections.TryGetValue(session.UserId, out var connection)) {
-            connection = new DreamConnection(session.Name, statPanel);
+        if (!_keysAtConnect.Remove(session.UserId, out var key))
+            key = session.Name;
 
-            _connections.Add(session.UserId, connection);
+        // Someone whose key has changed since they were last here, such as by linking their account to
+        // another key, comes back as a new player. Their old connection has already been disconnected.
+        if (!_connections.TryGetValue(session.UserId, out var connection) || connection.Key != key) {
+            connection = new DreamConnection(key, session.UserId, statPanel);
+
+            _connections[session.UserId] = connection;
         }
 
         connection.HandleConnection(session);
@@ -448,14 +551,14 @@ public sealed partial class DreamManager {
     }
 
     public void HotReloadInterface() {
-        _dreamResourceManager.InterfaceFile?.ReloadFromDisk();
-
-        var msgLoadInterface = new MsgLoadInterface {
-            InterfaceText = _dreamResourceManager.InterfaceFile?.ReadAsString()
-        };
+        foreach (var skin in _dreamResourceManager.Skins.Values)
+            skin.ReloadFromDisk();
 
         foreach (var connection in _connections.Values) {
-            connection.Session?.Channel.SendMessage(msgLoadInterface);
+            if (connection.Session is not { } session)
+                continue;
+
+            SendSkin(session, _playerSkins.GetValueOrDefault(session.UserId));
         }
     }
 

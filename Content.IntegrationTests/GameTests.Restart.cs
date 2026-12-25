@@ -16,8 +16,10 @@ using OpenDreamRuntime;
 using OpenDreamRuntime.Map;
 using OpenDreamRuntime.Objects;
 using OpenDreamRuntime.Objects.Types;
+using OpenDreamRuntime.Rendering;
 using OpenDreamRuntime.Resources;
 using OpenDreamShared;
+using OpenDreamShared.Dream;
 using Robust.Client;
 using Robust.Client.Graphics;
 using Robust.Client.Player;
@@ -130,27 +132,80 @@ public sealed partial class GameTests {
     }
 
     /// <summary>
-    /// A player whose mob was deleted stays connected without one, and joins the next world like everyone else, as measured
-    /// with BYOND 516.1689. The mob logs out before its Del(), with no key. The restart failed over this, for everyone.
+    /// A player without a mob joins the next world like everyone else. The restart failed over them, for everyone.
     /// </summary>
     [Test]
     public async Task RestartWithoutMob() {
         var manager = _server.ResolveDependency<DreamManager>();
-        await RestartWorld();
-        await File.WriteAllTextAsync(RestartLog, "");
 
         var connection = manager.Connections.Single(c => c.Session != null);
-        await RunGlobalProc("restart_delete_mob", new DreamValue(connection.Client!));
-        await RunTicksSync(_client, _server, 5);
-        Assert.Multiple(() => {
-            Assert.That(File.ReadAllLines(RestartLog).Where(line => line != ""), Is.EqualTo(new[] { "mob.Logout", "logged out without a key", "mob.Del" }));
-            Assert.That(connection.Mob, Is.Null);
-            Assert.That(connection.Eye, Is.Null);
-            Assert.That(connection.Session, Is.Not.Null);
-        });
+        await RunGlobalProc("restart_take_mob", new DreamValue(connection.Client!));
+        Assert.That(connection.Mob, Is.Null);
 
         await RestartWorld();
         Assert.That(manager.Connections.Single(c => c.Session != null).Mob, Is.Not.Null);
+    }
+
+    /// <summary>
+    /// A player whose mob is deleted is disconnected, as measured with BYOND 516.1689: the mob's Del() runs, then the client's,
+    /// and there's no Logout(). They used to stay with the deleted mob, over which the restart failed for everyone.
+    /// </summary>
+    [Test]
+    public async Task DeletedMobDisconnects() {
+        var client = await ConnectTestClient("DeletedPlayer");
+        try {
+            var connection = await GetTestConnection("DeletedPlayer");
+            Assert.That(connection?.Client, Is.Not.Null);
+
+            await RunGlobalProc("restart_delete_mob", new DreamValue(connection!.Client!));
+            await RunTicksWithTestClient(client.Instance, 10);
+            Assert.Multiple(() => {
+                Assert.That(File.ReadAllLines(RestartLog).Where(line => line != ""), Is.EqualTo(new[] { "mob.Del", "client.Del" }));
+                Assert.That(connection.Session, Is.Null);
+                Assert.That(connection.Mob, Is.Null);
+                Assert.That(client.InGame, Is.False);
+            });
+        } finally {
+            await DisconnectTestClient(client);
+        }
+
+        await RestartWorld();
+    }
+
+    /// <summary>
+    /// Appearances can reach a client after the table of all of them, from which their overlays were already gone.
+    /// Someone who joined while the world restarted got an error over them.
+    /// </summary>
+    [Test]
+    public async Task LateAppearanceWithoutOverlay() {
+        OpenDreamShared.Rendering.SharedAppearanceSystem.NewAppearancesEvent? late = null;
+        uint id = 0;
+        await _server.WaitPost(() => {
+            var system = _server.ResolveDependency<IEntityManager>().System<ServerAppearanceSystem>();
+            var overlay = MutableAppearance.Get();
+            overlay.Name = "late overlay";
+            var appearance = MutableAppearance.Get();
+            appearance.Name = "late appearance";
+            appearance.Overlays.Add(system.AddAppearance(overlay));
+
+            var immutable = system.AddAppearance(appearance);
+            id = immutable.MustGetId();
+            late = system.MakeNewAppearancesEvent([immutable], 1);
+        });
+
+        // The server hasn't sent them yet
+        await _client.WaitAssertion(() => {
+            var entities = _client.ResolveDependency<IEntityManager>();
+            var known = false;
+            Assert.DoesNotThrow(() => entities.EventBus.RaiseEvent(EventSource.Network, late!));
+            entities.System<ClientAppearanceSystem>().LoadAppearance(id, _ => known = true);
+            Assert.That(known, Is.False);
+        });
+
+        // It's there once its overlay is
+        await RunTicksSync(_client, _server, 5);
+        await _client.WaitAssertion(() =>
+            Assert.That(_client.ResolveDependency<IEntityManager>().System<ClientAppearanceSystem>().MustGetAppearanceById(id).Overlays, Has.Length.EqualTo(1)));
     }
 
     /// <summary>

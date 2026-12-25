@@ -26,6 +26,17 @@ public sealed partial class DreamResourceManager {
     public DMFResource? InterfaceFile { get; private set; }
 
     /// <summary>
+    /// The skins players can pick, by <see cref="SkinPath"/>: the game's own (<see cref="InterfaceFile"/>) and any others
+    /// it included, which isn't BYOND behaviour
+    /// </summary>
+    public IReadOnlyDictionary<string, DMFResource> Skins => _skins;
+
+    /// <summary>The <see cref="SkinPath"/> of <see cref="InterfaceFile"/>, or null if the game has no interface</summary>
+    public string? DefaultSkin { get; private set; }
+
+    private readonly Dictionary<string, DMFResource> _skins = new();
+
+    /// <summary>
     /// Icons generated from /icon objects, by how the /icon was made
     /// </summary>
     public readonly GeneratedIconCache GeneratedIcons = new(GeneratedIconCacheSize);
@@ -40,14 +51,16 @@ public sealed partial class DreamResourceManager {
     private readonly Dictionary<(string Name, string Hash), DreamResource> _uploads = new();
     private readonly List<string> _queuedResourceLoads = new();
 
-    // The resources compiled into the game, and their files as they were when clients could first download them
+    // The resources compiled into the game, then those with what they need, such as a skin's images,
+    // and the files of the latter as they were when clients could first download them
     private string[] _compiledResources = [];
-    private (DateTime LastWrite, long Length)[] _compiledFiles = [];
+    private string[] _startupResources = [];
+    private (DateTime LastWrite, long Length)[] _startupFiles = [];
 
     /// <summary>
-    /// The first ID after those of the resources compiled into the game
+    /// The first ID after those of the resources loaded with the game, which stay when the world restarts
     /// </summary>
-    public int FirstRuntimeResource => _compiledResources.Length + 1; // ID 0 is the console
+    public int FirstRuntimeResource => _startupResources.Length + 1; // ID 0 is the console
 
     private ISawmill _sawmill = default!;
 
@@ -79,14 +92,19 @@ public sealed partial class DreamResourceManager {
         // Immediately build list of resources from rsc.
         for (var i = 0; i < resources.Length; i++) {
             var resource = resources[i];
-            var loaded = LoadResource(resource);
+            var loaded = LoadOrGetResource(resource);
             // Resource IDs must be consistent with the ordering, or else packaged resources will mismatch.
             // First resource is the hardcoded console resource
             DebugTools.Assert(loaded.Id == i + 1, "Resource IDs not consistent!");
         }
 
+        // Only now load what those resources queued, such as a skin's images, so it doesn't take their IDs
+        ProcessQueuedResourceLoads();
+
+        // Those images stay loaded for as long as the skin does
         _compiledResources = resources;
-        _compiledFiles = GetFileStamps(resources);
+        _startupResources = _resourceCache.Skip(1).Select(resource => resource!.ResourcePath ?? string.Empty).ToArray();
+        _startupFiles = GetFileStamps(_startupResources);
         _aczProvider = new DreamAczProvider(_dependencyCollection, rootPath, resources);
         _statusHost.SetMagicAczProvider(_aczProvider);
         _statusHost.SetFullHybridAczProvider(_aczProvider);
@@ -96,7 +114,7 @@ public sealed partial class DreamResourceManager {
     /// Whether a game has the same resources compiled into it as this one, with nothing changed in them since
     /// </summary>
     public bool HasSameResources(string[] resources) {
-        return resources.AsSpan().SequenceEqual(_compiledResources) && GetFileStamps(resources).AsSpan().SequenceEqual(_compiledFiles);
+        return resources.AsSpan().SequenceEqual(_compiledResources) && GetFileStamps(_startupResources).AsSpan().SequenceEqual(_startupFiles);
     }
 
     private static (DateTime, long)[] GetFileStamps(string[] resources) {
@@ -108,7 +126,7 @@ public sealed partial class DreamResourceManager {
     }
 
     /// <summary>
-    /// Forgets every resource that wasn't compiled into the game, as when the world restarts.
+    /// Forgets every resource that wasn't loaded with the game, as when the world restarts.
     /// Their IDs aren't used again, as clients can still have the old ones in their download.
     /// </summary>
     public void Restart() {
@@ -133,14 +151,36 @@ public sealed partial class DreamResourceManager {
         _queuedResourceLoads.Clear();
     }
 
-    public void LoadInterface(string? interfaceFile) {
+    /// <param name="interfaceFile">The game's own skin, if it has one</param>
+    /// <param name="alternateInterfaces">The others it included</param>
+    public void LoadInterface(string? interfaceFile, string[]? alternateInterfaces = null) {
+        _skins.Clear();
         InterfaceFile = null;
+        DefaultSkin = null;
         if (!string.IsNullOrWhiteSpace(interfaceFile)) {
-            if (DoesFileExist(interfaceFile))
-                InterfaceFile = (DMFResource)LoadResource(interfaceFile);
-            else
-                throw new FileNotFoundException("Interface DMF not found at " + Path.Join(RootPath, interfaceFile));
+            InterfaceFile = LoadSkin(interfaceFile);
+            DefaultSkin = SkinPath(interfaceFile);
         }
+
+        foreach (var alternate in alternateInterfaces ?? []) {
+            LoadSkin(alternate);
+        }
+    }
+
+    /// <summary>
+    /// How a skin is named to clients: its path in the game's folder, with forward slashes wherever it was compiled
+    /// </summary>
+    public static string SkinPath(string interfaceFile) {
+        return interfaceFile.Replace('\\', '/');
+    }
+
+    private DMFResource LoadSkin(string interfaceFile) {
+        if (!DoesFileExist(interfaceFile))
+            throw new FileNotFoundException("Interface DMF not found at " + Path.Join(RootPath, interfaceFile));
+
+        var skin = (DMFResource)LoadResource(interfaceFile);
+        _skins[SkinPath(interfaceFile)] = skin;
+        return skin;
     }
 
     public bool DoesFileExist(string? resourcePath) {
@@ -152,6 +192,17 @@ public sealed partial class DreamResourceManager {
     }
 
     public DreamResource LoadResource(string resourcePath) {
+        var resource = LoadOrGetResource(resourcePath);
+
+        ProcessQueuedResourceLoads();
+        return resource;
+    }
+
+    /// <summary>
+    /// Loads a resource, or gets it if it's already loaded, and leaves the ones it queued with
+    /// <see cref="QueueResourceLoad"/> for <see cref="ProcessQueuedResourceLoads"/>
+    /// </summary>
+    private DreamResource LoadOrGetResource(string resourcePath) {
         DreamResource resource;
         int resourceId;
 
@@ -190,7 +241,6 @@ public sealed partial class DreamResourceManager {
             _resourcePathToId.Add(resourcePath, resourceId);
         }
 
-        ProcessQueuedResourceLoads();
         return resource;
     }
 

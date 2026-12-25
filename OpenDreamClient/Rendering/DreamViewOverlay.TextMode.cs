@@ -12,7 +12,7 @@ internal sealed partial class DreamViewOverlay {
     private readonly MapLetters _screenLetters = new();
     private PixelLetters? _letterFont;
 
-    private bool IsTextMode => !View3DActive && _interfaceManager.DefaultMap?.IsTextMode is true;
+    private bool IsTextMode => !View3D.IsActive && _interfaceManager.DefaultMap?.IsTextMode is true;
 
     /// <summary>The tile of the view at a position on the map, from the bottom left</summary>
     private static Vector2i GetViewTile(Vector2 position, Box2 worldAABB) {
@@ -26,8 +26,8 @@ internal sealed partial class DreamViewOverlay {
         if (!IsTextMode)
             return;
 
-        for (var i = firstSprite; i < _spriteContainer.Count; i++) {
-            var sprite = _spriteContainer[i];
+        for (var i = firstSprite; i < Sprites.Count; i++) {
+            var sprite = Sprites[i];
 
             Add(sprite);
             foreach (var member in sprite.KeepTogetherGroup ?? [])

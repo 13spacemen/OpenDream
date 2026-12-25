@@ -4,6 +4,7 @@ using System.Net;
 using System.Threading.Tasks;
 using DMCompiler.Json;
 using OpenDreamRuntime.Objects.Types;
+using OpenDreamRuntime.Procs.Native;
 using OpenDreamRuntime.Rendering;
 using OpenDreamRuntime.Replays;
 using OpenDreamShared;
@@ -39,7 +40,7 @@ public sealed partial class DreamManager {
     private readonly Dictionary<NetUserId, string?> _rejoining = new();
 
     // Who waits for a proc of this world to return
-    private readonly HashSet<TaskCompletionSource<string?>> _isBannedCalls = new();
+    private readonly HashSet<TaskCompletionSource<string?>> _connectingCalls = new();
     private readonly HashSet<TaskCompletionSource<DreamValue>> _topicCalls = new();
 
     /// <summary>
@@ -130,11 +131,11 @@ public sealed partial class DreamManager {
         _walkManager.Reset();
 
         // Nothing would answer these anymore
-        foreach (var call in _isBannedCalls)
+        foreach (var call in _connectingCalls)
             call.TrySetCanceled();
         foreach (var call in _topicCalls)
             call.TrySetResult(DreamValue.Null);
-        _isBannedCalls.Clear();
+        _connectingCalls.Clear();
         _topicCalls.Clear();
 
         DreamObjectSavefile.CloseAll(forGood: true);
@@ -169,7 +170,7 @@ public sealed partial class DreamManager {
     private async Task Rejoin(ICommonSession player) {
         string? refusal;
         try {
-            refusal = await GetConnectingRefusal(player.Name, player.Channel.RemoteEndPoint.Address);
+            refusal = await GetConnectingRefusal(player.UserId, player.Name, player.Channel.RemoteEndPoint.Address);
         } catch (TaskCanceledException) {
             return; // The world restarted again, which has them join that one
         }
@@ -182,27 +183,44 @@ public sealed partial class DreamManager {
             return;
         }
 
-        player.Channel.SendMessage(new MsgLoadInterface {
-            InterfaceText = _dreamResourceManager.InterfaceFile?.ReadAsString(),
-            WorldRestarted = true,
-            FirstRuntimeResource = _dreamResourceManager.FirstRuntimeResource
-        });
+        SendSkin(player, _playerSkins.GetValueOrDefault(player.UserId), worldRestarted: true);
+        _view3DRules.SendTo(player.Channel);
     }
 
     /// <summary>
-    /// Asks /world/IsBanned() about a player, unless they're on the server's own computer as BYOND doesn't ask about those
+    /// Asks /world/opendream_key() for a player's key, for when they're in, and /world/IsBanned() about them under it.
+    /// BYOND doesn't ask the latter about anyone playing from the server's own computer.
     /// </summary>
     /// <returns>What to tell them if they may not join, or null if they may</returns>
     /// <exception cref="TaskCanceledException">The world restarted before it answered</exception>
-    private async Task<string?> GetConnectingRefusal(string key, IPAddress ip) {
-        if (!Initialized || IPAddress.IsLoopback(ip))
+    private async Task<string?> GetConnectingRefusal(NetUserId userId, string userName, IPAddress ip) {
+        if (!Initialized) // The world may still be waiting for the debugger to start it
             return null;
 
-        var address = DreamConnection.GetAddressText(ip);
-        var refusal = await GetBanRefusal(key, address);
-        if (refusal != null)
-            _sawmill.Info($"Denied access to '{key}' connecting from {address}");
+        var key = await GetKey(userId, userName);
+        if (key == null)
+            return "The server couldn't look up your account. Try again later.";
+        if (key != userName)
+            _sawmill.Info($"'{userName}' plays as '{key}'");
 
-        return refusal;
+        var ckey = DreamProcNativeHelpers.Ckey(key);
+        foreach (var (otherId, connection) in _connections) {
+            if (otherId != userId && connection.Session != null && DreamProcNativeHelpers.Ckey(connection.Key) == ckey) {
+                _sawmill.Info($"Denied access to '{userName}': '{connection.Key}' is already connected");
+                return $"Someone is already playing as {key}.";
+            }
+        }
+
+        if (!IPAddress.IsLoopback(ip)) {
+            var address = DreamConnection.GetAddressText(ip);
+            var refusal = await GetBanRefusal(key, address);
+            if (refusal != null) {
+                _sawmill.Info($"Denied access to '{key}' connecting from {address}");
+                return refusal;
+            }
+        }
+
+        _keysAtConnect[userId] = key;
+        return null;
     }
 }
