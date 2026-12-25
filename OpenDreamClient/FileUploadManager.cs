@@ -22,7 +22,14 @@ public sealed partial class FileUploadManager {
     public void Initialize() {
         _netManager.RegisterNetMessage<MsgRequestUpload>(RxRequestUpload);
         _netManager.RegisterNetMessage<MsgUpload>();
-        _netManager.Disconnect += (_, _) => _files.Clear();
+        _netManager.Disconnect += (_, _) => Clear();
+    }
+
+    /// <summary>
+    /// Forgets every file, as when the world restarts
+    /// </summary>
+    public void Clear() {
+        _files.Clear();
     }
 
     /// <returns>What to send to the server in place of the file</returns>

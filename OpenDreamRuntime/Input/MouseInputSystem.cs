@@ -28,7 +28,8 @@ internal sealed partial class MouseInputSystem : SharedMouseInputSystem {
     }
 
     private void OnAtomPressed(AtomPressedEvent e, EntitySessionEventArgs sessionEvent) {
-        var connection = _dreamManager.GetConnectionBySession(sessionEvent.SenderSession);
+        if (!_dreamManager.TryGetConnectionBySession(sessionEvent.SenderSession, out var connection))
+            return;
         if (_dreamManager.GetFromClientReference(connection, e.Atom) is not DreamObjectAtom atom)
             return;
 
@@ -65,7 +66,8 @@ internal sealed partial class MouseInputSystem : SharedMouseInputSystem {
     }
 
     private void OnAtomClicked(AtomClickedEvent e, EntitySessionEventArgs sessionEvent) {
-        var connection = _dreamManager.GetConnectionBySession(sessionEvent.SenderSession);
+        if (!_dreamManager.TryGetConnectionBySession(sessionEvent.SenderSession, out var connection))
+            return;
         var atom = _dreamManager.GetFromClientReference(connection, e.ClickedAtom) as DreamObjectAtom;
 
         // The MouseDown() may have made the atom let the mouse through. The mouse was dragged over something else then.
@@ -81,7 +83,8 @@ internal sealed partial class MouseInputSystem : SharedMouseInputSystem {
     }
 
     private void OnAtomDragged(AtomDraggedEvent e, EntitySessionEventArgs sessionEvent) {
-        var connection = _dreamManager.GetConnectionBySession(sessionEvent.SenderSession);
+        if (!_dreamManager.TryGetConnectionBySession(sessionEvent.SenderSession, out var connection))
+            return;
 
         if (e.Dropped)
             HandleMouseDrop(connection, e.SrcAtom, e.SrcControlId, e.Over);
@@ -176,7 +179,8 @@ internal sealed partial class MouseInputSystem : SharedMouseInputSystem {
         if (!value.TryGetValueAsDreamObject<DreamObjectAtom>(out var atom))
             return;
 
-        var connection = _dreamManager.GetConnectionBySession(sessionEvent.SenderSession);
+        if (!_dreamManager.TryGetConnectionBySession(sessionEvent.SenderSession, out var connection))
+            return;
         var enabled = _atomManager.GetEnabledMouseEvents(atom);
         var clickParams = ConstructClickParams(e.Params, false, false);
 
@@ -199,7 +203,8 @@ internal sealed partial class MouseInputSystem : SharedMouseInputSystem {
     }
 
     private void OnMouseEntered(MouseEnteredEvent e, EntitySessionEventArgs sessionEvent) {
-        var connection = _dreamManager.GetConnectionBySession(sessionEvent.SenderSession);
+        if (!_dreamManager.TryGetConnectionBySession(sessionEvent.SenderSession, out var connection))
+            return;
         var atom = _dreamManager.GetFromClientReference(connection, e.Atom);
         if (atom is not DreamObjectAtom)
             return;
@@ -214,7 +219,8 @@ internal sealed partial class MouseInputSystem : SharedMouseInputSystem {
     }
 
     private void OnMouseExited(MouseExitedEvent e, EntitySessionEventArgs sessionEvent) {
-        var connection = _dreamManager.GetConnectionBySession(sessionEvent.SenderSession);
+        if (!_dreamManager.TryGetConnectionBySession(sessionEvent.SenderSession, out var connection))
+            return;
         var atom = _dreamManager.GetFromClientReference(connection, e.Atom);
         if (atom is not DreamObjectAtom)
             return;
@@ -229,7 +235,8 @@ internal sealed partial class MouseInputSystem : SharedMouseInputSystem {
     }
 
     private void OnMouseMove(MouseMoveEvent e, EntitySessionEventArgs sessionEvent) {
-        var connection = _dreamManager.GetConnectionBySession(sessionEvent.SenderSession);
+        if (!_dreamManager.TryGetConnectionBySession(sessionEvent.SenderSession, out var connection))
+            return;
         var atom = _dreamManager.GetFromClientReference(connection, e.Atom);
         if (atom is not DreamObjectAtom)
             return;
@@ -244,7 +251,8 @@ internal sealed partial class MouseInputSystem : SharedMouseInputSystem {
     }
 
     private void OnMouseWheel(MouseWheelEvent e, EntitySessionEventArgs sessionEvent) {
-        var connection = _dreamManager.GetConnectionBySession(sessionEvent.SenderSession);
+        if (!_dreamManager.TryGetConnectionBySession(sessionEvent.SenderSession, out var connection))
+            return;
         var atom = e.Atom != null
             ? _dreamManager.GetFromClientReference(connection, e.Atom.Value) as DreamObjectAtom
             : null;

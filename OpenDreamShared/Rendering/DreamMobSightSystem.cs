@@ -28,6 +28,12 @@ public sealed class DreamMobSightSystem : EntitySystem {
 }
 
 /// <summary>
+/// Tells clients that the world restarted, so the verbs, screen objects and images they know of are gone
+/// </summary>
+[Serializable, NetSerializable]
+public sealed class WorldRestartedEvent : EntityEventArgs;
+
+/// <summary>
 /// Tells a client which mob is theirs (client.mob), or that they have none
 /// </summary>
 [Serializable, NetSerializable]

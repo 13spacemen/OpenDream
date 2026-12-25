@@ -17,7 +17,7 @@ public sealed class DreamAczProvider(IDependencyCollection dependencies, string 
     /// <summary>
     /// Resources created at runtime rather than coming from disk
     /// </summary>
-    private readonly Dictionary<int, byte[]> _extraResources = new();
+    private Dictionary<int, byte[]> _extraResources = new();
 
     private int _nextInvalidate = AczInvalidateThreshold;
 
@@ -29,6 +29,15 @@ public sealed class DreamAczProvider(IDependencyCollection dependencies, string 
             _nextInvalidate = AczInvalidateThreshold;
             dependencies.Resolve<IStatusHost>().InvalidateAcz();
         }
+    }
+
+    /// <summary>
+    /// Leaves the resources created so far out of the next package, as when the world restarts.
+    /// The current one can stay: it has them under IDs that aren't used again.
+    /// </summary>
+    public void ForgetExtraResources() {
+        _extraResources = new(); // A package may be reading the old one
+        _nextInvalidate = AczInvalidateThreshold;
     }
 
     public async Task Package(AssetPass pass, IPackageLogger logger, CancellationToken cancel) {

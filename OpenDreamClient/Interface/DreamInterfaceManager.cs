@@ -5,6 +5,7 @@ using System.Globalization;
 using System.Text.RegularExpressions;
 using OpenDreamShared;
 using OpenDreamShared.Network.Messages;
+using OpenDreamClient.Audio;
 using OpenDreamClient.Input;
 using OpenDreamClient.Interface.Controls;
 using OpenDreamClient.Interface.Html;
@@ -60,6 +61,8 @@ internal sealed partial class DreamInterfaceManager : IDreamInterfaceManager {
     [Dependency] private DreamUserInterfaceStateManager _stateManager = default!;
     [Dependency] private IResourceCache _resourceCache = default!;
     [Dependency] private IConfigurationManager _configurationManager = default!;
+    [Dependency] private IEntityManager _entityManager = default!;
+    [Dependency] private IDreamSoundEngine _soundEngine = default!;
 
     private readonly ISawmill _sawmill = Logger.GetSawmill("opendream.interface");
 
@@ -99,12 +102,14 @@ internal sealed partial class DreamInterfaceManager : IDreamInterfaceManager {
 
     private ViewRange _view = new(5);
     private string _worldName = string.Empty;
+    private string? _interfaceSource; // What the current interface was made from
     private readonly List<PromptWindow> _openPrompts = new();
     private string? _commandProblem; // What the status bar was last told is wrong with a typed command
     private readonly List<PromptHostWindow> _promptHosts = new();
 
     public void LoadInterfaceFromSource(string source) {
         Reset();
+        _interfaceSource = source;
 
         DMFLexer dmfLexer = new DMFLexer(source);
         DMFParser dmfParser = new DMFParser(dmfLexer, _serializationManager);
@@ -536,8 +541,15 @@ internal sealed partial class DreamInterfaceManager : IDreamInterfaceManager {
             interfaceText = defaultInterfaceReader.ReadToEnd();
         }
 
-        LoadInterfaceFromSource(interfaceText);
-        _netManager.ClientSendMessage(new MsgAckLoadInterface());
+        if (!message.WorldRestarted) {
+            LoadInterfaceFromSource(interfaceText);
+            _netManager.ClientSendMessage(new MsgAckLoadInterface());
+            return;
+        }
+
+        LeaveRestartedWorld(message.FirstRuntimeResource);
+        if (DefaultWindow == null || interfaceText != _interfaceSource)
+            LoadInterfaceFromSource(interfaceText);
     }
 
     private void RxUpdateClientInfo(MsgUpdateClientInfo msg) {
@@ -569,6 +581,7 @@ internal sealed partial class DreamInterfaceManager : IDreamInterfaceManager {
 
         // Left the server, or a replay. The next one has its own name.
         _worldName = string.Empty;
+        _oldMaps = null;
         _clyde.MainWindow.Title = ControlWindow.DefaultMainTitle;
     }
 
@@ -600,6 +613,7 @@ internal sealed partial class DreamInterfaceManager : IDreamInterfaceManager {
             DefaultMap.Viewport.Eye = _eyeManager.CurrentEye;
 
         UpdateTypingFocus();
+        JoinRestartedWorld();
     }
 
     /// <summary>
@@ -1385,9 +1399,8 @@ internal sealed partial class DreamInterfaceManager : IDreamInterfaceManager {
 
     public void ClearInterface() {
         Reset();
-
-        foreach (var prompt in _openPrompts.ToArray())
-            prompt.Dismiss();
+        DismissPrompts();
+        _interfaceSource = null;
 
         DefaultWindow?.UIElement.Orphan();
         DefaultWindow = null;

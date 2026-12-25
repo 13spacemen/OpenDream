@@ -18,6 +18,7 @@ public sealed partial class ClientMobSystem : EntitySystem {
     public EntityUid? Mob => TryGetEntity(_mob, out var mob) ? mob : _playerManager.LocalEntity;
 
     public override void Initialize() {
+        SubscribeNetworkEvent<WorldRestartedEvent>(_ => _mob = NetEntity.Invalid);
         SubscribeNetworkEvent<ClientMobEvent>(OnClientMob);
     }
 

@@ -33,6 +33,13 @@ public sealed partial class ServerDreamLightsSystem {
         public Vector3 Light;
     }
 
+    private void ResetSkies() {
+        _skies.Clear();
+        _skiesOn.Clear();
+        _fading.Clear();
+        _lastSkyNumber = 0;
+    }
+
     /// <summary>
     /// Makes a sky over a block of turfs, or changes or moves one
     /// </summary>

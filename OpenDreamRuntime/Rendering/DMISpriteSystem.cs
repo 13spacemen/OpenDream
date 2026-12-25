@@ -21,6 +21,10 @@ public sealed partial class DMISpriteSystem : EntitySystem {
 
     public override void Initialize() {
         SubscribeLocalEvent<DMISpriteComponent, ComponentGetState>(GetComponentState);
+        SubscribeLocalEvent<WorldUnloadedEvent>(_ => {
+            _changedSprites.Clear();
+            _animatedSprites.Clear();
+        });
     }
 
     private void GetComponentState(EntityUid uid, DMISpriteComponent component, ref ComponentGetState args) {

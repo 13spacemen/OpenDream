@@ -281,6 +281,32 @@ public sealed class DreamObjectSavefile : DreamObject {
         SavefilesToFlush.Clear();
     }
 
+    /// <summary>
+    /// Writes and closes every savefile
+    /// </summary>
+    /// <param name="forGood">Whether nothing uses them anymore, as when the world restarts. Deleting one then doesn't write it again.</param>
+    public static void CloseAll(bool forGood) {
+        _sawmill ??= Logger.GetSawmill("opendream.res");
+        foreach (var savefile in Savefiles.ToArray()) { // ToArray() to avoid modifying the collection while iterating over it
+            try {
+                savefile.Close();
+            } catch (Exception e) {
+                _sawmill.Error($"Exception while flushing savefile '{savefile.Resource?.ResourcePath}', data has been lost. {e}");
+            }
+
+            if (forGood)
+                savefile.Resource = null;
+        }
+
+        if (!forGood)
+            return;
+
+        // Any that couldn't be closed
+        Savefiles.Clear();
+        SavefilesToFlush.Clear();
+        SavefileDirectories.Clear();
+    }
+
     public void Close() {
         // We need to avoid Flush() recreating a nonexistent file
         if (File.Exists(Resource!.ResourcePath)) Flush();

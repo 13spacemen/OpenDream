@@ -75,7 +75,7 @@
 
 	proc/Error(exception)
 
-	proc/Reboot() // Stops the server, for whatever runs it to start it again
+	proc/Reboot() // Starts the world over, see opendream.reboot_in_process
 
 	proc/Repop()
 		set opendream_unimplemented = TRUE

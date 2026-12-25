@@ -69,6 +69,7 @@ public sealed partial class ClientVerbSystem : VerbSystem {
         _sightQuery = _entityManager.GetEntityQuery<DreamMobSightComponent>();
         _xformQuery = _entityManager.GetEntityQuery<TransformComponent>();
 
+        SubscribeNetworkEvent<WorldRestartedEvent>(_ => Shutdown());
         SubscribeNetworkEvent<AllVerbsEvent>(OnAllVerbsEvent);
         SubscribeNetworkEvent<RegisterVerbEvent>(OnRegisterVerbEvent);
         SubscribeNetworkEvent<UpdateClientVerbsEvent>(OnUpdateClientVerbsEvent);
@@ -97,6 +98,7 @@ public sealed partial class ClientVerbSystem : VerbSystem {
         _verbs.Clear();
         _clientVerbs = null;
         _choiceRequests.Clear();
+        _lobbyAppearance = null;
     }
 
     /// <summary>

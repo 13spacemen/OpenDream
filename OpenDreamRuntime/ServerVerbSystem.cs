@@ -28,6 +28,11 @@ public sealed partial class ServerVerbSystem : VerbSystem {
     public override void Initialize() {
         _playerManager.PlayerStatusChanged += OnPlayerStatusChanged;
 
+        SubscribeLocalEvent<WorldUnloadedEvent>(_ => {
+            _verbs.Clear();
+            _verbIdToProc.Clear();
+            _repeatingVerbs.Clear();
+        });
         SubscribeNetworkEvent<ExecuteVerbEvent>(OnVerbExecuted);
         SubscribeNetworkEvent<RequestVerbChoicesEvent>(OnVerbChoicesRequested);
         SubscribeNetworkEvent<RegisterRepeatVerbEvent>(OnRepeatVerbStart);
@@ -165,7 +170,8 @@ public sealed partial class ServerVerbSystem : VerbSystem {
     private void OnRepeatVerbStart(RegisterRepeatVerbEvent msg, EntitySessionEventArgs args) {
         if (!_verbIdToProc.ContainsKey(msg.VerbId))
             return;
-        var conn = _dreamManager.GetConnectionBySession(args.SenderSession);
+        if (!_dreamManager.TryGetConnectionBySession(args.SenderSession, out var conn))
+            return;
         if (!_repeatingVerbs.TryGetValue(conn, out var list)) {
             list = new();
             _repeatingVerbs.Add(conn, list);
@@ -176,7 +182,8 @@ public sealed partial class ServerVerbSystem : VerbSystem {
     }
 
     private void OnRepeatVerbStop(UnregisterRepeatVerbEvent msg, EntitySessionEventArgs args) {
-        var conn = _dreamManager.GetConnectionBySession(args.SenderSession);
+        if (!_dreamManager.TryGetConnectionBySession(args.SenderSession, out var conn))
+            return;
         if (_repeatingVerbs.TryGetValue(conn, out var verb)) {
             verb.Remove((msg.VerbId, msg.Src));
             if (verb.Count == 0) {
@@ -196,7 +203,8 @@ public sealed partial class ServerVerbSystem : VerbSystem {
 
     private void OnVerbExecuted(ExecuteVerbEvent msg, EntitySessionEventArgs args) {
         using (Profiler.BeginZone("Verb", color: (uint)Color.OrangeRed.ToArgb())) {
-            var connection = _dreamManager.GetConnectionBySession(args.SenderSession);
+            if (!_dreamManager.TryGetConnectionBySession(args.SenderSession, out var connection))
+                return;
             var src = _dreamManager.GetFromClientReference(connection, msg.Src);
             if (src == null || !_verbIdToProc.TryGetValue(msg.VerbId, out var verb) ||
                 !CanExecute(connection, src, verb))

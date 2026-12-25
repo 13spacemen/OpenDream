@@ -124,9 +124,12 @@ public sealed partial class DreamConnection {
         }
     }
 
-    public DreamConnection(string key) {
+    /// <param name="key">The player's key</param>
+    /// <param name="selectedStatPanel">The stat panel they have open already, if their client stayed when the world restarted</param>
+    public DreamConnection(string key, string? selectedStatPanel = null) {
         IoCManager.InjectDependencies(this);
         Key = key;
+        _selectedStatPanel = selectedStatPanel;
 
         _entitySystemManager.TryGetEntitySystem(out _screenOverlaySystem);
         _entitySystemManager.TryGetEntitySystem(out _clientImagesSystem);

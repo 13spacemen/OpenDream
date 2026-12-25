@@ -51,6 +51,13 @@ public static partial class ByondApi {
     }
 
     /// <summary>
+    /// Forgets the temporary references that are left, as when the world restarts
+    /// </summary>
+    public static void Reset() {
+        TemporaryReferences.Clear();
+    }
+
+    /// <summary>
     /// Execute thread syncs and remove temporary references
     /// </summary>
     public static void Update() {

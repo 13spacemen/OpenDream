@@ -413,12 +413,16 @@ public class DMCompiler {
     private string SaveJson(DreamCompiledJson? compiledDream, string outputFile) {
         // Successful serialization
         if (_errorCount == 0 && compiledDream != null) {
-            using var outputFileHandle = File.Create(outputFile);
+            // Replaces the last one all at once, as a running server may read it for its next round at any time
+            var newFile = outputFile + ".new";
 
             try {
-                JsonSerializer.Serialize(outputFileHandle, compiledDream,
-                    new JsonSerializerOptions { DefaultIgnoreCondition = JsonIgnoreCondition.WhenWritingDefault });
+                using (var outputFileHandle = File.Create(newFile)) {
+                    JsonSerializer.Serialize(outputFileHandle, compiledDream,
+                        new JsonSerializerOptions { DefaultIgnoreCondition = JsonIgnoreCondition.WhenWritingDefault });
+                }
 
+                File.Move(newFile, outputFile, true);
                 return $"Saved to {outputFile}";
             } catch (Exception e) {
                 Console.WriteLine($"Failed to save to {outputFile}: {e.Message}");

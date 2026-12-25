@@ -45,6 +45,12 @@ public interface IDreamResourceManager {
     /// </summary>
     int Icon3DReloads { get; }
 
+    /// <summary>
+    /// Forgets the resources that weren't compiled into the game, as when the world restarts
+    /// </summary>
+    /// <param name="firstId">The first ID of such a resource. The server doesn't use the ones it gave out again.</param>
+    void ForgetRuntimeResources(int firstId);
+
     ResPath GetCacheFilePath(string filename);
     public bool EnsureCacheFile(string filename, int timeoutSeconds = 5);
 
@@ -116,6 +122,28 @@ internal sealed partial class DreamResourceManager : IDreamResourceManager {
         _icon3DIds.Clear();
         _pendingIcon3DLookups.Clear();
 
+        lock (_activeBrowseRscRequests) {
+            _activeBrowseRscRequests.Clear();
+        }
+    }
+
+    public void ForgetRuntimeResources(int firstId) {
+        foreach (var (id, resource) in _resourceCache) {
+            if (id < firstId)
+                continue;
+
+            resource.OnForgotten();
+            _resourceCache.Remove(id);
+        }
+
+        foreach (var id in _loadingResources.Keys) {
+            if (id >= firstId)
+                _loadingResources.Remove(id);
+        }
+
+        // What was asked for and not answered yet, the server still answers. Except for files from browse_rsc().
+        _resourcePathToIdCache.Clear();
+        _icon3DIds.Clear();
         lock (_activeBrowseRscRequests) {
             _activeBrowseRscRequests.Clear();
         }

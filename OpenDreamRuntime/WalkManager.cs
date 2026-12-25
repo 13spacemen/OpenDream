@@ -30,6 +30,13 @@ public sealed partial class WalkManager {
     }
 
     /// <summary>
+    /// Forgets every walk, as when the world restarts
+    /// </summary>
+    public void Reset() {
+        _walkTasks.Clear();
+    }
+
+    /// <summary>
     /// Walk in the specified direction Dir continuously.
     /// </summary>
     public void StartWalk(DreamObjectMovable movable, int dir, int lag, int speed) { // TODO: Implement speed. Speed=0 uses Ref.step_size

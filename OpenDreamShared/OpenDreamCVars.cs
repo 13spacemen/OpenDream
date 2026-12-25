@@ -14,6 +14,13 @@ public abstract class OpenDreamCVars {
     public static readonly CVarDef<bool> AlwaysShowExceptions =
         CVarDef.Create("opendream.always_show_exceptions", false, CVar.SERVERONLY);
 
+    /// <summary>
+    /// Whether world.Reboot() starts the world over in the same server with everyone still connected, as in BYOND, whenever it can.
+    /// Otherwise the server stops, for whatever runs it to start it again.
+    /// </summary>
+    public static readonly CVarDef<bool> RebootInProcess =
+        CVarDef.Create("opendream.reboot_in_process", true, CVar.SERVERONLY);
+
     public static readonly CVarDef<int> DebugAdapterLaunched =
         CVarDef.Create("opendream.debug_adapter_launched", 0, CVar.SERVERONLY);
 

@@ -14,6 +14,7 @@ using Robust.Shared.Input;
 using Robust.Shared.Input.Binding;
 using Robust.Shared.Map;
 using Robust.Shared.Timing;
+using WorldRestartedEvent = OpenDreamShared.Rendering.WorldRestartedEvent;
 
 namespace OpenDreamClient.Input;
 
@@ -65,6 +66,11 @@ internal sealed partial class MouseInputSystem : SharedMouseInputSystem {
 
         _contextMenu = new ContextMenuPopup();
         _userInterfaceManager.ModalRoot.AddChild(_contextMenu);
+
+        SubscribeNetworkEvent<WorldRestartedEvent>(_ => {
+            _selectedEntity = null;
+            _contextMenu.Close();
+        });
     }
 
     public override void Shutdown() {

@@ -8,6 +8,7 @@ internal sealed partial class ClientScreenOverlaySystem : SharedScreenOverlaySys
     [Dependency] private IEntityManager _entityManager = default!;
 
     public override void Initialize() {
+        SubscribeNetworkEvent<WorldRestartedEvent>(_ => ScreenObjects.Clear());
         SubscribeNetworkEvent<AddScreenObjectEvent>(OnAddScreenObject);
         SubscribeNetworkEvent<RemoveScreenObjectEvent>(OnRemoveScreenObject);
     }

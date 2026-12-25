@@ -68,6 +68,12 @@ public sealed partial class ServerAppearanceSystem : SharedAppearanceSystem {
         Debug.Assert(DefaultAppearance.GetHashCode() == MutableAppearance.Default.GetHashCode());
 
         _playerManager.PlayerStatusChanged += OnPlayerStatusChanged;
+
+        // The appearances stay, as clients and the next world go on using them
+        SubscribeLocalEvent<WorldUnloadedEvent>(_ => {
+            _turfAnimations.Clear();
+            _screenFlicks.Clear();
+        });
     }
 
     public override void Shutdown() {

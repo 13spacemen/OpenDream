@@ -119,6 +119,7 @@ var/global/list/areas_by_type = list()
 #endif
 
 /world/New()
+	restart_note("world.New [world.time]")
 	// prepare areas
 	for(var/area_subtype in typesof(/area) - /area)
 		new area_subtype()
@@ -264,3 +265,56 @@ var/global/args_evaluated = ""
 		background.master.contents -= src
 		background.master.contents += src
 	box.show_to(usr)
+
+//Used by GameTests.Restart.cs. The log is a file, as nothing in the world itself lasts until the next one.
+#define RESTART_LOG "restart_log.txt"
+var/global/restart_marker = "new"
+var/global/obj/restart_obj
+
+/proc/restart_note(what)
+	if(fexists(RESTART_LOG))
+		file(RESTART_LOG) << what
+
+/proc/restart_world()
+	file(RESTART_LOG) << "start"
+	restart_marker = "old"
+	restart_obj = new /obj(locate(2, 2, 1))
+	restart_obj.name = "left over"
+	spawn(0)
+		restart_note("spawn(0)")
+	spawn(1)
+		restart_note("spawn(1)")
+	var/savefile/S = new("restart_save.sav")
+	S["kept"] << "saved text"
+	world.Reboot()
+	restart_note("Reboot() returned")
+
+/proc/restart_saved()
+	var/savefile/S = new("restart_save.sav")
+	var/text
+	S["kept"] >> text
+	return text
+
+/proc/restart_ask(client/C)
+	return alert(C, "Still there?", "Restart", "Yes")
+
+/world/Reboot()
+	restart_note("world.Reboot")
+	..()
+	restart_note("..() returned")
+
+/world/Del()
+	restart_note("world.Del")
+	..()
+
+/client/New()
+	restart_note("client.New")
+	return ..()
+
+/client/Del()
+	restart_note("client.Del")
+	..()
+
+/mob/Logout()
+	restart_note("mob.Logout")
+	..()

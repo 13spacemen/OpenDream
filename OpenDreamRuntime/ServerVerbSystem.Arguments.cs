@@ -26,7 +26,8 @@ public sealed partial class ServerVerbSystem {
     }
 
     private void OnVerbChoicesRequested(RequestVerbChoicesEvent msg, EntitySessionEventArgs args) {
-        var connection = _dreamManager.GetConnectionBySession(args.SenderSession);
+        if (!_dreamManager.TryGetConnectionBySession(args.SenderSession, out var connection))
+            return;
         var src = _dreamManager.GetFromClientReference(connection, msg.Src);
         var argument = msg.Arguments.Length;
 

@@ -33,12 +33,21 @@ public sealed partial class DreamResourceManager {
     private const int GeneratedIconCacheSize = 4096;
 
     private DreamAczProvider _aczProvider = default!;
-    private readonly List<DreamResource> _resourceCache = new();
+    private readonly List<DreamResource?> _resourceCache = new(); // Those of an earlier world are null
     private readonly Dictionary<string, int> _resourcePathToId = new();
     private readonly Dictionary<string, DreamResource> _fileCopies = new(); // The latest fcopy_rsc() copy of each file
     private readonly Dictionary<string, IconResource> _md5ToGeneratedIcon = new();
     private readonly Dictionary<(string Name, string Hash), DreamResource> _uploads = new();
     private readonly List<string> _queuedResourceLoads = new();
+
+    // The resources compiled into the game, and their files as they were when clients could first download them
+    private string[] _compiledResources = [];
+    private (DateTime LastWrite, long Length)[] _compiledFiles = [];
+
+    /// <summary>
+    /// The first ID after those of the resources compiled into the game
+    /// </summary>
+    public int FirstRuntimeResource => _compiledResources.Length + 1; // ID 0 is the console
 
     private ISawmill _sawmill = default!;
 
@@ -51,14 +60,10 @@ public sealed partial class DreamResourceManager {
         _netManager.RegisterNetMessage<MsgLookupIcon3DResponse>();
     }
 
-    public void Initialize(string rootPath, string[] resources, string? interfaceFile) {
+    public void Initialize(string rootPath, string[] resources) {
         _resourceCache.Clear();
         _resourcePathToId.Clear();
-        _fileCopies.Clear();
-
-        // Resource IDs start over, so forget the icons generated with the old ones
-        _md5ToGeneratedIcon.Clear();
-        GeneratedIcons.Clear();
+        ForgetRuntimeResources(); // Resource IDs start over
 
         // An empty resource path is the console
         _resourceCache.Add(new ConsoleOutputResource());
@@ -80,15 +85,61 @@ public sealed partial class DreamResourceManager {
             DebugTools.Assert(loaded.Id == i + 1, "Resource IDs not consistent!");
         }
 
+        _compiledResources = resources;
+        _compiledFiles = GetFileStamps(resources);
         _aczProvider = new DreamAczProvider(_dependencyCollection, rootPath, resources);
         _statusHost.SetMagicAczProvider(_aczProvider);
         _statusHost.SetFullHybridAczProvider(_aczProvider);
+    }
 
+    /// <summary>
+    /// Whether a game has the same resources compiled into it as this one, with nothing changed in them since
+    /// </summary>
+    public bool HasSameResources(string[] resources) {
+        return resources.AsSpan().SequenceEqual(_compiledResources) && GetFileStamps(resources).AsSpan().SequenceEqual(_compiledFiles);
+    }
+
+    private static (DateTime, long)[] GetFileStamps(string[] resources) {
+        return Array.ConvertAll(resources, resource => {
+            var file = new FileInfo(resource);
+
+            return file.Exists ? (file.LastWriteTimeUtc, file.Length) : default;
+        });
+    }
+
+    /// <summary>
+    /// Forgets every resource that wasn't compiled into the game, as when the world restarts.
+    /// Their IDs aren't used again, as clients can still have the old ones in their download.
+    /// </summary>
+    public void Restart() {
+        foreach (var (path, id) in _resourcePathToId) {
+            if (id >= FirstRuntimeResource)
+                _resourcePathToId.Remove(path);
+        }
+
+        for (var id = FirstRuntimeResource; id < _resourceCache.Count; id++)
+            _resourceCache[id] = null;
+
+        ForgetRuntimeResources();
+        _aczProvider.ForgetExtraResources();
+        Directory.SetCurrentDirectory(RootPath);
+    }
+
+    private void ForgetRuntimeResources() {
+        _fileCopies.Clear();
+        _md5ToGeneratedIcon.Clear();
+        GeneratedIcons.Clear();
+        _uploads.Clear();
+        _queuedResourceLoads.Clear();
+    }
+
+    public void LoadInterface(string? interfaceFile) {
+        InterfaceFile = null;
         if (!string.IsNullOrWhiteSpace(interfaceFile)) {
             if (DoesFileExist(interfaceFile))
                 InterfaceFile = (DMFResource)LoadResource(interfaceFile);
             else
-                throw new FileNotFoundException("Interface DMF not found at " + Path.Join(rootPath, interfaceFile));
+                throw new FileNotFoundException("Interface DMF not found at " + Path.Join(RootPath, interfaceFile));
         }
     }
 
@@ -131,7 +182,7 @@ public sealed partial class DreamResourceManager {
         }
 
         if (_resourcePathToId.TryGetValue(resourcePath, out resourceId)) {
-            resource = _resourceCache[resourceId];
+            resource = _resourceCache[resourceId]!;
         } else {
             resourceId = _resourceCache.Count;
             resource = GetResource();
@@ -156,7 +207,7 @@ public sealed partial class DreamResourceManager {
     public bool TryLoadResource(int resourceId, [NotNullWhen(true)] out DreamResource? resource) {
         if (resourceId >= 0 && resourceId < _resourceCache.Count) {
             resource = _resourceCache[resourceId];
-            return true;
+            return resource != null;
         }
 
         resource = null;
@@ -392,7 +443,7 @@ public sealed partial class DreamResourceManager {
 
         // A resource already loaded from this file has to read it again to see the new text
         if (_resourcePathToId.TryGetValue(filePath, out var resourceId))
-            _resourceCache[resourceId].ReloadFromDisk();
+            _resourceCache[resourceId]!.ReloadFromDisk();
 
         return true;
     }

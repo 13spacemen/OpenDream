@@ -83,6 +83,17 @@ public sealed partial class ProcScheduler {
         }
     }
 
+    /// <summary>
+    /// Forgets every proc that's sleeping or yet to start, as when the world restarts. None of them run again.
+    /// </summary>
+    public void Reset() {
+        _sleeping.Clear(); // An async task that finishes later finds its proc gone from here
+        _scheduled.Clear();
+        _current = null;
+        _tickers.Clear();
+        _deferredTasks.Clear();
+    }
+
     public IEnumerable<DreamThread> InspectThreads() {
         // TODO: We shouldn't need to check if Thread is null here
         //       I think we're keeping disposed states somewhere here

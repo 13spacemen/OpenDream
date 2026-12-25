@@ -75,6 +75,15 @@ public sealed partial class AtomManager {
         }
     }
 
+    /// <summary>
+    /// Forgets every atom and type, as when the world restarts
+    /// </summary>
+    public void Reset() {
+        _entityToAtom.Clear();
+        _definitionAppearanceCache.Clear();
+        _enabledMouseEvents.Clear();
+    }
+
     public IEnumerable<DreamObjectAtom> EnumerateAtoms(TreeEntry? filterType = null) {
         // Order of world.contents:
         //  Mobs + Other Movables + Areas + Turfs, the last by row

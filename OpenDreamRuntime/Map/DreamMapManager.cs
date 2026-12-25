@@ -43,6 +43,13 @@ public sealed partial class DreamMapManager : IDreamMapManager {
     private readonly Dictionary<DreamObjectDefinition, ImmutableAppearance> _defaultTurfAppearanceCache = new();
 
     public void Initialize() {
+        // The last world's, if this one replaces it
+        _levels.Clear();
+        _areas.Clear();
+        _jsonMaps = null;
+        _defaultTurfAppearanceCache.Clear();
+        _turfAreaLookup.Clear();
+
         _appearanceSystem = _entitySystemManager.GetEntitySystem<ServerAppearanceSystem>();
         _mapSystem = _entitySystemManager.GetEntitySystem<MapSystem>();
 

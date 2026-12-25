@@ -54,6 +54,13 @@ public sealed partial class ServerDreamLightsSystem {
         }, true);
     }
 
+    private void ResetField() {
+        _fields.Clear();
+        _placed.Clear();
+        _lightsUnder.Clear();
+        _floorTints.Clear();
+    }
+
     private void ShutdownField() {
         _transform.OnGlobalMoveEvent -= OnMove;
     }

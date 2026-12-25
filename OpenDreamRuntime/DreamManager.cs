@@ -49,6 +49,7 @@ public sealed partial class DreamManager {
     public long CurrentTickStart { get; private set; }
 
     private ISawmill _sawmill = default!;
+    private string? _jsonPath;
 
     [Dependency] private AtomManager _atomManager = default!;
     [Dependency] private DreamRefManager _refManager = default!;
@@ -96,8 +97,9 @@ public sealed partial class DreamManager {
     }
 
     public void Shutdown() {
-        WorldInstance.DecRef();
-        WorldInstance.Delete();
+        // There's none if it couldn't be restarted
+        WorldInstance?.DecRef();
+        WorldInstance?.Delete();
         WorldInstance = null!;
 
         ShutdownConnectionManager();
@@ -118,6 +120,11 @@ public sealed partial class DreamManager {
             // del(world) in the procs that just ran shuts the server down
             if (WorldInstance is null || WorldInstance.Deleted)
                 return;
+
+            if (_restartWith is { } json) {
+                Restart(json);
+                return;
+            }
 
             using (Profiler.BeginZone("World/Tick()", color: (uint)Color.IndianRed.ToArgb())) {
                 WorldInstance.SpawnProc("Tick").Dispose();
@@ -145,23 +152,38 @@ public sealed partial class DreamManager {
     }
 
     public bool LoadJson(string? jsonPath) {
-        if (string.IsNullOrEmpty(jsonPath) || !File.Exists(jsonPath))
+        if (!TryReadJson(jsonPath, out var json))
             return false;
 
-        string jsonSource = File.ReadAllText(jsonPath);
-        DreamCompiledJson? json = JsonSerializer.Deserialize<DreamCompiledJson>(jsonSource);
-        if (json == null)
-            return false;
-
-        if (!json.Metadata.Version.Equals(OpcodeVerifier.GetOpcodesHash())) {
+        if (!IsVersionCompatible(json)) {
             _sawmill.Error("Compiler opcode version does not match the runtime version!");
         }
 
-        OptionalErrors = json.OptionalErrors;
+        // The current directory changes to the game's
+        _jsonPath = Path.GetFullPath(jsonPath!);
+        _dreamResourceManager.Initialize(Path.GetDirectoryName(_jsonPath)!, json.Resources ?? []);
+        LoadWorld(json);
+        return true;
+    }
 
-        var rootPath = Path.GetFullPath(Path.GetDirectoryName(jsonPath)!);
-        var resources = json.Resources ?? Array.Empty<string>();
-        _dreamResourceManager.Initialize(rootPath, resources, json.Interface);
+    private static bool TryReadJson(string? jsonPath, [NotNullWhen(true)] out DreamCompiledJson? json) {
+        json = null;
+        if (string.IsNullOrEmpty(jsonPath) || !File.Exists(jsonPath))
+            return false;
+
+        // The compiler may put a new one in its place at any time
+        using var file = new FileStream(jsonPath, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
+        json = JsonSerializer.Deserialize<DreamCompiledJson>(file);
+        return json != null;
+    }
+
+    private static bool IsVersionCompatible(DreamCompiledJson json) {
+        return json.Metadata.Version.Equals(OpcodeVerifier.GetOpcodesHash());
+    }
+
+    private void LoadWorld(DreamCompiledJson json) {
+        OptionalErrors = json.OptionalErrors;
+        _dreamResourceManager.LoadInterface(json.Interface);
 
         _refManager.Initialize();
         _objectTree.LoadJson(json);
@@ -170,7 +192,7 @@ public sealed partial class DreamManager {
         _objectTree.TryGetGlobalProc("image", out ImageFactoryProc!);
 
         _dreamMapManager.Initialize();
-        WorldInstance = new DreamObjectWorld(_objectTree.World.ObjectDefinition, Path.GetFileNameWithoutExtension(jsonPath));
+        WorldInstance = new DreamObjectWorld(_objectTree.World.ObjectDefinition, Path.GetFileNameWithoutExtension(_jsonPath!));
 
         // Call /world/<init>. This is an IMPLEMENTATION DETAIL and non-DMStandard should NOT be run here.
         WorldInstance.InitSpawn(new());
@@ -188,7 +210,6 @@ public sealed partial class DreamManager {
         }
 
         _dreamMapManager.LoadMaps(json.Maps);
-        return true;
     }
 
     public void WriteWorldLog(string message, LogLevel level = LogLevel.Info, string sawmill = "world.log") {

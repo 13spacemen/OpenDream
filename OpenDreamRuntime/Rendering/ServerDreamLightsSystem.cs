@@ -32,6 +32,15 @@ public sealed partial class ServerDreamLightsSystem : EntitySystem {
     public override void Initialize() {
         SubscribeLocalEvent<DreamLightsComponent, ComponentShutdown>(OnShutdown);
         SubscribeLocalEvent<DreamLightsComponent, MetaFlagRemoveAttemptEvent>(OnFlagRemoveAttempt);
+        SubscribeLocalEvent<WorldUnloadedEvent>(_ => {
+            _lights.Clear();
+            _freeNumbers.Clear();
+            _lightsOn.Clear();
+            _turfEntities.Clear();
+            _entityTurfs.Clear();
+            ResetField();
+            ResetSkies();
+        });
         InitializeField();
     }
 

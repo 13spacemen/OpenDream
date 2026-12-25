@@ -103,14 +103,7 @@ namespace OpenDreamRuntime {
         /// Writes what would be lost if the process ended now
         /// </summary>
         private void Save() {
-            // Every savefile
-            foreach (var savefile in DreamObjectSavefile.Savefiles.ToArray()) { //ToArray() to avoid modifying the collection while iterating over it
-                try {
-                    savefile.Close();
-                } catch (Exception e) {
-                    Logger.GetSawmill("opendream").Error($"Exception while flushing savefile '{savefile.Resource.ResourcePath}', data has been lost. {e}");
-                }
-            }
+            DreamObjectSavefile.CloseAll(forGood: false);
 
             // A replay recording, while the world it needs is still there
             try {

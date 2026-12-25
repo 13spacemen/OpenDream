@@ -14,6 +14,7 @@ using Robust.Client.Player;
 using Robust.Shared.Map;
 using Robust.Shared.Serialization;
 using Robust.Shared.Timing;
+using WorldRestartedEvent = OpenDreamShared.Rendering.WorldRestartedEvent;
 
 namespace OpenDreamClient.Rendering;
 
@@ -84,6 +85,7 @@ internal sealed partial class ClientAppearanceSystem : SharedAppearanceSystem {
     public override void Initialize() {
         UpdatesOutsidePrediction = true;
 
+        SubscribeNetworkEvent<WorldRestartedEvent>(OnWorldRestarted);
         SubscribeNetworkEvent<NewAppearancesEvent>(OnNewAppearances);
         SubscribeNetworkEvent<RemoveAppearancesEvent>(OnRemoveAppearances);
         SubscribeNetworkEvent<TurfAnimationEvent>(OnTurfAnimation);
@@ -101,6 +103,20 @@ internal sealed partial class ClientAppearanceSystem : SharedAppearanceSystem {
             instance.Dispose();
         _filterShaders.Clear();
         _usedFilters.Clear();
+        _turfFlicks.Clear();
+        _movableFlicks.Clear();
+    }
+
+    /// <summary>
+    /// The server goes on using the appearances, but what looked like them is gone
+    /// </summary>
+    private void OnWorldRestarted(WorldRestartedEvent e) {
+        foreach (var icon in _animatedTurfIcons.Values)
+            icon.Dispose();
+
+        _animatedTurfIcons.Clear();
+        _turfIcons.Clear();
+        _appearanceLoadCallbacks.Clear();
         _turfFlicks.Clear();
         _movableFlicks.Clear();
     }

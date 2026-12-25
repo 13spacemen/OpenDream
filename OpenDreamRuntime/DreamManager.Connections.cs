@@ -1,3 +1,4 @@
+using System.Diagnostics.CodeAnalysis;
 using System.IO;
 using System.Linq;
 using System.Net;
@@ -125,18 +126,20 @@ public sealed partial class DreamManager {
     /// Asks /world/IsBanned() about a player who is connecting, before they get a client, and refuses them if it says so
     /// </summary>
     public async Task RefuseIfBanned(NetConnectingArgs args) {
-        // The server may be full already, or the world may still be waiting for the debugger to start it.
-        // BYOND doesn't ask about anyone playing from the server's own computer either.
-        if (args.IsDenied || !Initialized || IPAddress.IsLoopback(args.IP.Address))
+        if (args.IsDenied) // The server may be full already
             return;
 
-        var address = DreamConnection.GetAddressText(args.IP.Address);
-        var refusal = await GetBanRefusal(args.UserName, address);
-        if (refusal == null)
-            return;
+        while (true) {
+            try {
+                var refusal = await GetConnectingRefusal(args.UserName, args.IP.Address);
+                if (refusal != null)
+                    args.Deny(refusal);
 
-        _sawmill.Info($"Denied access to '{args.UserName}' connecting from {address}");
-        args.Deny(refusal);
+                return;
+            } catch (TaskCanceledException) {
+                // The world restarted before it answered, so ask the new one
+            }
+        }
     }
 
     /// <summary>
@@ -149,6 +152,7 @@ public sealed partial class DreamManager {
 
         // The player's handshake goes on once this has a result, which shouldn't happen inside of the DM thread
         var refusal = new TaskCompletionSource<string?>(TaskCreationOptions.RunContinuationsAsynchronously);
+        _isBannedCalls.Add(refusal);
 
         DreamThread.Run("IsBanned", async state => {
             try {
@@ -163,6 +167,7 @@ public sealed partial class DreamManager {
                 // An error that ends the whole thread leaves no return value. Like a runtime error before
                 // the proc set one, it doesn't keep the player out.
                 refusal.TrySetResult(null);
+                _isBannedCalls.Remove(refusal);
             }
 
             return DreamValue.Null;
@@ -255,10 +260,12 @@ public sealed partial class DreamManager {
                     var remoteAddress = (remote.RemoteEndPoint as IPEndPoint)!.Address.ToString();
                     _sawmill.Debug($"World Topic #{topicId}: '{remoteAddress}' -> '{topic}'");
                     var tcs = new TaskCompletionSource<DreamValue>();
+                    _topicCalls.Add(tcs);
                     DreamThread.Run("Topic Handler", async state => {
                         var topicProc = WorldInstance.GetProc("Topic");
 
                         var result = await state.Call(topicProc, WorldInstance, null, new DreamValue(topic), new DreamValue(remoteAddress));
+                        _topicCalls.Remove(tcs);
                         tcs.SetResult(result);
                         return result;
                     }).Dispose();
@@ -331,32 +338,32 @@ public sealed partial class DreamManager {
 
     private void RxSelectStatPanel(MsgSelectStatPanel message) {
         var connection = ConnectionForChannel(message.MsgChannel);
-        connection.HandleMsgSelectStatPanel(message);
+        connection?.HandleMsgSelectStatPanel(message);
     }
 
     private void RxPromptResponse(MsgPromptResponse message) {
         var connection = ConnectionForChannel(message.MsgChannel);
-        connection.HandleMsgPromptResponse(message);
+        connection?.HandleMsgPromptResponse(message);
     }
 
     private void RxUpload(MsgUpload message) {
         var connection = ConnectionForChannel(message.MsgChannel);
-        connection.HandleMsgUpload(message);
+        connection?.HandleMsgUpload(message);
     }
 
     private void RxSoundQueryResponse(MsgSoundQueryResponse message) {
         var connection = ConnectionForChannel(message.MsgChannel);
-        connection.HandleMsgSoundQueryResponse(message);
+        connection?.HandleMsgSoundQueryResponse(message);
     }
 
     private void RxMeasureTextResponse(MsgMeasureTextResponse message) {
         var connection = ConnectionForChannel(message.MsgChannel);
-        connection.HandleMsgMeasureTextResponse(message);
+        connection?.HandleMsgMeasureTextResponse(message);
     }
 
     private void RxTopic(MsgTopic message) {
         var connection = ConnectionForChannel(message.MsgChannel);
-        connection.HandleMsgTopic(message);
+        connection?.HandleMsgTopic(message);
     }
 
     private void RxAckLoadInterface(MsgAckLoadInterface message) {
@@ -364,11 +371,13 @@ public sealed partial class DreamManager {
         var player = _playerManager.GetSessionByChannel(message.MsgChannel);
         if(player.Status != SessionStatus.InGame) //Don't rejoin if this is a hot reload of interface
             _playerManager.JoinGame(player);
+        else if (_rejoining.Remove(player.UserId, out var statPanel)) // They stayed connected while the world restarted
+            HandleJoin(player, statPanel);
     }
 
     private void RxBrowseResourceRequest(MsgBrowseResourceRequest message) {
         var connection = ConnectionForChannel(message.MsgChannel);
-        connection.HandleBrowseResourceRequest(message.Filename);
+        connection?.HandleBrowseResourceRequest(message.Filename);
     }
 
     private void RxLookupResourceRequest(MsgLookupResource message) {
@@ -386,8 +395,11 @@ public sealed partial class DreamManager {
         message.MsgChannel.SendMessage(msg);
     }
 
-    private DreamConnection ConnectionForChannel(INetChannel channel) {
-        return _connections[_playerManager.GetSessionByChannel(channel).UserId];
+    /// <returns>
+    /// Null if the player isn't in the world. While it restarts, their client may still be answering what the last one asked.
+    /// </returns>
+    private DreamConnection? ConnectionForChannel(INetChannel channel) {
+        return _connections.GetValueOrDefault(_playerManager.GetSessionByChannel(channel).UserId);
     }
 
     private void OnPlayerStatusChanged(object? sender, SessionStatusEventArgs e) {
@@ -400,18 +412,12 @@ public sealed partial class DreamManager {
                 e.Session.Channel.SendMessage(msgLoadInterface);
                 break;
 
-            case SessionStatus.InGame: {
-                if (!_connections.TryGetValue(e.Session.UserId, out var connection)) {
-                    connection = new DreamConnection(e.Session.Name);
-
-                    _connections.Add(e.Session.UserId, connection);
-                }
-
-                connection.HandleConnection(e.Session);
+            case SessionStatus.InGame:
+                HandleJoin(e.Session);
                 break;
-            }
 
             case SessionStatus.Disconnected: {
+                _rejoining.Remove(e.Session.UserId);
                 if (_connections.TryGetValue(e.Session.UserId, out var connection))
                     connection.HandleDisconnection();
 
@@ -420,14 +426,25 @@ public sealed partial class DreamManager {
         }
     }
 
+    private void HandleJoin(ICommonSession session, string? statPanel = null) {
+        if (!_connections.TryGetValue(session.UserId, out var connection)) {
+            connection = new DreamConnection(session.Name, statPanel);
+
+            _connections.Add(session.UserId, connection);
+        }
+
+        connection.HandleConnection(session);
+    }
+
     private void UpdateStat() {
         foreach (var connection in _connections.Values) {
             connection.UpdateStat();
         }
     }
 
-    public DreamConnection GetConnectionBySession(ICommonSession session) {
-        return _connections[session.UserId];
+    /// <returns>False if the player isn't in the world, see <see cref="ConnectionForChannel"/></returns>
+    public bool TryGetConnectionBySession(ICommonSession session, [NotNullWhen(true)] out DreamConnection? connection) {
+        return _connections.TryGetValue(session.UserId, out connection);
     }
 
     public void HotReloadInterface() {

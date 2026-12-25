@@ -1,4 +1,5 @@
-﻿using OpenDreamRuntime.Objects;
+﻿using System.Threading.Tasks;
+using OpenDreamRuntime.Objects;
 
 namespace OpenDreamRuntime.Procs.Native;
 
@@ -234,8 +235,14 @@ internal static class DreamProcNative {
     /// Sets a native proc that can be overriden by DM code
     /// </summary>
     private static void SetOverridableNativeProc(DreamObjectTree objectTree, TreeEntry type, NativeProc.HandlerFn func) {
-        var nativeProc = objectTree.CreateNativeProc(type, func);
+        SetOverridableNativeProc(objectTree, type, objectTree.CreateNativeProc(type, func));
+    }
 
+    private static void SetOverridableNativeProc(DreamObjectTree objectTree, TreeEntry type, Func<AsyncNativeProc.AsyncNativeProcState, Task<DreamValue>> func) {
+        SetOverridableNativeProc(objectTree, type, objectTree.CreateAsyncNativeProc(type, func));
+    }
+
+    private static void SetOverridableNativeProc(DreamObjectTree objectTree, TreeEntry type, DreamProc nativeProc) {
         var proc = objectTree.World.ObjectDefinition.GetProc(nativeProc.Name);
         if (proc.SuperProc == null) { // This proc was never overriden so just replace it
             type.ObjectDefinition.SetProcDefinition(proc.Name, nativeProc.Id, replace: true);

@@ -36,6 +36,7 @@ public sealed partial class ServerScreenOverlaySystem : SharedScreenOverlaySyste
 
     public override void Initialize() {
         base.Initialize();
+        SubscribeLocalEvent<WorldUnloadedEvent>(_ => _visTurfViewers.Clear());
         _playerManager.PlayerStatusChanged += OnPlayerStatusChanged;
     }
 

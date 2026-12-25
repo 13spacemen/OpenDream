@@ -10,6 +10,7 @@ internal sealed partial class ClientImagesSystem : SharedClientImagesSystem {
     private readonly Dictionary<EntityUid, List<NetEntity>> _amClientImages = new();
 
     public override void Initialize() {
+        SubscribeNetworkEvent<WorldRestartedEvent>(_ => ClearClientImages());
         SubscribeNetworkEvent<AddClientImageEvent>(AddClientImage);
         SubscribeNetworkEvent<RemoveClientImageEvent>(RemoveClientImage);
     }

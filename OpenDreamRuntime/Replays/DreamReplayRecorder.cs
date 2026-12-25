@@ -103,6 +103,14 @@ public sealed partial class DreamReplayRecorder {
     }
 
     /// <summary>
+    /// Stops the recording as the world restarts. The next round gets one of its own.
+    /// </summary>
+    public void EndRound() {
+        Shutdown();
+        _roundRecordingStarted = false;
+    }
+
+    /// <summary>
     /// Waits until the recording that was stopped last is completely on disk, for when the process is about to end.
     /// </summary>
     /// <remarks>
