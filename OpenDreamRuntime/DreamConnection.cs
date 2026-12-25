@@ -187,11 +187,24 @@ public sealed partial class DreamConnection {
 
         if(Mob is not null) {
             var oldMob = Mob;
+            oldMob.IncRef(); // A mob without a key could be gone before its Logout()
             SetClientMob(null, true);
             oldMob.SpawnProc("Logout").Dispose();
+            oldMob.DecRef();
         }
 
         Eye = null; // Wherever else the player was looking, they come back to their mob
+    }
+
+    /// <summary>
+    /// The player's mob is about to be deleted. As in BYOND, it logs out before its Del() runs, with its key already gone,
+    /// and the player stays connected without a mob.
+    /// </summary>
+    public void HandleMobDeleting() {
+        var oldMob = Mob!;
+
+        SetClientMob(null);
+        oldMob.SpawnProc("Logout").Dispose();
     }
 
     /// <summary>

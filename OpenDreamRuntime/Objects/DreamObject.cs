@@ -133,6 +133,13 @@ public class DreamObject {
 #endif
     }
 
+    /// <summary>
+    /// Called when the object is about to be deleted, before its Del() runs
+    /// </summary>
+    protected virtual void HandleDeleting() {
+        // For subtypes to implement
+    }
+
     public void IncRef() {
         if (Deleted || Deleting)
             return;
@@ -157,6 +164,7 @@ public class DreamObject {
             return;
 
         Deleting = true;
+        HandleDeleting();
         if (TryGetProc("Del", out var delProc)) {
             // Don't bother running Del() if there's no code in it
             var datumBaseProc = delProc is DMProc { Bytecode.Length: 0 };
@@ -183,6 +191,7 @@ public class DreamObject {
 
         _runningDel = true;
         try {
+            HandleDeleting();
             DreamThread.Run(delProc, this, null).Dispose();
         } finally {
             _runningDel = false;

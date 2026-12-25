@@ -317,4 +317,17 @@ var/global/obj/restart_obj
 
 /mob/Logout()
 	restart_note("mob.Logout")
+	if(isnull(key))
+		restart_note("logged out without a key")
 	..()
+
+/mob/restart_deleted/Del()
+	restart_note("mob.Del")
+	..()
+
+/proc/restart_delete_mob(client/C)
+	var/mob/M = new /mob/restart_deleted(locate(2, 2, 1))
+	C.mob = M
+	fdel(RESTART_LOG)
+	file(RESTART_LOG) << ""
+	del(M)

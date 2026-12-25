@@ -51,6 +51,11 @@ public sealed class DreamObjectMob : DreamObjectMovable {
         _sightComponent.SeeInDark = AtomManager.GetLuminosityValue(seeInDark);
     }
 
+    protected override void HandleDeleting() {
+        base.HandleDeleting();
+        Connection?.HandleMobDeleting();
+    }
+
     protected override bool TryGetVar(string varName, out DreamValue value) {
         switch (varName) {
             case "group": // A list of its own, made when first read: it can't be assigned, only added to

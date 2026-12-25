@@ -116,8 +116,14 @@ public sealed partial class DreamManager {
         // Every proc dies where it is. Only client/Del() and mob/Logout() still run, and whatever else that deletes.
         _procScheduler.Reset();
         var statPanels = _connections.ToDictionary(pair => pair.Key, pair => pair.Value.SelectedStatPanel);
-        foreach (var connection in _connections.Values.ToArray())
-            connection.HandleDisconnection();
+        foreach (var connection in _connections.Values.ToArray()) {
+            try {
+                connection.HandleDisconnection();
+            } catch (Exception e) { // Everyone else's round shouldn't end over one player
+                _sawmill.Error($"Exception while logging out '{connection.Key}' to restart the world: {e}");
+            }
+        }
+
         ByondApi.ByondApi.Update();
         ByondApi.ByondApi.Reset();
         _procScheduler.Reset();

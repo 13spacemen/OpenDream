@@ -130,6 +130,30 @@ public sealed partial class GameTests {
     }
 
     /// <summary>
+    /// A player whose mob was deleted stays connected without one, and joins the next world like everyone else, as measured
+    /// with BYOND 516.1689. The mob logs out before its Del(), with no key. The restart failed over this, for everyone.
+    /// </summary>
+    [Test]
+    public async Task RestartWithoutMob() {
+        var manager = _server.ResolveDependency<DreamManager>();
+        await RestartWorld();
+        await File.WriteAllTextAsync(RestartLog, "");
+
+        var connection = manager.Connections.Single(c => c.Session != null);
+        await RunGlobalProc("restart_delete_mob", new DreamValue(connection.Client!));
+        await RunTicksSync(_client, _server, 5);
+        Assert.Multiple(() => {
+            Assert.That(File.ReadAllLines(RestartLog).Where(line => line != ""), Is.EqualTo(new[] { "mob.Logout", "logged out without a key", "mob.Del" }));
+            Assert.That(connection.Mob, Is.Null);
+            Assert.That(connection.Eye, Is.Null);
+            Assert.That(connection.Session, Is.Not.Null);
+        });
+
+        await RestartWorld();
+        Assert.That(manager.Connections.Single(c => c.Session != null).Mob, Is.Not.Null);
+    }
+
+    /// <summary>
     /// Nothing holds on to the last world, or the server would run out of memory after enough rounds
     /// </summary>
     [Test]
