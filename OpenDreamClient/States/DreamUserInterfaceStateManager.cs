@@ -36,6 +36,8 @@ public sealed partial class DreamUserInterfaceStateManager {
                 case ClientRunLevel.InGame:
                 case ClientRunLevel.Connected:
                 case ClientRunLevel.SinglePlayerGame:
+                    if (args.NewLevel == ClientRunLevel.Connected && _reconnectingTo == null)
+                        RememberServer();
                     _reconnectingTo = null;
                     StopRejoin();
                     _stateManager.RequestStateChange<InGameState>();
@@ -112,6 +114,7 @@ public sealed partial class DreamUserInterfaceStateManager {
     }
 
     private void OnConnectFailed(object? sender, NetConnectFailArgs args) {
+        _enteredAddress = null;
         if (_reconnectingTo is not var (ip, port)) {
             ShowConnectFailed($"Failed to connect: {args.Reason}");
             return;

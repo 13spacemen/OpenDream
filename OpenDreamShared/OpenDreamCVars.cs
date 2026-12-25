@@ -21,6 +21,12 @@ public abstract class OpenDreamCVars {
     public static readonly CVarDef<bool> RebootInProcess =
         CVarDef.Create("opendream.reboot_in_process", true, CVar.SERVERONLY);
 
+    /// <summary>
+    /// The server the client was on last, or that was last entered on its connect screen, which shows it again
+    /// </summary>
+    public static readonly CVarDef<string> LastAddress =
+        CVarDef.Create("opendream.last_address", "127.0.0.1:1212", CVar.CLIENTONLY | CVar.ARCHIVE);
+
     public static readonly CVarDef<int> DebugAdapterLaunched =
         CVarDef.Create("opendream.debug_adapter_launched", 0, CVar.SERVERONLY);
 

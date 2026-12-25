@@ -19,6 +19,7 @@ public sealed partial class MainMenuState : State {
     [Dependency] private IConfigurationManager _configurationManager = default!;
     [Dependency] private IGameController _controllerProxy = default!;
     [Dependency] private DreamReplayManager _replayManager = default!;
+    [Dependency] private DreamUserInterfaceStateManager _uiStateManager = default!;
 
     private MainMenuControl _mainMenuControl = default!;
     private bool _isConnecting;
@@ -90,7 +91,9 @@ public sealed partial class MainMenuState : State {
 
         _setConnectingState(true);
         try {
+            address = address.Trim();
             ParseAddress(address, out var ip, out var port);
+            _uiStateManager.RememberEnteredAddress(address);
             _client.ConnectToServer(ip, port);
         } catch (ArgumentException e) {
             _userInterfaceManager.Popup($"Unable to connect: {e.Message}", "Connection error.");
