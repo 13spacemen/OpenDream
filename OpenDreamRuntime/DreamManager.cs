@@ -260,7 +260,7 @@ public sealed partial class DreamManager {
         }
     }
 
-    public void HandleException(Exception e, string msg = "", string file = "", int line = 0, bool inWorldError = false) {
+    public void HandleException(Exception e, string msg = "", string file = "", int line = 0, bool inWorldError = false, DreamObject? usr = null) {
         if (string.IsNullOrEmpty(msg)) { // Just print the C# exception if we don't override the message
             msg = e.Message;
         }
@@ -272,7 +272,7 @@ public sealed partial class DreamManager {
         var obj = CreateException(e, file, line);
         obj.Desc = new DreamValue(msg);
         if (!inWorldError) // if an error occurs in /world/Error(), don't call it again
-            WorldInstance.SpawnProc("Error", usr: null, new DreamValue(obj)).Dispose();
+            WorldInstance.SpawnProc("Error", usr: usr, new DreamValue(obj)).Dispose();
         else {
             _sawmill.Error("CRITICAL: An error occurred in /world/Error()");
             WriteWorldLog(msg);

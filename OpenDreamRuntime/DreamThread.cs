@@ -587,7 +587,7 @@ namespace OpenDreamRuntime {
                 inWorldError = top.Proc?.OwningType == dreamMan.WorldInstance.ObjectDefinition.TreeEntry && top.Proc?.Name == "Error";
             }
 
-            dreamMan.HandleException(exception, msg, file, line, inWorldError: inWorldError);
+            dreamMan.HandleException(exception, msg, file, line, inWorldError: inWorldError, usr: _current?.Usr);
             IoCManager.Resolve<IDreamDebugManager>().HandleException(this, exception);
         }
 
